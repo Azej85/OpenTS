@@ -150,6 +150,13 @@ class UnitTypeClass : public TechnoTypeClass
 		bool IsCarriesCrate;
 
 		/*
+		 * If this vehicle is a trailer, then this flag will be true. A trailer that a map
+		 * links behind another vehicle drives the cells that vehicle leaves instead of finding
+		 * its own path, and the player cannot order it to move.
+		 */
+		bool IsTrailer;
+
+		/*
 		 * This points to the shape set fetched from the AltImageFile, or NULL if this type
 		 * has no alternate artwork. A visceroid keeps the tail of its idle animation here,
 		 * past the frames its regular image data provides.

@@ -118,6 +118,7 @@ UnitTypeClass::UnitTypeClass(char const * ininame) :
 	IsSmallVisceroid(false),
 	IsLargeVisceroid(false),
 	IsCarriesCrate(false),
+	IsTrailer(false),
 	AltImageData(NULL),
 	IsNonVehicle(false),
 	IsJellyfish(false),
@@ -379,6 +380,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 
 		IsTilter = ini.Get_Bool(Name(), "IsTilter", IsTilter);
 		IsCarriesCrate = ini.Get_Bool(Name(), "CarriesCrate", IsCarriesCrate);
+		IsTrailer = ini.Get_Bool(Name(), "IsTrailer", IsTrailer);
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);
 		IsTotable = ini.Get_Bool(Name(), "Totable", IsTotable);
@@ -533,6 +535,7 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsSmallVisceroid);
 	crc(IsLargeVisceroid);
 	crc(IsCarriesCrate);
+	crc(IsTrailer);
 	crc(IsNonVehicle);
 	crc(IsJellyfish);
 	crc(IsLimpetDrone);
@@ -595,6 +598,7 @@ void UnitTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(IsSmallVisceroid);
 	stream.Serialize(IsLargeVisceroid);
 	stream.Serialize(IsCarriesCrate);
+	stream.Serialize(IsTrailer);
 	// AltImageData -- artwork, fetched from the mix files again as this loads.
 	stream.Serialize(IsNonVehicle);
 	stream.Serialize(IsJellyfish);

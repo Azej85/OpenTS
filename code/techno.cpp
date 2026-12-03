@@ -4558,6 +4558,11 @@ ActionType TechnoClass::What_Action(Cell const & cell, bool check_fog, bool disa
  *=============================================================================================*/
 bool TechnoClass::Can_Player_Move(void) const
 {
+	UnitClass const * unit = dynamic_cast<UnitClass const *>(this);
+	if (unit != NULL && unit->Class->IsTrailer) {
+		return(false);
+	}
+
 	if (House->Is_Player_Commanded() && !Is_Immobilized()) {
 		return(true);
 	}

@@ -1430,7 +1430,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				Explode();
 			}
 
-			if (Class->IsTrain) {
+			if (Class->IsTrain || Class->IsTrailer || (FollowingMe != NULL && FollowingMe->Class->IsTrailer)) {
 				if (IsFollowing) {
 					for (int i = 0; i < Units.Count(); i++) {
 						if (Units[i]->FollowingMe == this) {
@@ -1442,7 +1442,10 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				UnitClass * tmp = FollowingMe;
 
 				while (tmp != NULL) {
-					if (tmp->NavCom != NULL) {
+					if (tmp->Class->IsTrailer) {
+						tmp->Path[0] = FACING_NONE;
+						tmp->Assign_Destination(NULL);
+					} else if (tmp->NavCom != NULL) {
 						tmp->Locomotion->Stop_Moving();
 					}
 					if (tmp == tmp->FollowingMe) {
@@ -3741,6 +3744,101 @@ int UnitClass::Do_MISSION_HUNT(void)
 }
 
 
+// Returns true when unit is one of the trailers pulled, directly or through other trailers, by leader.
+static bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
+{
+	UnitClass const * trailer = leader->FollowingMe;
+	for (int link = 0; trailer != NULL && link < CONQUER_PATH_MAX; link++) {
+		if (!trailer->Class->IsTrailer) {
+			return(false);
+		}
+		if (trailer == unit) {
+			return(true);
+		}
+		if (trailer == trailer->FollowingMe) {
+			return(false);
+		}
+		trailer = trailer->FollowingMe;
+	}
+	return(false);
+}
+
+
+/// <summary>
+/// Is this vehicle a trailer that a map links behind another vehicle?
+/// Such a trailer drives the cells its leader leaves and takes no orders of its own.
+/// </summary>
+bool UnitClass::Is_Pulled_Trailer(void) const
+{
+	return(Class->IsTrailer && IsFollowing);
+}
+
+
+/// <summary>
+/// Fetches the vehicle this one follows, or NULL if no vehicle names it as its follower.
+/// </summary>
+UnitClass * UnitClass::Trailer_Leader(void) const
+{
+	if (!IsFollowing) {
+		return(NULL);
+	}
+	for (int i = 0; i < Units.Count(); i++) {
+		if (Units[i] != this && Units[i]->FollowingMe == this) {
+			return(Units[i]);
+		}
+	}
+	return(NULL);
+}
+
+
+/// <summary>
+/// Sends this vehicle's trailer into the cell this vehicle is leaving.
+/// The step is added to the end of the trailer's path so that it drives the same cells in
+/// the same order. A trailer that has fallen out of line finds its own way to the cell.
+/// Nothing happens unless the follower is a trailer.
+/// </summary>
+/// <param name="vacated">The cell this vehicle has just started to leave.</param>
+void UnitClass::Pull_Trailer(Cell vacated)
+{
+	UnitClass * trailer = FollowingMe;
+	if (trailer == NULL || trailer == this || !trailer->Class->IsTrailer || !trailer->IsActive || trailer->IsInLimbo) {
+		return;
+	}
+
+	Cell tail = trailer->PositionCell;
+	int length = 0;
+	while (length < ARRAY_SIZE(trailer->Path) && trailer->Path[length] != FACING_NONE && trailer->Path[length] != FACING_COUNT) {
+		length++;
+	}
+	if (trailer->NavCom != NULL && (length > 0 || trailer->Locomotion->Is_Moving())) {
+		tail = trailer->NavCom->Destination_Coord().As_Cell();
+	}
+	if (tail == vacated) {
+		return;
+	}
+
+	FacingType step = FACING_NONE;
+	for (FacingType face = FACING_FIRST; face < FACING_COUNT; face++) {
+		if (Adjacent_Cell(tail, face) == vacated) {
+			step = face;
+			break;
+		}
+	}
+
+	if (trailer->Mission != MISSION_MOVE) {
+		trailer->Assign_Mission(MISSION_MOVE);
+	}
+	trailer->Assign_Destination(&Map[vacated]);
+
+	if (step != FACING_NONE && length + 1 < ARRAY_SIZE(trailer->Path)) {
+		trailer->Path[length] = step;
+		trailer->Path[length + 1] = FACING_NONE;
+	} else {
+		trailer->Path[0] = FACING_NONE;
+	}
+}
+
+
 /***********************************************************************************************
  * UnitClass::Can_Enter_Cell -- Determines cell entry legality.                                *
  *                                                                                             *
@@ -3897,6 +3995,20 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 	while (obj != NULL) {
 
 		if (const_cast<UnitClass *>(this) != obj) {
+
+			// A trailer drives into the cell its leader is leaving; a leader never drives through its own trailers.
+			if (obj->RTTI == RTTI_UNIT) {
+				UnitClass const * other = (UnitClass const *)obj;
+				if (other->FollowingMe == this && Is_Pulled_Trailer()) {
+					vehicle = false;
+					flags &= ~0x20;
+					obj = obj->Next;
+					continue;
+				}
+				if (Is_Trailer_Of(other, this)) {
+					return(MOVE_NO);
+				}
+			}
 
 			/*
 			**	Always allow entry if trying to move on a cell with
@@ -5873,6 +5985,8 @@ bool UnitClass::Should_Crush_It(TechnoClass const * it) const
 void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 {
 	if (!Can_Scatter()) return;
+
+	if (Is_Pulled_Trailer()) return;
 
 	/*
 	**	Certain missions prevent scattering regardless of whether it would be
