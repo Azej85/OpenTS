@@ -1856,6 +1856,15 @@ MoveType InfantryClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir
 		obj = obj->Next;
 	}
 
+	// A trailer's body blocks each cell it lies over: allies wait as for a stopped vehicle, others go round.
+	UnitClass const * trailer = UnitClass::Trailer_Over_Cell(cellptr, isbridge, this);
+	if (trailer != NULL) {
+		if (!House->Is_Ally(trailer) && !ScenarioInit) {
+			return(MOVE_NO);
+		}
+		if (retval < MOVE_TEMP) retval = MOVE_TEMP;
+	}
+
 	/*
 	**	If foot soldiers cannot travel on the cell -- consider it impassable.
 	*/

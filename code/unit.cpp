@@ -4010,6 +4010,55 @@ Coord UnitClass::Hitch_Coord(void) const
 }
 
 
+// Farthest, in cells, that a trailer's body is taken to reach from its centre.
+static constexpr int TRAILER_BODY_CELLS = 2;
+
+// Leptons between the points tested along a trailer's body.
+static constexpr int TRAILER_BODY_STEP = 32;
+
+
+/// <summary>
+/// Returns a trailer whose body lies over the cell while its centre is in another cell, or NULL when none does.
+/// A body runs the trailer's kingpin distance, capped at two cells, ahead of and behind its centre.
+/// Trailers that mover pulls, or is backing under to couple, are not returned.
+/// </summary>
+UnitClass const * UnitClass::Trailer_Over_Cell(CellClass const * cellptr, bool bridge, ObjectClass const * mover)
+{
+	Cell const target = cellptr->CellID;
+	UnitClass const * vehicle = (mover != NULL && mover->RTTI == RTTI_UNIT) ? (UnitClass const *)mover : NULL;
+
+	for (int y = -TRAILER_BODY_CELLS; y <= TRAILER_BODY_CELLS; y++) {
+		for (int x = -TRAILER_BODY_CELLS; x <= TRAILER_BODY_CELLS; x++) {
+			if (x == 0 && y == 0) {
+				continue;
+			}
+			for (ObjectClass const * obj = Map[target + Cell(x, y)].Cell_Occupier(bridge); obj != NULL; obj = obj->Next) {
+				if (obj == mover || obj->RTTI != RTTI_UNIT) {
+					continue;
+				}
+				UnitClass const * trailer = (UnitClass const *)obj;
+				if (!trailer->Class->IsTrailer || trailer->IsInLimbo) {
+					continue;
+				}
+				if (vehicle != NULL && (Is_Trailer_Of(trailer, vehicle) || (vehicle->Is_Hitching() && vehicle->HitchTarget == trailer))) {
+					continue;
+				}
+
+				int const half = std::min(Kingpin_Distance(trailer->Class), TRAILER_BODY_CELLS * CELL_LEPTON_W);
+				DirType const facing = trailer->PrimaryFacing.Current();
+				Coord const front = Move_Coord(trailer->PositionCoord, facing, half);
+				for (int along = 0; along <= 2 * half; along += TRAILER_BODY_STEP) {
+					if (Move_Coord(front, facing.Right_180(), along).As_Cell() == target) {
+						return(trailer);
+					}
+				}
+			}
+		}
+	}
+	return(NULL);
+}
+
+
 /// <summary>
 /// Gives a vehicle that has just left a factory the trailers its type calls for.
 /// Each trailer stays off the map until the vehicle in front has pulled ahead by the trailer's
@@ -4741,6 +4790,15 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 		**	Move to next object in chain.
 		*/
 		obj = obj->Next;
+	}
+
+	// A trailer's body blocks each cell it lies over: allies wait as for a stopped vehicle, others go round.
+	UnitClass const * trailer = Trailer_Over_Cell(cellptr, bridge, this);
+	if (trailer != NULL) {
+		if (!House->Is_Ally(trailer)) {
+			return(MOVE_NO);
+		}
+		if (retval < MOVE_TEMP) retval = MOVE_TEMP;
 	}
 
 	/*

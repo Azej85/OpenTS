@@ -211,6 +211,7 @@ class UnitClass : public FootClass
 		Coord Hitch_Spot(UnitClass const * trailer) const;
 		Cell Hitch_Approach_Cell(UnitClass const * trailer) const;
 		bool Is_Hitching(void) const;
+		static UnitClass const * Trailer_Over_Cell(CellClass const * cellptr, bool bridge, ObjectClass const * mover);
 		UnitClass * Line_Head(void);
 		bool Drive_Line_Ahead(Coord const & threat);
 		virtual int Get_Max_Speed(void) const override;
