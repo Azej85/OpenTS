@@ -120,6 +120,8 @@ UnitTypeClass::UnitTypeClass(char const * ininame) :
 	IsCarriesCrate(false),
 	IsTrailer(false),
 	TrailerType(NULL),
+	HitchOffset(0),
+	KingpinOffset(0),
 	AltImageData(NULL),
 	IsNonVehicle(false),
 	IsJellyfish(false),
@@ -383,6 +385,8 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		IsCarriesCrate = ini.Get_Bool(Name(), "CarriesCrate", IsCarriesCrate);
 		IsTrailer = ini.Get_Bool(Name(), "IsTrailer", IsTrailer);
 		TrailerType = TGet_Class(ini, Name(), "Trailer", TrailerType);
+		HitchOffset = ini.Get_Int(Name(), "HitchOffset", HitchOffset);
+		KingpinOffset = ini.Get_Int(Name(), "KingpinOffset", KingpinOffset);
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);
 		IsTotable = ini.Get_Bool(Name(), "Totable", IsTotable);
@@ -539,6 +543,8 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsCarriesCrate);
 	crc(IsTrailer);
 	if (TrailerType != NULL) crc(TrailerType->Fetch_ID());
+	crc(HitchOffset);
+	crc(KingpinOffset);
 	crc(IsNonVehicle);
 	crc(IsJellyfish);
 	crc(IsLimpetDrone);
@@ -603,6 +609,8 @@ void UnitTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(IsCarriesCrate);
 	stream.Serialize(IsTrailer);
 	stream.Serialize(TrailerType);
+	stream.Serialize(HitchOffset);
+	stream.Serialize(KingpinOffset);
 	// AltImageData -- artwork, fetched from the mix files again as this loads.
 	stream.Serialize(IsNonVehicle);
 	stream.Serialize(IsJellyfish);

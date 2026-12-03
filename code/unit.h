@@ -76,13 +76,14 @@ class UnitClass : public FootClass
 		UnitClass * FollowingMe;
 
 		/*
-		 * The ground this vehicle has covered since its trailer last moved, newest point last.
-		 * It is not saved; after a load each trailer keeps the distance it had at that moment.
+		 * The path of this vehicle's hitch while a trailer built with it waits off the map, newest point last.
+		 * It is not saved; after a load the trailer waits for the hitch to cover its whole distance again.
 		 */
 		std::vector<Coord> TrailPoints;
 
 		/*
-		 * A trailer's distance behind the vehicle in front, measured along that vehicle's track.
+		 * A trailer's distance from its centre to the hitch of the vehicle in front.
+		 * It is not saved; after a load it is set again from KingpinOffset or the distance at that moment.
 		 */
 		int TrailerGap = 0;
 
@@ -193,6 +194,7 @@ class UnitClass : public FootClass
 		bool Is_Pulled_Trailer(void) const;
 		void Drag_Trailers(void);
 		void Hitch_Trailers(void);
+		Coord Hitch_Coord(void) const;
 		UnitClass * Line_Head(void);
 		bool Drive_Line_Ahead(Coord const & threat);
 		virtual int Get_Max_Speed(void) const override;

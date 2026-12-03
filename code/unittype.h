@@ -150,9 +150,9 @@ class UnitTypeClass : public TechnoTypeClass
 		bool IsCarriesCrate;
 
 		/*
-		 * If this vehicle is a trailer, then this flag will be true. A trailer that a map
-		 * links behind another vehicle is dragged along that vehicle's track instead of driving
-		 * itself, and the player cannot order it to move.
+		 * If this vehicle is a trailer, then this flag will be true. A trailer linked behind another
+		 * vehicle rests on that vehicle's hitch and is pulled instead of driving itself, and the
+		 * player cannot order it to move.
 		 */
 		bool IsTrailer;
 
@@ -161,6 +161,17 @@ class UnitTypeClass : public TechnoTypeClass
 		 * NULL if it comes out alone.
 		 */
 		UnitTypeClass * TrailerType;
+
+		/*
+		 * How far behind this vehicle's centre its trailer is coupled, in leptons.
+		 */
+		int HitchOffset;
+
+		/*
+		 * How far ahead of this trailer's centre it rests on the vehicle pulling it, in leptons.
+		 * Zero keeps the distance a map placed it at, or one cell for a trailer built with its leader.
+		 */
+		int KingpinOffset;
 
 		/*
 		 * This points to the shape set fetched from the AltImageFile, or NULL if this type

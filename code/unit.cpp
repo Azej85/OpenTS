@@ -3770,8 +3770,8 @@ static bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
 
 
 /// <summary>
-/// Is this vehicle a trailer that a map links behind another vehicle?
-/// Such a trailer is dragged along its leader's track and takes no orders of its own.
+/// Is this vehicle a trailer linked behind another vehicle?
+/// Such a trailer is pulled on its leader's hitch and takes no orders of its own.
 /// </summary>
 bool UnitClass::Is_Pulled_Trailer(void) const
 {
@@ -3821,10 +3821,28 @@ static int Trail_Length(std::vector<Coord> const & trail)
 }
 
 
+static int Kingpin_Distance(UnitTypeClass const * trailer)
+{
+	return(trailer->KingpinOffset > 0 ? trailer->KingpinOffset : CELL_LEPTON_W);
+}
+
+
+/// <summary>
+/// Returns the point where this vehicle's trailer is coupled: HitchOffset behind its centre.
+/// </summary>
+Coord UnitClass::Hitch_Coord(void) const
+{
+	if (Class->HitchOffset == 0) {
+		return(PositionCoord);
+	}
+	return(Move_Coord(PositionCoord, PrimaryFacing.Current().Right_180(), Class->HitchOffset));
+}
+
+
 /// <summary>
 /// Gives a vehicle that has just left a factory the trailers its type calls for.
-/// Each trailer stays off the map until the vehicle in front has pulled one cell ahead, and
-/// then follows it. A vehicle that already has a follower gets no trailer.
+/// Each trailer stays off the map until the vehicle in front has pulled ahead by the trailer's
+/// kingpin distance, and then rests on it. A vehicle that already has a follower gets no trailer.
 /// </summary>
 void UnitClass::Hitch_Trailers(void)
 {
@@ -3837,7 +3855,7 @@ void UnitClass::Hitch_Trailers(void)
 		lead->FollowingMe = trailer;
 		lead->TrailPoints.clear();
 		trailer->IsFollowing = true;
-		trailer->TrailerGap = CELL_LEPTON_W;
+		trailer->TrailerGap = Kingpin_Distance(trailer->Class);
 		lead = trailer;
 	}
 }
@@ -3903,10 +3921,10 @@ bool UnitClass::Drive_Line_Ahead(Coord const & threat)
 
 
 /// <summary>
-/// Drags the trailers behind this vehicle along the ground it has covered.
-/// Each trailer keeps the distance along the track that it had to the vehicle in front when
-/// the line was formed or the game was loaded, so it takes every turn that vehicle took and
-/// stops when it stops. Call it only for the vehicle at the head of the line.
+/// Pulls the trailers behind this vehicle like semitrailers on their couplings.
+/// Each trailer rests its kingpin on the hitch of the vehicle in front and swings in behind it
+/// as that vehicle drives, so it cuts corners and does not move while that vehicle turns in place.
+/// Call it only for the vehicle at the head of the line.
 /// </summary>
 void UnitClass::Drag_Trailers(void)
 {
@@ -3917,35 +3935,23 @@ void UnitClass::Drag_Trailers(void)
 			return;
 		}
 
-		// A trailer built with its leader waits off the map until the leader has pulled ahead by its length.
+		// A trailer built with its leader waits off the map until the hitch has moved its kingpin distance.
 		bool const waiting = trailer->IsInLimbo;
 		if (waiting && trailer->TrailerGap <= 0) {
-			trailer->TrailerGap = CELL_LEPTON_W;
+			trailer->TrailerGap = Kingpin_Distance(trailer->Class);
 		}
 
-		Coord const head = lead->PositionCoord;
-		if (lead->TrailPoints.empty()) {
-			if (!waiting) {
-				lead->TrailPoints.push_back(trailer->PositionCoord);
-				trailer->TrailerGap = Ground_Distance(trailer->PositionCoord, head);
-			}
-			lead->TrailPoints.push_back(head);
-		} else if (lead->TrailPoints.back() != head) {
-			lead->TrailPoints.push_back(head);
-		}
-
-		Coord spot;
-		Coord hitch;
-		if (waiting && Trail_Length(lead->TrailPoints) < trailer->TrailerGap) {
-			return;
-		}
-		size_t const oldest = Trail_Spot(lead->TrailPoints, trailer->TrailerGap, spot);
-		Trail_Spot(lead->TrailPoints, trailer->TrailerGap / 2, hitch);
-		if (oldest > 0) {
-			lead->TrailPoints.erase(lead->TrailPoints.begin(), lead->TrailPoints.begin() + oldest);
-		}
+		Coord const hitch = lead->Hitch_Coord();
 
 		if (waiting) {
+			if (lead->TrailPoints.empty() || lead->TrailPoints.back() != hitch) {
+				lead->TrailPoints.push_back(hitch);
+			}
+			if (Trail_Length(lead->TrailPoints) < trailer->TrailerGap) {
+				return;
+			}
+			Coord spot;
+			Trail_Spot(lead->TrailPoints, trailer->TrailerGap, spot);
 			Dir256 const dir = Ground_Distance(spot, hitch) > 0 ? ::Direction(spot, hitch).As_Dir256() : lead->PrimaryFacing.Current().As_Dir256();
 			ScenarioInit++;
 			bool const placed = trailer->Unlimbo(spot, dir);
@@ -3953,19 +3959,45 @@ void UnitClass::Drag_Trailers(void)
 			if (!placed) {
 				return;
 			}
-		} else if (spot != trailer->PositionCoord) {
-			if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
-				trailer->Mark(MARK_UP);
-				trailer->PositionCoord = spot;
-				trailer->Mark(MARK_DOWN);
-			} else {
-				bool down = trailer->IsDown;
-				trailer->IsDown = false;
-				trailer->PositionCoord = spot;
-				trailer->IsDown = down;
+			lead->TrailPoints.clear();
+		} else {
+			int const reach = Ground_Distance(trailer->PositionCoord, hitch);
+			if (trailer->TrailerGap <= 0) {
+				trailer->TrailerGap = trailer->Class->KingpinOffset > 0 ? trailer->Class->KingpinOffset : reach;
+				if (trailer->TrailerGap <= 0) {
+					trailer->TrailerGap = CELL_LEPTON_W;
+				}
 			}
-			if (Ground_Distance(spot, hitch) > 0) {
-				trailer->PrimaryFacing.Set(::Direction(spot, hitch));
+
+			// The trailer's centre stays its kingpin distance from the hitch, on the line it already lies along.
+			if (std::abs(reach - trailer->TrailerGap) > 1) {
+				Coord spot;
+				if (reach > 0) {
+					double const scale = (double)trailer->TrailerGap / reach;
+					spot = Coord(
+						hitch.X + (int)std::lround((trailer->PositionCoord.X - hitch.X) * scale),
+						hitch.Y + (int)std::lround((trailer->PositionCoord.Y - hitch.Y) * scale),
+						hitch.Z);
+				} else {
+					spot = Move_Coord(hitch, trailer->PrimaryFacing.Current().Right_180(), trailer->TrailerGap);
+				}
+				if (!lead->IsOnBridge) {
+					spot.Z = Map.Get_Height_GL(spot);
+				}
+
+				if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
+					trailer->Mark(MARK_UP);
+					trailer->PositionCoord = spot;
+					trailer->Mark(MARK_DOWN);
+				} else {
+					bool down = trailer->IsDown;
+					trailer->IsDown = false;
+					trailer->PositionCoord = spot;
+					trailer->IsDown = down;
+				}
+				if (Ground_Distance(spot, hitch) > 0) {
+					trailer->PrimaryFacing.Set(::Direction(spot, hitch));
+				}
 			}
 		}
 		lead = trailer;
