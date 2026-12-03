@@ -35,6 +35,7 @@
 #include "foot.h"
 
 #include <cstdint>
+#include <vector>
 
 class Surface;
 
@@ -73,6 +74,17 @@ class UnitClass : public FootClass
 		 * the whole line along its path and halt it as one piece. If NULL, nothing follows.
 		 */
 		UnitClass * FollowingMe;
+
+		/*
+		 * The ground this vehicle has covered since its trailer last moved, newest point last.
+		 * It is not saved; after a load each trailer keeps the distance it had at that moment.
+		 */
+		std::vector<Coord> TrailPoints;
+
+		/*
+		 * A trailer's distance behind the vehicle in front, measured along that vehicle's track.
+		 */
+		int TrailerGap = 0;
 
 		/*
 		 * The docking building this loaded harvester is waiting for, so others can count the
@@ -179,8 +191,7 @@ class UnitClass : public FootClass
 		virtual double Weed_Load(void) const override;
 		virtual bool Is_Immobilized(void) const override;
 		bool Is_Pulled_Trailer(void) const;
-		UnitClass * Trailer_Leader(void) const;
-		void Pull_Trailer(Cell vacated);
+		void Drag_Trailers(void);
 		virtual int Get_Max_Speed(void) const override;
 		bool Is_Route_Broken(Cell const & from, Cell const & to) const;
 		AbstractClass * Plan_Route(AbstractClass const & object) const;

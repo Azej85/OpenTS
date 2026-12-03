@@ -504,6 +504,9 @@ void UnitClass::AI(void)
 		Commence();
 	}
 	BASECLASS::AI();
+	if (IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
+		Drag_Trailers();
+	}
 
 	if (IsSinking) {
 		static Coord _sink_coords[] = {
@@ -3766,7 +3769,7 @@ static bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
 
 /// <summary>
 /// Is this vehicle a trailer that a map links behind another vehicle?
-/// Such a trailer drives the cells its leader leaves and takes no orders of its own.
+/// Such a trailer is dragged along its leader's track and takes no orders of its own.
 /// </summary>
 bool UnitClass::Is_Pulled_Trailer(void) const
 {
@@ -3774,67 +3777,83 @@ bool UnitClass::Is_Pulled_Trailer(void) const
 }
 
 
-/// <summary>
-/// Fetches the vehicle this one follows, or NULL if no vehicle names it as its follower.
-/// </summary>
-UnitClass * UnitClass::Trailer_Leader(void) const
+static int Ground_Distance(Coord const & from, Coord const & to)
 {
-	if (!IsFollowing) {
-		return(NULL);
-	}
-	for (int i = 0; i < Units.Count(); i++) {
-		if (Units[i] != this && Units[i]->FollowingMe == this) {
-			return(Units[i]);
+	return(Coord(to.X - from.X, to.Y - from.Y, 0).Length());
+}
+
+
+// Finds the spot the given ground distance back from the newest trail point. Returns the index of
+// the oldest trail point still needed; a trail shorter than the distance yields its oldest point.
+static size_t Trail_Spot(std::vector<Coord> const & trail, int distance, Coord & spot)
+{
+	int remaining = distance;
+	for (size_t index = trail.size() - 1; index > 0; index--) {
+		Coord const & front = trail[index];
+		Coord const & back = trail[index - 1];
+		int length = Ground_Distance(back, front);
+		if (length >= remaining && length > 0) {
+			spot = Coord(
+				front.X + (back.X - front.X) * remaining / length,
+				front.Y + (back.Y - front.Y) * remaining / length,
+				front.Z + (back.Z - front.Z) * remaining / length);
+			return(index - 1);
 		}
+		remaining -= length;
 	}
-	return(NULL);
+	spot = trail.front();
+	return(0);
 }
 
 
 /// <summary>
-/// Sends this vehicle's trailer into the cell this vehicle is leaving.
-/// The step is added to the end of the trailer's path so that it drives the same cells in
-/// the same order. A trailer that has fallen out of line finds its own way to the cell.
-/// Nothing happens unless the follower is a trailer.
+/// Drags the trailers behind this vehicle along the ground it has covered.
+/// Each trailer keeps the distance along the track that it had to the vehicle in front when
+/// the line was formed or the game was loaded, so it takes every turn that vehicle took and
+/// stops when it stops. Call it only for the vehicle at the head of the line.
 /// </summary>
-/// <param name="vacated">The cell this vehicle has just started to leave.</param>
-void UnitClass::Pull_Trailer(Cell vacated)
+void UnitClass::Drag_Trailers(void)
 {
-	UnitClass * trailer = FollowingMe;
-	if (trailer == NULL || trailer == this || !trailer->Class->IsTrailer || !trailer->IsActive || trailer->IsInLimbo) {
-		return;
-	}
-
-	Cell tail = trailer->PositionCell;
-	int length = 0;
-	while (length < ARRAY_SIZE(trailer->Path) && trailer->Path[length] != FACING_NONE && trailer->Path[length] != FACING_COUNT) {
-		length++;
-	}
-	if (trailer->NavCom != NULL && (length > 0 || trailer->Locomotion->Is_Moving())) {
-		tail = trailer->NavCom->Destination_Coord().As_Cell();
-	}
-	if (tail == vacated) {
-		return;
-	}
-
-	FacingType step = FACING_NONE;
-	for (FacingType face = FACING_FIRST; face < FACING_COUNT; face++) {
-		if (Adjacent_Cell(tail, face) == vacated) {
-			step = face;
-			break;
+	UnitClass * lead = this;
+	for (int link = 0; link < CONQUER_PATH_MAX; link++) {
+		UnitClass * trailer = lead->FollowingMe;
+		if (trailer == NULL || trailer == lead || !trailer->Class->IsTrailer || !trailer->IsActive || trailer->IsInLimbo) {
+			return;
 		}
-	}
 
-	if (trailer->Mission != MISSION_MOVE) {
-		trailer->Assign_Mission(MISSION_MOVE);
-	}
-	trailer->Assign_Destination(&Map[vacated]);
+		Coord const head = lead->PositionCoord;
+		if (lead->TrailPoints.empty()) {
+			lead->TrailPoints.push_back(trailer->PositionCoord);
+			lead->TrailPoints.push_back(head);
+			trailer->TrailerGap = Ground_Distance(trailer->PositionCoord, head);
+		} else if (lead->TrailPoints.back() != head) {
+			lead->TrailPoints.push_back(head);
+		}
 
-	if (step != FACING_NONE && length + 1 < ARRAY_SIZE(trailer->Path)) {
-		trailer->Path[length] = step;
-		trailer->Path[length + 1] = FACING_NONE;
-	} else {
-		trailer->Path[0] = FACING_NONE;
+		Coord spot;
+		Coord hitch;
+		size_t const oldest = Trail_Spot(lead->TrailPoints, trailer->TrailerGap, spot);
+		Trail_Spot(lead->TrailPoints, trailer->TrailerGap / 2, hitch);
+		if (oldest > 0) {
+			lead->TrailPoints.erase(lead->TrailPoints.begin(), lead->TrailPoints.begin() + oldest);
+		}
+
+		if (spot != trailer->PositionCoord) {
+			if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
+				trailer->Mark(MARK_UP);
+				trailer->PositionCoord = spot;
+				trailer->Mark(MARK_DOWN);
+			} else {
+				bool down = trailer->IsDown;
+				trailer->IsDown = false;
+				trailer->PositionCoord = spot;
+				trailer->IsDown = down;
+			}
+			if (Ground_Distance(spot, hitch) > 0) {
+				trailer->PrimaryFacing.Set(::Direction(spot, hitch));
+			}
+		}
+		lead = trailer;
 	}
 }
 
@@ -3996,18 +4015,9 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 
 		if (const_cast<UnitClass *>(this) != obj) {
 
-			// A trailer drives into the cell its leader is leaving; a leader never drives through its own trailers.
-			if (obj->RTTI == RTTI_UNIT) {
-				UnitClass const * other = (UnitClass const *)obj;
-				if (other->FollowingMe == this && Is_Pulled_Trailer()) {
-					vehicle = false;
-					flags &= ~0x20;
-					obj = obj->Next;
-					continue;
-				}
-				if (Is_Trailer_Of(other, this)) {
-					return(MOVE_NO);
-				}
+			// A vehicle never drives through its own trailers.
+			if (obj->RTTI == RTTI_UNIT && Is_Trailer_Of((UnitClass const *)obj, this)) {
+				return(MOVE_NO);
 			}
 
 			/*

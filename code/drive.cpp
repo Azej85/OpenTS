@@ -1567,7 +1567,6 @@ bool DriveLocomotionClass::Start_Of_Move(bool & stop_processing, bool retry, boo
 		Cell destcell = dest.As_Cell();
 		CellClass * destptr = &Map[destcell];
 		bool crushable_dest = false;
-		bool two_cell_track = false;
 		LinkedTo->Mark(MARK_UP);
 		MoveType cando = LinkedTo->Can_Enter_Cell(destptr, facing, cell_height);
 		LinkedTo->Mark(MARK_DOWN);
@@ -1921,12 +1920,10 @@ bool DriveLocomotionClass::Start_Of_Move(bool & stop_processing, bool retry, boo
 			} else {
 				LinkedTo->Advance_Path(2);
 				LinkedTo->IsPlanningToLook = true;
-				two_cell_track = true;
 			}
 		} else {
 			LinkedTo->Advance_Path(1);
 		}
-		Cell const vacated = LinkedTo->PositionCell;
 		LinkedTo->LastPathingCell = dest.As_Cell();
 		LinkedTo->IsNewNavCom = false;
 		TrackIndex = 0;
@@ -1934,12 +1931,6 @@ bool DriveLocomotionClass::Start_Of_Move(bool & stop_processing, bool retry, boo
 			TrackNumber = -1;
 			LinkedTo->Path[0] = FACING_NONE;
 			LinkedTo->Set_Speed(0);
-		} else if (LinkedTo->RTTI == RTTI_UNIT) {
-			UnitClass * unit = (UnitClass *)LinkedTo;
-			unit->Pull_Trailer(vacated);
-			if (two_cell_track) {
-				unit->Pull_Trailer(Adjacent_Cell(vacated, facing));
-			}
 		}
 		return(false);
 	}

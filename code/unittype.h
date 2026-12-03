@@ -151,8 +151,8 @@ class UnitTypeClass : public TechnoTypeClass
 
 		/*
 		 * If this vehicle is a trailer, then this flag will be true. A trailer that a map
-		 * links behind another vehicle drives the cells that vehicle leaves instead of finding
-		 * its own path, and the player cannot order it to move.
+		 * links behind another vehicle is dragged along that vehicle's track instead of driving
+		 * itself, and the player cannot order it to move.
 		 */
 		bool IsTrailer;
 
