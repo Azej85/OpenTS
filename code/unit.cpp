@@ -3971,6 +3971,10 @@ static constexpr int MAX_TRAILERS = 8;
 // Leptons per frame that a coupled trailer slides while it settles onto its kingpin distance.
 static constexpr int HITCH_SLIDE_STEP = 8;
 
+// Largest angle, in 1/256ths of a turn, between a trailer and the vehicle pulling it. Beyond it the
+// trailer's front would cut through the vehicle, so the trailer swings round with the vehicle instead.
+static constexpr int MAX_TRAILER_BEND = 48;
+
 // Leptons per frame that a vehicle backs up while it couples a trailer.
 static constexpr int HITCH_REVERSE_STEP = 5;
 
@@ -4311,10 +4315,19 @@ void UnitClass::Drag_Trailers(void)
 				trailer->TrailerGap += std::clamp(kingpin - trailer->TrailerGap, -HITCH_SLIDE_STEP, HITCH_SLIDE_STEP);
 			}
 
+			// A trailer bent past its limit is turned back to the limit about the hitch.
+			int const ahead = lead->PrimaryFacing.Current().As_Dir256();
+			int const line = reach > 0 ? ::Direction(trailer->PositionCoord, hitch).As_Dir256() : trailer->PrimaryFacing.Current().As_Dir256();
+			int const bend = (signed char)(line - ahead);
+			bool const folded = std::abs(bend) > MAX_TRAILER_BEND;
+
 			// The trailer's centre stays its kingpin distance from the hitch, on the line it already lies along.
-			if (std::abs(reach - trailer->TrailerGap) > 1) {
+			if (folded || std::abs(reach - trailer->TrailerGap) > 1) {
 				Coord spot;
-				if (reach > 0) {
+				if (folded) {
+					Dir256 const limit = (Dir256)(ahead + (bend > 0 ? MAX_TRAILER_BEND : -MAX_TRAILER_BEND));
+					spot = Move_Coord(hitch, DirType(limit).Right_180(), trailer->TrailerGap);
+				} else if (reach > 0) {
 					double const scale = (double)trailer->TrailerGap / reach;
 					spot = Coord(
 						hitch.X + (int)std::lround((trailer->PositionCoord.X - hitch.X) * scale),
