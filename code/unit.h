@@ -88,6 +88,12 @@ class UnitClass : public FootClass
 		int TrailerGap = 0;
 
 		/*
+		 * The trailer this vehicle is on its way to couple under a hitch order.
+		 * It is not saved; a hitch order still running at a load ends at once.
+		 */
+		UnitClass * HitchTarget = NULL;
+
+		/*
 		 * The docking building this loaded harvester is waiting for, so others can count the
 		 * loads queued there. It is not a reservation.
 		 */
@@ -199,6 +205,12 @@ class UnitClass : public FootClass
 		void Drag_Trailers(void);
 		void Hitch_Trailers(void);
 		Coord Hitch_Coord(void) const;
+		bool Can_Unhitch(void) const;
+		void Unhitch_Trailers(void);
+		bool Can_Hitch(UnitClass const * trailer) const;
+		Coord Hitch_Spot(UnitClass const * trailer) const;
+		Cell Hitch_Approach_Cell(UnitClass const * trailer) const;
+		bool Is_Hitching(void) const;
 		UnitClass * Line_Head(void);
 		bool Drive_Line_Ahead(Coord const & threat);
 		virtual int Get_Max_Speed(void) const override;
@@ -254,6 +266,7 @@ class UnitClass : public FootClass
 		virtual int Do_MISSION_ATTACK(void) override;
 		virtual int Do_MISSION_GUARD_AREA(void) override;
 		virtual int Do_MISSION_UNLOAD(void) override;
+		virtual int Do_MISSION_HITCH(void) override;
 		virtual int Do_MISSION_GUARD(void) override;
 		virtual int Do_MISSION_HARVEST(void) override;
 		virtual int Do_MISSION_HUNT(void) override;

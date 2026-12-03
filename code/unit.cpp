@@ -1629,6 +1629,11 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
  *=============================================================================================*/
 bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool is_waypoint)
 {
+	if (What_Action(object, is_waypoint) == ACTION_TOTE) {
+		Player_Assign_Mission(MISSION_HITCH, NULL, object);
+		return(true);
+	}
+
 	if (action != What_Action(object, is_waypoint)) {
 		action = What_Action(object, is_waypoint);
 		switch (action) {
@@ -1725,6 +1730,11 @@ MissionType UnitClass::Idle_Guard_Mission(void) const
 bool UnitClass::Enter_Idle_Mode(bool initial, bool resume_waypoint)
 {
 	MissionType	order = MISSION_GUARD;
+
+	// Arriving at the cell ahead of the trailer is not the end of a hitch order.
+	if (Is_Hitching()) {
+		return(false);
+	}
 
 	bool res = BASECLASS::Enter_Idle_Mode(initial, resume_waypoint);
 
@@ -3262,6 +3272,15 @@ int UnitClass::Do_MISSION_UNLOAD(void)
 	Cell		cell;
 	BuildingClass * building;
 
+	if (Can_Unhitch()) {
+		if (Locomotion->Is_Moving()) {
+			return(1);
+		}
+		Unhitch_Trailers();
+		Enter_Idle_Mode();
+		return(Current_Mission_Control().Normal_Delay());
+	}
+
 	if (Class->Max_Passengers() > 0) {
 		/// derives from RA's UNIT_TRUCK
 		switch (Status) {
@@ -3949,6 +3968,15 @@ static size_t Trail_Spot(std::vector<Coord> const & trail, int distance, Coord &
 
 static constexpr int MAX_TRAILERS = 8;
 
+// Leptons per frame that a coupled trailer slides while it settles onto its kingpin distance.
+static constexpr int HITCH_SLIDE_STEP = 8;
+
+// Leptons per frame that a vehicle backs up while it couples a trailer.
+static constexpr int HITCH_REVERSE_STEP = 5;
+
+// Farthest a vehicle may stop from a trailer's kingpin and still back onto it.
+static constexpr int HITCH_REACH = 2 * CELL_LEPTON_W;
+
 
 static int Trail_Length(std::vector<Coord> const & trail)
 {
@@ -4060,6 +4088,175 @@ bool UnitClass::Drive_Line_Ahead(Coord const & threat)
 
 
 /// <summary>
+/// Returns whether deploying this vehicle drops the trailers it pulls. It must lead its line,
+/// have no other deploy action, and its first trailer must already be on the map.
+/// </summary>
+bool UnitClass::Can_Unhitch(void) const
+{
+	if (FollowingMe == NULL || !FollowingMe->Is_Pulled_Trailer() || FollowingMe->IsInLimbo || Is_Pulled_Trailer()) {
+		return(false);
+	}
+	return(Class->DeploysInto == NULL && Class->Max_Passengers() == 0 && !Class->IsMobileEMP);
+}
+
+
+/// <summary>
+/// Leaves this vehicle's trailers standing where they are. Trailers behind the first stay coupled to it.
+/// </summary>
+void UnitClass::Unhitch_Trailers(void)
+{
+	UnitClass * trailer = FollowingMe;
+	FollowingMe = NULL;
+	TrailPoints.clear();
+	if (trailer != NULL) {
+		trailer->IsFollowing = false;
+		trailer->Assign_Destination(NULL);
+	}
+}
+
+
+/// <summary>
+/// Returns whether this vehicle may couple the given trailer: the vehicle's type names a Trailer=,
+/// it pulls nothing and is not pulled, and the trailer belongs to the same house and stands free on the map.
+/// </summary>
+bool UnitClass::Can_Hitch(UnitClass const * trailer) const
+{
+	if (trailer == NULL || trailer == this || Class->TrailerType == NULL || FollowingMe != NULL || IsFollowing) {
+		return(false);
+	}
+	if (!trailer->Class->IsTrailer || trailer->IsFollowing || !trailer->IsActive || trailer->IsInLimbo || trailer->Strength <= 0) {
+		return(false);
+	}
+	return(trailer->House == House);
+}
+
+
+/// <summary>
+/// Returns where this vehicle's centre must stand, facing the way the trailer faces, so that
+/// its hitch rests on the trailer's kingpin.
+/// </summary>
+Coord UnitClass::Hitch_Spot(UnitClass const * trailer) const
+{
+	DirType const face = trailer->PrimaryFacing.Current();
+	Coord const kingpin = Move_Coord(trailer->PositionCoord, face, Kingpin_Distance(trailer->Class));
+	return(Move_Coord(kingpin, face, Class->HitchOffset));
+}
+
+
+/// <summary>
+/// Returns the cell a vehicle drives to before it turns and backs onto the given trailer:
+/// the cell one cell ahead of where its centre stands when coupled.
+/// </summary>
+Cell UnitClass::Hitch_Approach_Cell(UnitClass const * trailer) const
+{
+	return(Move_Coord(Hitch_Spot(trailer), trailer->PrimaryFacing.Current(), CELL_LEPTON_W).As_Cell());
+}
+
+
+/// <summary>
+/// Returns whether this vehicle is carrying out a hitch order whose trailer still exists.
+/// </summary>
+bool UnitClass::Is_Hitching(void) const
+{
+	return(Mission == MISSION_HITCH && HitchTarget != NULL);
+}
+
+
+/// <summary>
+/// Couples the trailer named by the player's hitch order. The vehicle drives to the cell ahead of
+/// the trailer, turns the way the trailer faces and backs onto the trailer's kingpin. Where another
+/// object blocks the last stretch, it couples where it stands and the trailer closes the gap. It
+/// goes back to its idle mission when the trailer can no longer be coupled or the vehicle stops
+/// more than two cells from the kingpin.
+/// </summary>
+int UnitClass::Do_MISSION_HITCH(void)
+{
+	int const delay = Current_Mission_Control().Normal_Delay();
+	UnitClass * trailer = HitchTarget;
+	if (!Can_Hitch(trailer)) {
+		HitchTarget = NULL;
+		Assign_Destination(NULL);
+		Enter_Idle_Mode();
+		return(delay);
+	}
+
+	DirType const face = trailer->PrimaryFacing.Current();
+	Coord const spot = Hitch_Spot(trailer);
+
+	switch (Status) {
+		case 0:
+			if (NavCom == NULL) {
+				Assign_Destination(&Map[Hitch_Approach_Cell(trailer)]);
+			}
+			Status = 1;
+			return(1);
+
+		case 1:
+			if (NavCom != NULL || Locomotion->Is_Moving() || Locomotion->Is_Moving_Now()) {
+				return(1);
+			}
+			if (Ground_Distance(PositionCoord, spot) > HITCH_REACH) {
+				HitchTarget = NULL;
+				Enter_Idle_Mode();
+				return(delay);
+			}
+			Status = 2;
+			return(1);
+
+		case 2:
+			if (PrimaryFacing.Is_Rotating()) {
+				return(1);
+			}
+			if (std::abs((signed char)(PrimaryFacing.Current().As_Dir256() - face.As_Dir256())) > 1) {
+				Locomotion->Do_Turn(face);
+				return(1);
+			}
+			Status = 3;
+			return(1);
+
+		default:
+			break;
+	}
+
+	int const left = Ground_Distance(PositionCoord, spot);
+	if (left > 0) {
+		Coord next = spot;
+		if (left > HITCH_REVERSE_STEP) {
+			next = PositionCoord;
+			next.X += (spot.X - PositionCoord.X) * HITCH_REVERSE_STEP / left;
+			next.Y += (spot.Y - PositionCoord.Y) * HITCH_REVERSE_STEP / left;
+		}
+		next.Z = Map.Get_Height_GL(next);
+
+		bool blocked = false;
+		if (next.As_Cell() != PositionCoord.As_Cell()) {
+			if (Can_Enter_Cell(&Map[next.As_Cell()]) != MOVE_OK) {
+				blocked = true;
+			} else {
+				Mark(MARK_UP);
+				PositionCoord = next;
+				Mark(MARK_DOWN);
+			}
+		} else {
+			PositionCoord = next;
+		}
+		if (!blocked && left > HITCH_REVERSE_STEP) {
+			return(1);
+		}
+	}
+
+	FollowingMe = trailer;
+	TrailPoints.clear();
+	trailer->IsFollowing = true;
+	int const reach = Ground_Distance(trailer->PositionCoord, Hitch_Coord());
+	trailer->TrailerGap = reach > 0 ? reach : Kingpin_Distance(trailer->Class);
+	HitchTarget = NULL;
+	Enter_Idle_Mode();
+	return(delay);
+}
+
+
+/// <summary>
 /// Pulls the trailers behind this vehicle like semitrailers on their couplings.
 /// Each trailer rests its kingpin on the hitch of the vehicle in front and swings in behind it
 /// as that vehicle drives, so it cuts corners and does not move while that vehicle turns in place.
@@ -4106,6 +4303,12 @@ void UnitClass::Drag_Trailers(void)
 				if (trailer->TrailerGap <= 0) {
 					trailer->TrailerGap = CELL_LEPTON_W;
 				}
+			}
+
+			// A trailer coupled at another distance slides onto its kingpin distance over a few frames.
+			int const kingpin = trailer->Class->KingpinOffset;
+			if (kingpin > 0 && trailer->TrailerGap != kingpin) {
+				trailer->TrailerGap += std::clamp(kingpin - trailer->TrailerGap, -HITCH_SLIDE_STEP, HITCH_SLIDE_STEP);
 			}
 
 			// The trailer's centre stays its kingpin distance from the hitch, on the line it already lies along.
@@ -4396,6 +4599,12 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 				}
 			}
 
+			// A vehicle coupling a trailer may back into the cell the trailer reaches into.
+			if (Is_Hitching() && obj == HitchTarget && cellptr->CellID == Hitch_Spot(HitchTarget).As_Cell()) {
+				obj = obj->Next;
+				continue;
+			}
+
 			/*
 			**	Special check to allow entry into the sea transport this vehicle
 			**	is trying to enter.
@@ -4671,7 +4880,7 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 					if (Charge < Class->MaxCharge) {
 						action = ACTION_NO_DEPLOY;
 					}
-				} else {
+				} else if (!Can_Unhitch()) {
 					action = ACTION_NONE;
 				}
 			}
@@ -4751,6 +4960,9 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 		action = ACTION_NONE;
 	}
 
+	if (House->Is_Player_Commanded() && Can_Hitch(dynamic_cast<UnitClass const *>(object))) {
+		action = ACTION_TOTE;
+	}
 
 	return(action);
 }
@@ -5605,6 +5817,15 @@ void UnitClass::Overrun_Square(Cell const & cell, bool threaten)
  *=============================================================================================*/
 void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 {
+	// A hitch order names the trailer; the vehicle heads for the cell ahead of it.
+	if (target != NULL && (Mission == MISSION_HITCH || MissionQueue == MISSION_HITCH)) {
+		UnitClass * trailer = dynamic_cast<UnitClass *>(target);
+		if (trailer != NULL && trailer->Class->IsTrailer) {
+			HitchTarget = trailer;
+			target = &Map[Hitch_Approach_Cell(trailer)];
+		}
+	}
+
 	/*
 	**	Abort early if there is anything wrong with the parameters
 	**	or the unit already is assigned the specified destination.
@@ -6288,6 +6509,9 @@ void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 		return;
 	}
 
+	// A trailer that nothing pulls cannot move by itself.
+	if (Class->IsTrailer) return;
+
 	if (!Can_Scatter()) return;
 
 	/*
@@ -6610,6 +6834,9 @@ void UnitClass::Detach(AbstractClass const * target, bool all)
 	}
 	if (QueuedDock == target) {
 		QueuedDock = NULL;
+	}
+	if (HitchTarget == target) {
+		HitchTarget = NULL;
 	}
 	if (Class == target) {
 		Class = NULL;
