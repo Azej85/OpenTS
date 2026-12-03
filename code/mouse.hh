@@ -88,6 +88,9 @@ enum MouseType {
 	MOUSE_SCROLL_COASTING_NW,
 	MOUSE_PATROL_WAYPOINT,
 
+	// Cursors from here on are drawn from OTSMOUSE.SHP, not MOUSE.SHP.
+	MOUSE_HITCH,
+
 	MOUSE_COUNT,
 	MOUSE_FIRST=0
 };

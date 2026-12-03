@@ -1629,7 +1629,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
  *=============================================================================================*/
 bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool is_waypoint)
 {
-	if (What_Action(object, is_waypoint) == ACTION_TOTE) {
+	if (What_Action(object, is_waypoint) == ACTION_HITCH) {
 		Player_Assign_Mission(MISSION_HITCH, NULL, object);
 		return(true);
 	}
@@ -4961,7 +4961,7 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 	}
 
 	if (House->Is_Player_Commanded() && Can_Hitch(dynamic_cast<UnitClass const *>(object))) {
-		action = ACTION_TOTE;
+		action = ACTION_HITCH;
 	}
 
 	return(action);

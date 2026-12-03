@@ -1985,6 +1985,10 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				Set_Default_Mouse(MOUSE_TOTE, wsmall);
 				break;
 
+			case ACTION_HITCH:
+				Set_Default_Mouse(MOUSE_HITCH, wsmall);
+				break;
+
 			case ACTION_NO_ENTER:
 				Set_Default_Mouse(MOUSE_NO_ENTER, wsmall);
 				break;
