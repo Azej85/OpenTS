@@ -678,6 +678,9 @@ int CALLBACK WinMain ( HINSTANCE instance , HINSTANCE , char * , int )
 
 		Game_Window_Begin_Shutdown();
 
+		// Clean up here: bgfx shutdown locks a static bx mutex that the C runtime destroys before the atexit handlers run.
+		Prog_End();
+
 		error_code = Headless::Is_Active() ? Headless::Exit_Code() : EXIT_SUCCESS;
 
 	} else {
