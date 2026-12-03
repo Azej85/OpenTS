@@ -256,6 +256,7 @@ void VoxelDrawSystem::Prep_For_Object(VoxelLibrary * voxlib, int layer, int info
 	data.Info = info;
 	data.Layer = layer;
 	data.VoxLib = voxlib;
+	std::copy(std::begin(VoxelNormalTranslateTable), std::end(VoxelNormalTranslateTable), std::begin(data.NormalTable));
 
 	for (int i = 0; i < FACING_COUNT; i++) {
 		data.BoxCorner[i] = transform * layer_info.BoxCorner[i];
@@ -304,6 +305,13 @@ void VoxelDrawSystem::Prep_For_Object(VoxelLibrary * voxlib, int layer, int info
 }
 
 
+static void Render_Entry(VoxelRenderStruct & entry, Vector3 & center)
+{
+	std::copy(std::begin(entry.NormalTable), std::end(entry.NormalTable), std::begin(VoxelNormalTranslateTable));
+	entry.VoxLib->Render_Object(entry, center);
+}
+
+
 /// <summary>
 /// Draws every prepared voxel object into the drawing buffer.
 /// This routine finishes the voxel drawing sequence. The shadows go down first, then the
@@ -345,11 +353,11 @@ void VoxelDrawSystem::Render(Rect & rect, int & x, int & y)
 
 	if (VoxelDrawSystem::EnableZBuffer) {
 		for (index = VoxelRenderDataCount - 1; index >= 0; index--) {
-			render_data[index]->VoxLib->Render_Object(*render_data[index], center);
+			Render_Entry(*render_data[index], center);
 		}
 	} else {
 		for (index = 0; index < VoxelRenderDataCount; index++) {
-			render_data[index]->VoxLib->Render_Object(*render_data[index], center);
+			Render_Entry(*render_data[index], center);
 		}
 	}
 
@@ -405,11 +413,11 @@ SurfaceRegion VoxelDrawSystem::Render(void)
 
 	if (VoxelDrawSystem::EnableZBuffer) {
 		for (index = VoxelRenderDataCount - 1; index >= 0; index--) {
-			render_data[index]->VoxLib->Render_Object(*render_data[index], center);
+			Render_Entry(*render_data[index], center);
 		}
 	} else {
 		for (index = 0; index < VoxelRenderDataCount; index++) {
-			render_data[index]->VoxLib->Render_Object(*render_data[index], center);
+			Render_Entry(*render_data[index], center);
 		}
 	}
 

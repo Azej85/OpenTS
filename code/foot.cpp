@@ -3287,7 +3287,7 @@ void FootClass::AI(void)
 /// This override shifts the draw position by whatever offset the locomotor asks for, so that
 /// a bobbing or lurching locomotion carries the artwork along with it.
 /// </summary>
-void FootClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key, VoxelIndexClass * cache, Rect const & cliprect, Point2D const & point, Matrix3D const & matrix, int brightness, ShapeFlags_Type flags) const
+void FootClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key, VoxelIndexClass * cache, Rect const & cliprect, Point2D const & point, Matrix3D const & matrix, int brightness, ShapeFlags_Type flags, VoxelPartStruct const * parts, int part_count) const
 {
 	Matrix3D mtx = matrix;
 	Point2D pt = point;
@@ -3296,7 +3296,7 @@ void FootClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key
 		pt = Point2D(Locomotion->Draw_Point()) + point;
 	}
 
-	BASECLASS::Draw_Voxel(voxeldata, frame, key, cache, cliprect, pt, mtx, brightness, flags);
+	BASECLASS::Draw_Voxel(voxeldata, frame, key, cache, cliprect, pt, mtx, brightness, flags, parts, part_count);
 }
 
 

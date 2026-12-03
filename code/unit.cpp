@@ -168,6 +168,7 @@
 #include "tube.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 char const * const UnitClass::INI_NAME = "Units";
@@ -2404,20 +2405,119 @@ void UnitClass::Per_Cell_Process(PCPType why)
 /// <returns>bool; Was the unit rendered?</returns>
 bool UnitClass::Render(Rect & rect, bool forced, bool extras_only) const
 {
-	if (IsTethered) {
-		TechnoClass * radio = Contact_With_Whom();
-		if (radio->RTTI == RTTI_BUILDING) {
-			if (radio->Mission == MISSION_UNLOAD || radio->MissionQueue == MISSION_UNLOAD) {
-				if (!radio->Door.Is_Ready_To_Close()) {
-					return(false);
-				}
-			}
-		}
+	if (Is_Hidden_In_Factory()) {
+		return(false);
 	}
 	/*
 	 * Units have no extras pass (only buildings do), so always render the body.
 	 */
 	return(BASECLASS::Render(rect, forced, false));
+}
+
+
+/// <summary>
+/// Returns whether this vehicle stays undrawn because the factory it is tethered to is still opening its door to unload it.
+/// </summary>
+bool UnitClass::Is_Hidden_In_Factory(void) const
+{
+	if (IsTethered) {
+		TechnoClass * radio = Contact_With_Whom();
+		if (radio->RTTI == RTTI_BUILDING) {
+			if (radio->Mission == MISSION_UNLOAD || radio->MissionQueue == MISSION_UNLOAD) {
+				if (!radio->Door.Is_Ready_To_Close()) {
+					return(true);
+				}
+			}
+		}
+	}
+	return(false);
+}
+
+
+static UnitClass * Puller_Of(UnitClass const * unit)
+{
+	for (int index = 0; index < Units.Count(); index++) {
+		if (Units[index]->FollowingMe == unit) {
+			return(Units[index]);
+		}
+	}
+	return(NULL);
+}
+
+
+static bool Has_Plain_Voxel_Body(UnitClass const * unit)
+{
+	UnitTypeClass const * type = unit->Class;
+	if (!type->IsVoxel || type->Voxel.VoxLib == NULL) {
+		return(false);
+	}
+	if (type->IsTurretEquipped && type->AuxVoxel.VoxLib != NULL || type->AuxVoxel2.VoxLib != NULL && type->AuxVoxel2.MotLib != NULL) {
+		return(false);
+	}
+	return(!unit->IsInLimbo && unit->CurrentTube == TUBE_NONE);
+}
+
+
+/// <summary>
+/// Returns whether this vehicle draws the bodies of the trailers it pulls this frame, which
+/// it does when it is itself drawn on the tactical map from a voxel model without a turret.
+/// </summary>
+bool UnitClass::Draws_Trailers(void) const
+{
+	if (!Has_Plain_Voxel_Body(this) || Is_Pulled_Trailer() || Is_Hidden_In_Factory()) {
+		return(false);
+	}
+	if (Visual_Character() == VISUAL_HIDDEN || IsDumping) {
+		return(false);
+	}
+	Point2D pixel;
+	return(TacticalMap->Coord_To_Pixel(Render_Coord(), pixel));
+}
+
+
+/// <summary>
+/// Fills the list with the trailers whose bodies this vehicle draws together with its own,
+/// nearest first, and returns how many there are.
+/// </summary>
+int UnitClass::Drawn_Trailers(UnitClass const ** list, int max) const
+{
+	if (!Draws_Trailers()) {
+		return(0);
+	}
+	int count = 0;
+	for (UnitClass const * trailer = FollowingMe; trailer != NULL && count < max; trailer = trailer->FollowingMe) {
+		if (!trailer->Is_Pulled_Trailer() || !Has_Plain_Voxel_Body(trailer)) {
+			break;
+		}
+		list[count++] = trailer;
+	}
+	return(count);
+}
+
+
+/// <summary>
+/// Returns whether the vehicle pulling this trailer draws its body and shadow this frame,
+/// so that the two models overlap correctly where the trailer rests on the hitch.
+/// </summary>
+bool UnitClass::Is_Drawn_By_Leader(void) const
+{
+	if (!Is_Pulled_Trailer() || !Has_Plain_Voxel_Body(this)) {
+		return(false);
+	}
+	UnitClass const * puller = this;
+	for (int link = 0; link < MAX_DRAWN_TRAILERS; link++) {
+		puller = Puller_Of(puller);
+		if (puller == NULL) {
+			return(false);
+		}
+		if (!puller->Is_Pulled_Trailer()) {
+			return(puller->Draws_Trailers());
+		}
+		if (!Has_Plain_Voxel_Body(puller)) {
+			return(false);
+		}
+	}
+	return(false);
 }
 
 
@@ -2531,6 +2631,10 @@ void UnitClass::Unit_Blit_Voxel(Surface & surface, Point2D drawpoint, Rect clipr
 /// <param name="brightness">The lighting level to draw the unit at.</param>
 void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightness) const
 {
+	if (Is_Drawn_By_Leader()) {
+		return;
+	}
+
 	VoxelDataStruct *voxl;
 	Point2D drawpoint = xdrawpoint;
 	Point2D offset(0, 0);
@@ -2564,35 +2668,30 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 		has_turret = true;
 	}
 
+	UnitClass const * trailers[MAX_DRAWN_TRAILERS];
+	int trailer_count = has_turret ? 0 : Drawn_Trailers(trailers, MAX_DRAWN_TRAILERS);
 	int key = 0;
-	main_matrix = Locomotion->Shadow_Matrix(&key);
 
-	if (!IsSinking) {
-		Point2D shadow_drawpoint = xdrawpoint;
-		if (Class->IsHunterSeeker) {
-			Coord coord = PositionCoord;
-			coord.Z = Map.Get_Height_GL(coord);
-			TacticalMap->Coord_To_Pixel(coord, shadow_drawpoint);
-			shadow_drawpoint += Locomotion->Shadow_Point();
-		}
+	Unit_Draw_Voxel_Shadow(xdrawpoint, xcliprect);
 
-		if (IsInTransport) {
-			shadow_drawpoint.Y -= 14;
-		}
+	Point2D here;
+	TacticalMap->Coord_To_Pixel(Render_Coord(), here);
+	VoxelPartStruct parts[MAX_DRAWN_TRAILERS];
+	for (int index = 0; index < trailer_count; index++) {
+		UnitClass const * trailer = trailers[index];
+		Point2D there;
+		TacticalMap->Coord_To_Pixel(trailer->Render_Coord(), there);
+		trailer->Unit_Draw_Voxel_Shadow(xdrawpoint + there - here, xcliprect);
 
-		int height = HeightAGL;
-		CellClass * cellptr = &Map[Get_Coord()];
+		// Leptons to voxel units: a cell's diagonal spans ISO_TILE_PIXEL_W voxels on screen.
+		double const scale = ISO_TILE_PIXEL_W / std::sqrt(2.0) / CELL_LEPTON_W;
+		Coord const delta = trailer->Render_Coord() - Render_Coord();
+		Matrix3D offset(true);
+		offset.Translate(Vector3(float(delta.X * scale), float(-delta.Y * scale), float(delta.Z * scale)));
 
-		if (IsInTransport) {
-			if (!IsOnBridge && height >= BRIDGE_LEPTON_HEIGHT) {
-				if (cellptr->IsUnderBridge && (cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_N).IsUnderBridge ||
-					!cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_W).IsUnderBridge)) {
-					shadow_drawpoint.Y -= 4 * LEVEL_PIXEL_H;
-				}
-			}
-		}
-
-		Draw_Voxel_Shadow(Class->Voxel, Class->ShadowIndex, key, &Class->ShadowVoxelIndex, xcliprect, shadow_drawpoint, Get_Isometric_View_Matrix() * main_matrix, true);
+		parts[index].Data = &trailer->Class->Voxel;
+		parts[index].Frame = trailer->TotalFramesWalked / 2 % trailer->Class->Voxel.MotLib->Get_Frame_Count();
+		parts[index].Matrix = Get_Isometric_View_Matrix() * offset * trailer->Locomotion->Draw_Matrix(NULL);
 	}
 
 	Surface * old_surface = LogicalSurface;
@@ -2626,7 +2725,7 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 	if (strcmp(Class->IniName, "APC") == 0 && Map[Get_Coord()].Land_Type() == LAND_WATER && !IsOnBridge && HeightAGL < LEVEL_LEPTON_H) {
 		Draw_Voxel(Class->AuxVoxel, frame, -1, NULL, rect, drawpoint, Get_Isometric_View_Matrix() * main_matrix, brightness, flags);
 	} else {
-		Draw_Voxel(Class->Voxel, frame, key, &Class->VoxelIndex, rect, drawpoint, Get_Isometric_View_Matrix() * main_matrix, brightness, flags);
+		Draw_Voxel(Class->Voxel, frame, key, &Class->VoxelIndex, rect, drawpoint, Get_Isometric_View_Matrix() * main_matrix, brightness, flags, parts, trailer_count);
 	}
 
 	/*
@@ -2693,6 +2792,46 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 		IsCompositingToEightBitSurface = false;
 	}
 
+}
+
+
+/// <summary>
+/// Draws the ground shadow of this unit's voxel model, centred on the given pixel. A sinking unit casts none.
+/// </summary>
+void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
+{
+	if (IsSinking) {
+		return;
+	}
+
+	int key = 0;
+	Matrix3D main_matrix = Locomotion->Shadow_Matrix(&key);
+
+	Point2D shadow_drawpoint = xdrawpoint;
+	if (Class->IsHunterSeeker) {
+		Coord coord = PositionCoord;
+		coord.Z = Map.Get_Height_GL(coord);
+		TacticalMap->Coord_To_Pixel(coord, shadow_drawpoint);
+		shadow_drawpoint += Locomotion->Shadow_Point();
+	}
+
+	if (IsInTransport) {
+		shadow_drawpoint.Y -= 14;
+	}
+
+	int height = HeightAGL;
+	CellClass * cellptr = &Map[Get_Coord()];
+
+	if (IsInTransport) {
+		if (!IsOnBridge && height >= BRIDGE_LEPTON_HEIGHT) {
+			if (cellptr->IsUnderBridge && (cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_N).IsUnderBridge ||
+				!cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_W).IsUnderBridge)) {
+				shadow_drawpoint.Y -= 4 * LEVEL_PIXEL_H;
+			}
+		}
+	}
+
+	Draw_Voxel_Shadow(Class->Voxel, Class->ShadowIndex, key, &Class->ShadowVoxelIndex, xcliprect, shadow_drawpoint, Get_Isometric_View_Matrix() * main_matrix, true);
 }
 
 

@@ -70,6 +70,15 @@ class ShapeSet;
 struct WeaponDataStruct;
 
 
+// A further voxel model that Draw_Voxel renders in the same pass as the object's own, so the two sort voxel by voxel.
+struct VoxelPartStruct
+{
+	VoxelDataStruct const * Data;
+	int Frame;
+	Matrix3D Matrix;
+};
+
+
 /****************************************************************************
 **	This is the common data between building and units.
 */
@@ -650,11 +659,11 @@ class TechnoClass :	public RadioClass,
 		virtual void Draw_Post_Render(Point2D const & point, Rect const & cliprect) const override;
 		virtual void Draw_Action_Line(void) const;
 
-		virtual void Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key, VoxelIndexClass * cache, Rect const & cliprect, Point2D const & point, Matrix3D const & matrix, int brightness, ShapeFlags_Type negflags) const;
+		virtual void Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key, VoxelIndexClass * cache, Rect const & cliprect, Point2D const & point, Matrix3D const & matrix, int brightness, ShapeFlags_Type negflags, VoxelPartStruct const * parts = NULL, int part_count = 0) const;
 
 		void Techno_Blit_Voxel(StaticBufferClass::Entry const & cache, Point2D const & point, Rect const & cliprect, ShapeFlags_Type flags, int brightness) const;
 		void Techno_Draw_Voxel_Shadow(VoxelDataStruct const & voxeldata, int layer_index, int key, VoxelIndexClass * cache, Rect const & cliprect, Point2D const & point, Matrix3D const & matrix, bool force_cache) const;
-		SurfaceRegion Techno_Render_Voxel_Object(VoxelDataStruct const & voxeldata, Matrix3D const & matrix, Point2D const & point, Rect const & cliprect, int frame, ShapeFlags_Type flags, int brightness) const;
+		SurfaceRegion Techno_Render_Voxel_Object(VoxelDataStruct const & voxeldata, Matrix3D const & matrix, Point2D const & point, Rect const & cliprect, int frame, ShapeFlags_Type flags, int brightness, VoxelPartStruct const * parts = NULL, int part_count = 0) const;
 		SurfaceRegion Techno_Render_Voxel_Shadow(VoxelDataStruct const & voxeldata, Matrix3D const & matrix, Point2D const & point, Rect const & cliprect, int layer_index, ShapeFlags_Type flags, bool cached) const;
 
 		bool Is_Decoration_Visible(void) const;

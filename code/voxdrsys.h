@@ -79,6 +79,9 @@ struct VoxelRenderStruct {
 	Vector3 MinBounds;						/// The minimum bounds of the voxel model.
 	Vector3 MaxBounds;						/// The maximum bounds of the voxel model.
 	Vector3 BoxCorner[VOXEL_BOUNDS_COUNT];	/// The 8 corners of the voxel model.
+
+	// The shading table in force when the layer was prepared, so objects with different facings can share one render.
+	unsigned char NormalTable[VOXEL_PALETTE_SIZE];
 };
 
 
