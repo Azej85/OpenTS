@@ -1445,7 +1445,9 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				UnitClass * tmp = FollowingMe;
 
 				while (tmp != NULL) {
-					if (tmp->Class->IsTrailer) {
+					if (tmp->Class->IsTrailer && tmp->IsInLimbo) {
+						tmp->Delete_Me();
+					} else if (tmp->Class->IsTrailer) {
 						tmp->Path[0] = FACING_NONE;
 						tmp->Assign_Destination(NULL);
 					} else if (tmp->NavCom != NULL) {
@@ -3806,6 +3808,41 @@ static size_t Trail_Spot(std::vector<Coord> const & trail, int distance, Coord &
 }
 
 
+static constexpr int MAX_TRAILERS = 8;
+
+
+static int Trail_Length(std::vector<Coord> const & trail)
+{
+	int length = 0;
+	for (size_t index = 1; index < trail.size(); index++) {
+		length += Ground_Distance(trail[index - 1], trail[index]);
+	}
+	return(length);
+}
+
+
+/// <summary>
+/// Gives a vehicle that has just left a factory the trailers its type calls for.
+/// Each trailer stays off the map until the vehicle in front has pulled one cell ahead, and
+/// then follows it. A vehicle that already has a follower gets no trailer.
+/// </summary>
+void UnitClass::Hitch_Trailers(void)
+{
+	UnitClass * lead = this;
+	for (int link = 0; link < MAX_TRAILERS && lead->Class->TrailerType != NULL && lead->FollowingMe == NULL; link++) {
+		UnitClass * trailer = (UnitClass *)lead->Class->TrailerType->Create_One_Of(House);
+		if (trailer == NULL) {
+			return;
+		}
+		lead->FollowingMe = trailer;
+		lead->TrailPoints.clear();
+		trailer->IsFollowing = true;
+		trailer->TrailerGap = CELL_LEPTON_W;
+		lead = trailer;
+	}
+}
+
+
 /// <summary>
 /// Drags the trailers behind this vehicle along the ground it has covered.
 /// Each trailer keeps the distance along the track that it had to the vehicle in front when
@@ -3817,28 +3854,47 @@ void UnitClass::Drag_Trailers(void)
 	UnitClass * lead = this;
 	for (int link = 0; link < CONQUER_PATH_MAX; link++) {
 		UnitClass * trailer = lead->FollowingMe;
-		if (trailer == NULL || trailer == lead || !trailer->Class->IsTrailer || !trailer->IsActive || trailer->IsInLimbo) {
+		if (trailer == NULL || trailer == lead || !trailer->Class->IsTrailer || !trailer->IsActive || lead->IsInLimbo) {
 			return;
+		}
+
+		// A trailer built with its leader waits off the map until the leader has pulled ahead by its length.
+		bool const waiting = trailer->IsInLimbo;
+		if (waiting && trailer->TrailerGap <= 0) {
+			trailer->TrailerGap = CELL_LEPTON_W;
 		}
 
 		Coord const head = lead->PositionCoord;
 		if (lead->TrailPoints.empty()) {
-			lead->TrailPoints.push_back(trailer->PositionCoord);
+			if (!waiting) {
+				lead->TrailPoints.push_back(trailer->PositionCoord);
+				trailer->TrailerGap = Ground_Distance(trailer->PositionCoord, head);
+			}
 			lead->TrailPoints.push_back(head);
-			trailer->TrailerGap = Ground_Distance(trailer->PositionCoord, head);
 		} else if (lead->TrailPoints.back() != head) {
 			lead->TrailPoints.push_back(head);
 		}
 
 		Coord spot;
 		Coord hitch;
+		if (waiting && Trail_Length(lead->TrailPoints) < trailer->TrailerGap) {
+			return;
+		}
 		size_t const oldest = Trail_Spot(lead->TrailPoints, trailer->TrailerGap, spot);
 		Trail_Spot(lead->TrailPoints, trailer->TrailerGap / 2, hitch);
 		if (oldest > 0) {
 			lead->TrailPoints.erase(lead->TrailPoints.begin(), lead->TrailPoints.begin() + oldest);
 		}
 
-		if (spot != trailer->PositionCoord) {
+		if (waiting) {
+			Dir256 const dir = Ground_Distance(spot, hitch) > 0 ? ::Direction(spot, hitch).As_Dir256() : lead->PrimaryFacing.Current().As_Dir256();
+			ScenarioInit++;
+			bool const placed = trailer->Unlimbo(spot, dir);
+			ScenarioInit--;
+			if (!placed) {
+				return;
+			}
+		} else if (spot != trailer->PositionCoord) {
 			if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
 				trailer->Mark(MARK_UP);
 				trailer->PositionCoord = spot;

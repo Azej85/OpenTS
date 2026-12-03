@@ -192,6 +192,7 @@ class UnitClass : public FootClass
 		virtual bool Is_Immobilized(void) const override;
 		bool Is_Pulled_Trailer(void) const;
 		void Drag_Trailers(void);
+		void Hitch_Trailers(void);
 		virtual int Get_Max_Speed(void) const override;
 		bool Is_Route_Broken(Cell const & from, Cell const & to) const;
 		AbstractClass * Plan_Route(AbstractClass const & object) const;

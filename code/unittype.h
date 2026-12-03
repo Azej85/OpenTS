@@ -157,6 +157,12 @@ class UnitTypeClass : public TechnoTypeClass
 		bool IsTrailer;
 
 		/*
+		 * A vehicle of this type that leaves a factory comes out pulling a trailer of this type.
+		 * NULL if it comes out alone.
+		 */
+		UnitTypeClass * TrailerType;
+
+		/*
 		 * This points to the shape set fetched from the AltImageFile, or NULL if this type
 		 * has no alternate artwork. A visceroid keeps the tail of its idle animation here,
 		 * past the frames its regular image data provides.

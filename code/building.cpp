@@ -2947,6 +2947,9 @@ int BuildingClass::Exit_Object(TechnoClass * base)
 						base->Mark(MARK_UP);
 						base->Set_Coord(Exit_Coord());
 						base->Mark(MARK_DOWN);
+						if (base->Fetch_RTTI() == RTTI_UNIT) {
+							((UnitClass *)base)->Hitch_Trailers();
+						}
 						Transmit_Message(RADIO_HELLO, base);
 						Transmit_Message(RADIO_TETHER);
 						Assign_Mission(MISSION_UNLOAD);
@@ -2996,6 +2999,9 @@ int BuildingClass::Exit_Object(TechnoClass * base)
 					if (base->Unlimbo(exitcoord, dir)) {
 
 						Begin_Anim(BANIM_PRODUCTION, false);
+						if (base->Fetch_RTTI() == RTTI_UNIT) {
+							((UnitClass *)base)->Hitch_Trailers();
+						}
 
 						base->Assign_Mission(MISSION_MOVE);
 						base->Assign_Destination(&Map[exitcell]);
