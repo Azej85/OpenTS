@@ -193,6 +193,8 @@ class UnitClass : public FootClass
 		bool Is_Pulled_Trailer(void) const;
 		void Drag_Trailers(void);
 		void Hitch_Trailers(void);
+		UnitClass * Line_Head(void);
+		bool Drive_Line_Ahead(Coord const & threat);
 		virtual int Get_Max_Speed(void) const override;
 		bool Is_Route_Broken(Cell const & from, Cell const & to) const;
 		AbstractClass * Plan_Route(AbstractClass const & object) const;

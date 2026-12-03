@@ -3844,6 +3844,65 @@ void UnitClass::Hitch_Trailers(void)
 
 
 /// <summary>
+/// Returns the vehicle at the front of this vehicle's line, or this vehicle when nothing pulls it.
+/// </summary>
+UnitClass * UnitClass::Line_Head(void)
+{
+	UnitClass * head = this;
+	for (int link = 0; link < CONQUER_PATH_MAX && head->IsFollowing; link++) {
+		UnitClass * puller = NULL;
+		for (int index = 0; index < Units.Count(); index++) {
+			if (Units[index]->FollowingMe == head) {
+				puller = Units[index];
+				break;
+			}
+		}
+		if (puller == NULL || puller == this) {
+			break;
+		}
+		head = puller;
+	}
+	return(head);
+}
+
+
+/// <summary>
+/// Sends this vehicle straight ahead far enough to pull its whole line of trailers clear of
+/// the cells they stand on, so the trailers do not swing sideways while making room.
+/// Returns false, and gives no order, when the threat lies ahead or no cell ahead can be reached.
+/// </summary>
+bool UnitClass::Drive_Line_Ahead(Coord const & threat)
+{
+	Dir256 const facing = PrimaryFacing.Current().As_Dir256();
+	if (threat != COORD_NONE && Ground_Distance(threat, PositionCoord) > 0) {
+		int const turn = (signed char)(::Direction(threat, PositionCoord).As_Dir256() - facing);
+		if (std::abs(turn) > 64) {
+			return(false);
+		}
+	}
+
+	int cells = 1;
+	for (UnitClass const * trailer = FollowingMe; trailer != NULL && cells <= MAX_TRAILERS; trailer = trailer->FollowingMe) {
+		cells++;
+	}
+	Cell ahead = Get_Cell();
+	for (int step = 0; step < cells; step++) {
+		ahead = Adjacent_Cell(ahead, facing);
+	}
+	if (!Map.In_Local_Radar(ahead)) {
+		return(false);
+	}
+	Cell const spot = Map.Nearby_Location(ahead, Class->Speed, -1, MZONE_NORMAL, IsOnBridge, Point2D(1,1), false, true);
+	if (spot == CELL_NONE || spot == Get_Cell()) {
+		return(false);
+	}
+	Assign_Mission(MISSION_MOVE);
+	Assign_Destination(&Map[spot]);
+	return(true);
+}
+
+
+/// <summary>
 /// Drags the trailers behind this vehicle along the ground it has covered.
 /// Each trailer keeps the distance along the track that it had to the vehicle in front when
 /// the line was formed or the game was loaded, so it takes every turn that vehicle took and
@@ -6050,9 +6109,15 @@ bool UnitClass::Should_Crush_It(TechnoClass const * it) const
  *=============================================================================================*/
 void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 {
-	if (!Can_Scatter()) return;
+	if (Is_Pulled_Trailer()) {
+		UnitClass * head = Line_Head();
+		if (head != this) {
+			head->Scatter(threat, forced, nokidding);
+		}
+		return;
+	}
 
-	if (Is_Pulled_Trailer()) return;
+	if (!Can_Scatter()) return;
 
 	/*
 	**	Certain missions prevent scattering regardless of whether it would be
@@ -6063,6 +6128,8 @@ void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 	if (PrimaryFacing.Is_Rotating()) return;
 
 	if (NavCom != NULL && !nokidding) return;
+
+	if (FollowingMe != NULL && Drive_Line_Ahead(threat)) return;
 
 	if (threat == COORD_NONE) {
 		Cell nearby = Map.Nearby_Location(Destination_Coord().As_Cell(), Class->Speed, -1, MZONE_NORMAL, IsOnBridge, Point2D(1,1), false, true);
