@@ -1132,6 +1132,9 @@ RadioMessageType UnitClass::Receive_Message(RadioClass * from, RadioMessageType 
 				if (CurrentTube != TUBE_NONE) {
 					return(RADIO_NEGATIVE);
 				}
+				if (Is_Pulled_Trailer() || (FollowingMe != NULL && FollowingMe->Is_Pulled_Trailer() && FollowingMe->IsInLimbo)) {
+					return(RADIO_NEGATIVE);
+				}
 				return(RADIO_ROGER);
 			}
 			return(RADIO_NEGATIVE);

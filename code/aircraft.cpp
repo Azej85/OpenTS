@@ -1524,6 +1524,10 @@ int AircraftClass::Do_MISSION_MOVE_Carryall(void)
 					DebugString("Do_MISSION_MOVE_Carryall - LAND - Got Cell_Unit\n");
 					if (Transmit_Message(RADIO_NEED_TO_MOVE) == RADIO_ROGER) {
 						DebugString("Do_MISSION_MOVE_Carryall - LAND - RADIO_NEED_TO_MOVE got RADIO_ROGER\n");
+						// A lifted vehicle leaves its trailers standing free on the map.
+						if (unit->FollowingMe != NULL && unit->FollowingMe->Is_Pulled_Trailer()) {
+							unit->Unhitch_Trailers();
+						}
 						unit->Limbo();
 						unit->IsOnBridge = false;
 						unit->IsInTransport = true;
@@ -1993,7 +1997,8 @@ ActionType AircraftClass::What_Action(ObjectClass const * target, bool disallow_
 		if (action == ACTION_SELECT || action == ACTION_NONE) {
 			if (House->Is_Ally(target)) {
 				if (!target->Is_Techno() || target->Owner_HouseClass()->Is_Ally(this)) {
-					if (!Cargo.Is_Something_Attached() && target->RTTI == RTTI_UNIT && ((UnitClass const *)target)->Class->IsTotable) {
+					if (!Cargo.Is_Something_Attached() && target->RTTI == RTTI_UNIT && ((UnitClass const *)target)->Class->IsTotable
+						&& !((UnitClass const *)target)->Is_Pulled_Trailer()) {
 						action = ACTION_TOTE;
 					}
 				}
