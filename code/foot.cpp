@@ -2349,7 +2349,10 @@ void FootClass::Assign_Destination(AbstractClass * target, bool)
 			PathDelay = 1;
 		}
 
-		Locomotion->Move_To(NavCom->Destination_Coord());
+		// A vehicle bound for a repair pad aims at the pad point, so it does not brake short of it at the cell centre.
+		Coord destination = NavCom->Destination_Coord();
+		BuildingClass::Repair_Pad_Point(NavCom, destination);
+		Locomotion->Move_To(destination);
 
 	} else if (RTTI != RTTI_AIRCRAFT || (CurrentMission != MISSION_ATTACK && MissionQueue != MISSION_ATTACK) || TarCom == NULL) {
 		Locomotion->Stop_Moving();

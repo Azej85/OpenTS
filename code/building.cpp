@@ -10584,6 +10584,27 @@ Coord BuildingClass::Repair_Pad_Coord(int pad) const
 
 
 /// <summary>
+/// Finds the repair pad point inside a destination cell. Returns false, leaving point unchanged,
+/// when the target is not a cell holding a pad of a multi-pad repair bay.
+/// </summary>
+bool BuildingClass::Repair_Pad_Point(AbstractClass const * target, Coord & point)
+{
+	if (target == NULL || target->RTTI != RTTI_CELL) return(false);
+	CellClass const * cell = (CellClass const *)target;
+	BuildingClass const * bay = cell->Cell_Building();
+	if (bay == NULL || bay->Class->RepairPadCount == 0) return(false);
+	for (int pad = 0; pad < bay->Class->RepairPadCount; pad++) {
+		Coord const pad_point = bay->Repair_Pad_Coord(pad);
+		if (pad_point.As_Cell() == cell->CellID) {
+			point = pad_point;
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+/// <summary>
 /// Returns the allied vehicle parked on a repair pad, or NULL when the pad is empty or the
 /// vehicle on it is still driving.
 /// </summary>
@@ -10666,15 +10687,27 @@ void BuildingClass::Repair_Pads_AI(void)
 		}
 		bool const busy = damaged && IsOn && !RepairPadNoCash[pad];
 
-		// A parked vehicle slides onto the pad point, which lies off its cell centre.
+		// A vehicle that ends its drive at the cell centre rolls on to the pad point at its own speed and eases in.
 		if (unit != NULL) {
 			Coord const target = Repair_Pad_Coord(pad);
 			Coord pos = unit->PositionCoord;
-			int dx = target.X - pos.X;
-			int dy = target.Y - pos.Y;
-			if (dx != 0 || dy != 0) {
-				pos.X += std::clamp(dx, -8, 8);
-				pos.Y += std::clamp(dy, -8, 8);
+			int const dx = target.X - pos.X;
+			int const dy = target.Y - pos.Y;
+			int const dist = (int)std::sqrt(double(dx) * dx + double(dy) * dy);
+			if (dist > 0) {
+				int top = std::max(4, unit->Get_Max_Speed());
+				// The drive's last step to the cell centre is short, so the first glide step covers it as well.
+				Coord const cell_centre = Map[pos].Cell_Coord();
+				if (pos.X == cell_centre.X && pos.Y == cell_centre.Y) {
+					top *= 2;
+				}
+				int const step = std::min(dist, std::max(3, int(top * std::sqrt(std::min(dist, 96) / 96.0))));
+				pos.X += dx * step / dist;
+				pos.Y += dy * step / dist;
+				if (step == dist) {
+					pos.X = target.X;
+					pos.Y = target.Y;
+				}
 				unit->Mark(MARK_UP);
 				unit->Set_Coord(pos);
 				unit->Mark(MARK_DOWN);

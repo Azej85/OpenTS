@@ -597,6 +597,7 @@ class BuildingClass : public TechnoClass
 		void Exit_Object_After_Repairs_Done();
 
 		Coord Repair_Pad_Coord(int pad) const;
+		static bool Repair_Pad_Point(AbstractClass const * target, Coord & point);
 		UnitClass * Repair_Pad_Unit(int pad) const;
 		int Free_Repair_Pad(TechnoClass const * customer) const;
 		bool Send_To_Repair_Pad(FootClass * customer);
