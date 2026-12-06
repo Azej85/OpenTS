@@ -1448,6 +1448,12 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				}
 				UnitClass * tmp = FollowingMe;
 
+				// The trailer this vehicle pulled is free again, so any vehicle can couple it.
+				if (tmp != NULL && tmp->Class->IsTrailer && !tmp->IsInLimbo) {
+					tmp->IsFollowing = false;
+					tmp->TrailerGap = 0;
+				}
+
 				while (tmp != NULL) {
 					if (tmp->Class->IsTrailer && tmp->IsInLimbo) {
 						tmp->Delete_Me();
@@ -4575,9 +4581,13 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 
 		if (const_cast<UnitClass *>(this) != obj) {
 
-			// A vehicle never drives through its own trailers.
+			// A vehicle never drives through its own trailers, but the cell it already stands in stays its own.
 			if (obj->RTTI == RTTI_UNIT && Is_Trailer_Of((UnitClass const *)obj, this)) {
-				return(MOVE_NO);
+				if (cellptr->CellID != PositionCoord.As_Cell()) {
+					return(MOVE_NO);
+				}
+				obj = obj->Next;
+				continue;
 			}
 
 			/*
