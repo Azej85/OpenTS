@@ -4630,8 +4630,9 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 					continue;
 				}
 
-				// Allied vehicles drive across a multi-pad repair bay everywhere except its central tower cell.
-				if (bptr->Class->RepairPadCount > 0 && bptr->House->Is_Ally(House) && cellptr->CellID != bptr->Center_Coord().As_Cell()) {
+				// Allied vehicles drive across a multi-pad repair bay everywhere except the central tower cell of an odd-sized one.
+				bool const tower_cell = bptr->Class->Width() % 2 == 1 && bptr->Class->Height() % 2 == 1 && cellptr->CellID == bptr->Center_Coord().As_Cell();
+				if (bptr->Class->RepairPadCount > 0 && bptr->House->Is_Ally(House) && !tower_cell) {
 					obj = obj->Next;
 					continue;
 				}
