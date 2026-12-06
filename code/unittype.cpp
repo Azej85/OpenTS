@@ -123,6 +123,7 @@ UnitTypeClass::UnitTypeClass(char const * ininame) :
 	HitchOffset(0),
 	KingpinOffset(0),
 	Coupling(COUPLING_KINGPIN),
+	MaxBend(-1),
 	Hitches(-1),
 	AltImageData(NULL),
 	IsNonVehicle(false),
@@ -393,6 +394,10 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 			std::string const coupling = ini.Get_String(Name(), "Coupling");
 			Coupling = stricmp(coupling.c_str(), "Drawbar") == 0 ? COUPLING_DRAWBAR : COUPLING_KINGPIN;
 		}
+		if (ini.Is_Present(Name(), "MaxBend")) {
+			int const degrees = ini.Get_Int(Name(), "MaxBend", 0);
+			MaxBend = std::clamp((degrees * 256 + 180) / 360, 1, 127);
+		}
 		if (ini.Is_Present(Name(), "FifthWheel") || ini.Is_Present(Name(), "TowHook")) {
 			int hitches = Hitches > 0 ? Hitches : COUPLING_NONE;
 			if (ini.Is_Present(Name(), "FifthWheel")) {
@@ -563,6 +568,7 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(KingpinOffset);
 	crc(Coupling);
 	crc(Hitches);
+	crc(MaxBend);
 	crc(IsNonVehicle);
 	crc(IsJellyfish);
 	crc(IsLimpetDrone);
@@ -631,6 +637,7 @@ void UnitTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(KingpinOffset);
 	stream.Serialize(Coupling);
 	stream.Serialize(Hitches);
+	stream.Serialize(MaxBend);
 	// AltImageData -- artwork, fetched from the mix files again as this loads.
 	stream.Serialize(IsNonVehicle);
 	stream.Serialize(IsJellyfish);

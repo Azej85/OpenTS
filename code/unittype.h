@@ -192,6 +192,12 @@ class UnitTypeClass : public TechnoTypeClass
 		CouplingType Coupling;
 
 		/*
+		 * Largest angle between this trailer and the vehicle pulling it, in 1/256ths of a turn.
+		 * INI gives it in degrees (MaxBend=). -1 keeps the engine's default.
+		 */
+		int MaxBend;
+
+		/*
 		 * The hitches this vehicle carries, as a mask of CouplingType values: FifthWheel=yes adds
 		 * COUPLING_KINGPIN and TowHook=yes adds COUPLING_DRAWBAR. -1 when INI names neither; the
 		 * vehicle then carries the hitch its Trailer= type needs, or none.
