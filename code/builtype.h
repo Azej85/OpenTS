@@ -325,6 +325,9 @@ class BuildingTypeClass : public TechnoTypeClass
 		 */
 		ShapeSet const * BibShape;
 
+		// True when BibShape was read from a loose file, which this type then owns and frees.
+		bool IsBibShapeLoose;
+
 		/*
 		 * This is the depth bias applied when the building is drawn against its Z shape, so
 		 * that its artwork masks the objects around it at the right depth.

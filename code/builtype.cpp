@@ -265,6 +265,7 @@ BuildingTypeClass::BuildingTypeClass(char const * ininame) :
 	SpecialZOverlay(NULL),
 	SpecialZOverlayZAdjust(0),
 	BibShape(NULL),
+	IsBibShapeLoose(false),
 	NormalZAdjust(0),
 	AntiAirValue(0),
 	AntiArmorValue(0),
@@ -395,6 +396,10 @@ BuildingTypeClass::~BuildingTypeClass(void)
 	}
 	if (IsDemandLoadBuildup && BuildupData != NULL) {
 		Free_Uncached_Shape(BuildupData);
+	}
+	if (IsBibShapeLoose && BibShape != NULL) {
+		void const * bib = BibShape;
+		Free_Uncached_Shape(bib);
 	}
 	Detach_This_From_All(this, true);
 	BuildingTypes.Delete(this);
@@ -1096,9 +1101,23 @@ void BuildingTypeClass::Fetch_Building_Normal_Image(TheaterType theater)
 
 	ArtINI.Get_String(Graphic_Name(), "BibShape", "", buffer, sizeof(buffer));
 	if (strlen(buffer) != 0) {
+		if (IsBibShapeLoose && BibShape != NULL) {
+			void const * bib = BibShape;
+			Free_Uncached_Shape(bib);
+		}
+		IsBibShapeLoose = false;
 		_makepath(fullname, NULL, NULL, buffer, ".SHP");
 		ObjectTypeClass::Theater_Naming_Convention(fullname, theater);
 		BibShape = (ShapeSet const *)MFCD::Retrieve(fullname);
+
+		// A bib that no mix file holds is read from a loose file, as demand-loaded building art is.
+		if (BibShape == NULL) {
+			CCFileClass file(fullname);
+			if (file.Is_Available()) {
+				BibShape = (ShapeSet const *)Load_Alloc_Data(file);
+				IsBibShapeLoose = BibShape != NULL;
+			}
+		}
 	}
 
 	char ext[16];
@@ -1914,6 +1933,10 @@ void BuildingTypeClass::Post_Load(void)
 	} else {
 		Fetch_Normal_Image();
 	}
+
+	// Unsaved art pointers may be stale here, so the bib is fetched afresh rather than freed.
+	BibShape = NULL;
+	IsBibShapeLoose = false;
 
 	ToTile = NULL;
 	OccupyList = OccupyLists[Size];
