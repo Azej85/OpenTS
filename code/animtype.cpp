@@ -446,6 +446,10 @@ bool AnimTypeClass::Read_INI(CCINIClass const & ini)
 		IsDemandLoad = ini.Get_Bool(Name(), "DemandLoad", IsDemandLoad);
 		if (IsDemandLoad) {
 			ImageData = NULL;
+			// A type a scenario declares is read after the theater artwork was loaded, so it loads its own.
+			if (Scen->Theater != THEATER_NONE) {
+				Load_Uncached_Image(Scen->Theater);
+			}
 		} else {
 			Load_Image(Scen->Theater);
 		}
