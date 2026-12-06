@@ -464,6 +464,11 @@ RadioMessageType BuildingClass::Receive_Message(RadioClass * from, RadioMessageT
 				return(RADIO_NEGATIVE);
 			}
 
+			// A multi-pad repair bay keeps no radio contact; the customer's enter mission sends it to a pad.
+			if (Class->RepairPadCount > 0) {
+				return(RADIO_NEGATIVE);
+			}
+
 			if (Class->IsCanUnitRepair) {
 				RadioClass * radio = Contact_With_Whom();
 				if (radio != NULL && radio == from) {
@@ -1614,6 +1619,10 @@ void BuildingClass::AI(void)
 	**	the bstate change to occur immediately before the MissionClass::AI.
 	*/
 	Animation_AI();
+
+	if (Class->RepairPadCount > 0) {
+		Repair_Pads_AI();
+	}
 
 	/*
 	**	If now is a good time to act on a new mission, then do so. This process occurs
@@ -9008,6 +9017,9 @@ void BuildingClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(HasOpened);
 	stream.Serialize(IsDamagedAnims);
 	stream.Serialize(IsFogged);
+	stream.Serialize(RepairPadArmFrame);
+	stream.Serialize(RepairPadTimer);
+	stream.Serialize(RepairPadNoCash);
 	stream.Serialize(IsRepairing);
 	stream.Serialize(HasBuildupData);
 	stream.Serialize(IsPoweredOn);
@@ -10562,6 +10574,184 @@ Coord BuildingClass::Render_Coord(void) const
 /// remembers it came from, to the structure's rally point, or to an exit cell when the rally point
 /// lies in another zone or is shrouded for it. When no destination is available, the object stays.
 /// </summary>
+/// <summary>
+/// Returns the point of a repair pad, which a vehicle being repaired there is moved onto.
+/// </summary>
+Coord BuildingClass::Repair_Pad_Coord(int pad) const
+{
+	return(Center_Coord() + Coord(Class->RepairPadX[pad], Class->RepairPadY[pad], 0));
+}
+
+
+/// <summary>
+/// Returns the allied vehicle parked on a repair pad, or NULL when the pad is empty or the
+/// vehicle on it is still driving.
+/// </summary>
+UnitClass * BuildingClass::Repair_Pad_Unit(int pad) const
+{
+	CellClass const & cell = Map[Repair_Pad_Coord(pad)];
+	for (ObjectClass * obj = cell.Cell_Occupier(); obj != NULL; obj = obj->Next) {
+		if (obj->RTTI != RTTI_UNIT || obj->IsInLimbo) continue;
+		UnitClass * unit = (UnitClass *)obj;
+		if (!House->Is_Ally(unit) || !unit->House->Is_Ally(House)) continue;
+		if (unit->NavCom != NULL || unit->Locomotion->Is_Moving()) continue;
+		return(unit);
+	}
+	return(NULL);
+}
+
+
+/// <summary>
+/// Returns the first repair pad that holds no vehicle and that no other vehicle is driving to,
+/// or -1 when every pad is taken.
+/// </summary>
+int BuildingClass::Free_Repair_Pad(TechnoClass const * customer) const
+{
+	for (int pad = 0; pad < Class->RepairPadCount; pad++) {
+		CellClass const * cell = &Map[Repair_Pad_Coord(pad)];
+		bool taken = false;
+		for (ObjectClass * obj = cell->Cell_Occupier(); obj != NULL && !taken; obj = obj->Next) {
+			taken = obj->RTTI == RTTI_UNIT && obj != customer;
+		}
+		for (int i = 0; i < Units.Count() && !taken; i++) {
+			UnitClass const * unit = Units[i];
+			taken = unit != customer && !unit->IsInLimbo && unit->NavCom == cell;
+		}
+		if (!taken) return(pad);
+	}
+	return(-1);
+}
+
+
+/// <summary>
+/// Sends a vehicle that wants repair to a free pad of this repair bay. Returns false, leaving
+/// the vehicle's orders unchanged, when every pad is taken.
+/// </summary>
+bool BuildingClass::Send_To_Repair_Pad(FootClass * customer)
+{
+	if (customer->RTTI != RTTI_UNIT) return(false);
+	int pad = Free_Repair_Pad(customer);
+	if (pad < 0) return(false);
+	if (customer->Contact_With_Whom() == this) {
+		customer->Transmit_Message(RADIO_OVER_OUT);
+	}
+	customer->Assign_Target(NULL);
+	customer->Assign_Mission(MISSION_MOVE);
+	customer->Assign_Destination(&Map[Repair_Pad_Coord(pad)]);
+	return(true);
+}
+
+
+/// <summary>
+/// Runs every repair pad of a multi-pad repair bay: moves the arm of each pad between rest and
+/// work, repairs the vehicle on a working pad one step per repair interval, and sends it off
+/// the pad once it is fully repaired.
+/// </summary>
+void BuildingClass::Repair_Pads_AI(void)
+{
+	if (IsInLimbo || BState == BSTATE_CONSTRUCTION || Mission == MISSION_CONSTRUCTION || Mission == MISSION_DECONSTRUCTION) {
+		return;
+	}
+
+	int const extend = Class->RepairArmExtendFrames;
+	int const work = Class->RepairArmWorkFrames;
+	int const step_time = std::max(1, int(Rule->URepairRate * TICKS_PER_MINUTE));
+	bool const arm_tick = (Frame % 2) == 0;
+
+	for (int pad = 0; pad < Class->RepairPadCount; pad++) {
+		UnitClass * unit = Repair_Pad_Unit(pad);
+		bool const damaged = unit != NULL && unit->Strength < (int)unit->Class->MaxStrength;
+		if (unit == NULL || !damaged || House->Available_Money() >= unit->Class->Repair_Cost()) {
+			RepairPadNoCash[pad] = false;
+		}
+		bool const busy = damaged && IsOn && !RepairPadNoCash[pad];
+
+		// A parked vehicle slides onto the pad point, which lies off its cell centre.
+		if (unit != NULL) {
+			Coord const target = Repair_Pad_Coord(pad);
+			Coord pos = unit->PositionCoord;
+			int dx = target.X - pos.X;
+			int dy = target.Y - pos.Y;
+			if (dx != 0 || dy != 0) {
+				pos.X += std::clamp(dx, -8, 8);
+				pos.Y += std::clamp(dy, -8, 8);
+				unit->Mark(MARK_UP);
+				unit->Set_Coord(pos);
+				unit->Mark(MARK_DOWN);
+			}
+		}
+
+		int & frame = RepairPadArmFrame[pad];
+		if (arm_tick) {
+			if (busy) {
+				frame = frame < extend - 1 ? frame + 1 : extend + ((frame >= extend ? frame - extend + 1 : 0) % work);
+			} else if (frame >= extend) {
+				frame = extend - 1;
+			} else if (frame > 0) {
+				frame--;
+			}
+		}
+
+		BAnimType const slot = BAnimType(BANIM_ACTIVE_ONE + pad);
+		if (Anims[slot] == NULL) {
+			Begin_Anim(slot, HealthRatio <= Rule->ConditionYellow);
+		}
+		if (Anims[slot] != NULL) {
+			Anims[slot]->Set_Rate(0);
+			Anims[slot]->Set_Stage(frame);
+		}
+
+		if (unit == NULL) {
+			RepairPadTimer[pad] = 0;
+			continue;
+		}
+
+		if (!damaged) {
+			if (frame == 0) {
+				Cell const pad_cell = Repair_Pad_Coord(pad).As_Cell();
+				Cell exit_cell = pad_cell + Cell(Class->RepairPadX[pad] < 0 ? -2 : 2, 0);
+				if (unit->ArchiveTarget != NULL && !unit->House->Is_Human_Player()) {
+					unit->Assign_Mission(MISSION_MOVE);
+					unit->Assign_Destination(unit->ArchiveTarget);
+					unit->ArchiveTarget = NULL;
+				} else {
+					auto rally_point = Rally_Point_For(unit);
+					if (rally_point != NULL && unit->Is_In_Same_Zone(rally_point->Center_Coord().As_Cell())) {
+						exit_cell = rally_point->Center_Coord().As_Cell();
+					}
+					unit->Assign_Mission(MISSION_MOVE);
+					unit->Assign_Destination(&Map[exit_cell]);
+				}
+			}
+			continue;
+		}
+
+		if (frame < extend) {
+			continue;
+		}
+
+		if (++RepairPadTimer[pad] < step_time) {
+			continue;
+		}
+		RepairPadTimer[pad] = 0;
+
+		switch (Transmit_Message(RADIO_REPAIR, unit)) {
+			case RADIO_CANT:
+				RepairPadNoCash[pad] = true;
+				if (IsOwnedByPlayer) Speak(VOX_NO_CASH);
+				break;
+
+			case RADIO_ALL_DONE:
+				if (IsOwnedByPlayer) Speak(VOX_UNIT_REPAIRED);
+				break;
+
+			default:
+				break;
+		}
+	}
+}
+
+
 void BuildingClass::Exit_Object_After_Repairs_Done()
 {
 	FootClass * foot = dynamic_cast<FootClass *>(Contact_With_Whom());

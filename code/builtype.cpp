@@ -292,6 +292,11 @@ BuildingTypeClass::BuildingTypeClass(char const * ininame) :
 	DockingOffsetX(0),
 	DockingOffsetY(0),
 	DockingOffsetZ(0),
+	RepairPadCount(0),
+	RepairPadX{},
+	RepairPadY{},
+	RepairArmExtendFrames(1),
+	RepairArmWorkFrames(1),
 	IsCanUnitReload(false),
 	IsFlat(false),
 	IsDockUnload(false),
@@ -1304,6 +1309,17 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 			DockingOffsetZ = dock.Z;
 			IsDockingOffset = true;
 		}
+		static char const * const _pad_keys[MAX_REPAIR_PADS] = {"RepairPad1", "RepairPad2", "RepairPad3", "RepairPad4"};
+		for (int pad = 0; pad < MAX_REPAIR_PADS; pad++) {
+			if (ini.Is_Present(Name(), _pad_keys[pad])) {
+				TPoint3D<int> const point = ini.Get_Point(Name(), _pad_keys[pad], TPoint3D<int>(RepairPadX[pad], RepairPadY[pad], 0));
+				RepairPadX[pad] = point.X;
+				RepairPadY[pad] = point.Y;
+				RepairPadCount = std::max(RepairPadCount, pad + 1);
+			}
+		}
+		RepairArmExtendFrames = std::max(1, ini.Get_Int(Name(), "RepairArmExtendFrames", RepairArmExtendFrames));
+		RepairArmWorkFrames = std::max(1, ini.Get_Int(Name(), "RepairArmWorkFrames", RepairArmWorkFrames));
 		IsCanUnitReload = ini.Get_Bool(Name(), "UnitReload", IsCanUnitReload);
 		IsDockUnload = ini.Get_Bool(Name(), "DockUnload", IsDockUnload);
 		IsGate = ini.Get_Bool(Name(), "Gate", IsGate);
@@ -1843,6 +1859,13 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(DockingOffsetX);
 	crc(DockingOffsetY);
 	crc(DockingOffsetZ);
+	crc(RepairPadCount);
+	for (int pad = 0; pad < MAX_REPAIR_PADS; pad++) {
+		crc(RepairPadX[pad]);
+		crc(RepairPadY[pad]);
+	}
+	crc(RepairArmExtendFrames);
+	crc(RepairArmWorkFrames);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
 	crc(IsDockUnload);
@@ -2021,6 +2044,11 @@ void BuildingTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(DockingOffsetX);
 	stream.Serialize(DockingOffsetY);
 	stream.Serialize(DockingOffsetZ);
+	stream.Serialize(RepairPadCount);
+	stream.Serialize(RepairPadX);
+	stream.Serialize(RepairPadY);
+	stream.Serialize(RepairArmExtendFrames);
+	stream.Serialize(RepairArmWorkFrames);
 	stream.Serialize(IsCanUnitReload);
 	stream.Serialize(IsFlat);
 	stream.Serialize(IsDockUnload);

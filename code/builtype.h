@@ -467,6 +467,23 @@ class BuildingTypeClass : public TechnoTypeClass
 		int DockingOffsetZ;
 
 		/*
+		 * Repair pads of a repair bay that serves several vehicles at once, in leptons from the
+		 * building's centre. Pad N repairs whatever allied vehicle stands in the cell holding
+		 * its point and drives the animation in slot ActiveAnim, ActiveAnimTwo, Three or Four.
+		 */
+		enum {MAX_REPAIR_PADS = 4};
+		int RepairPadCount;
+		int RepairPadX[MAX_REPAIR_PADS];
+		int RepairPadY[MAX_REPAIR_PADS];
+
+		/*
+		 * Frames of a pad animation: the first RepairArmExtendFrames take the arm from rest
+		 * (frame 0) to its working position, the next RepairArmWorkFrames loop while it repairs.
+		 */
+		int RepairArmExtendFrames;
+		int RepairArmWorkFrames;
+
+		/*
 		 * If aircraft may dock with this building to rearm, then this flag will be true. A
 		 * helicopter out of ammunition must return to one before it can attack again.
 		 */

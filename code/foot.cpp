@@ -2255,6 +2255,18 @@ int FootClass::Do_MISSION_ENTER(void)
 		contact = Dynamic_Cast<TechnoClass *>(ArchiveTarget);
 	}
 
+	// A repair bay with several pads takes vehicles on its free pads instead of docking one by radio.
+	if (contact != NULL && contact->RTTI == RTTI_BUILDING && RTTI == RTTI_UNIT && ((BuildingClass *)contact)->Class->RepairPadCount > 0) {
+		BuildingClass * bay = (BuildingClass *)contact;
+		if (!bay->Send_To_Repair_Pad(this)) {
+			if (Contact_With_Whom() == bay) {
+				Transmit_Message(RADIO_OVER_OUT);
+			}
+			ArchiveTarget = bay;
+		}
+		return(TICKS_PER_SECOND);
+	}
+
 	/*
 	**	If in contact, then let the transporter handle the movement coordination.
 	*/

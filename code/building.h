@@ -285,6 +285,14 @@ class BuildingClass : public TechnoClass
 		bool IsFogged;
 
 		/*
+		 * State of each repair pad of a multi-pad repair bay: the frame its arm animation shows,
+		 * the game frames spent on the current repair step, and whether it stopped for lack of money.
+		 */
+		int RepairPadArmFrame[BuildingTypeClass::MAX_REPAIR_PADS] {};
+		int RepairPadTimer[BuildingTypeClass::MAX_REPAIR_PADS] {};
+		bool RepairPadNoCash[BuildingTypeClass::MAX_REPAIR_PADS] {};
+
+		/*
 		**	If this building is currently spending money to repair itself, then
 		**	this flag is true. It will automatically be set to false when the building
 		**	has reached full strength, when money is exhausted, or if the player
@@ -587,6 +595,12 @@ class BuildingClass : public TechnoClass
 		void Set_Anim_Translucency(int translucency);
 		bool Anim_Active(BAnimType anim) { return(Anims[anim] != NULL); }
 		void Exit_Object_After_Repairs_Done();
+
+		Coord Repair_Pad_Coord(int pad) const;
+		UnitClass * Repair_Pad_Unit(int pad) const;
+		int Free_Repair_Pad(TechnoClass const * customer) const;
+		bool Send_To_Repair_Pad(FootClass * customer);
+		void Repair_Pads_AI(void);
 
 		/*
 		**	Scenario and debug support.
