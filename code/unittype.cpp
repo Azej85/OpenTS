@@ -122,6 +122,8 @@ UnitTypeClass::UnitTypeClass(char const * ininame) :
 	TrailerType(NULL),
 	HitchOffset(0),
 	KingpinOffset(0),
+	Coupling(COUPLING_KINGPIN),
+	Hitches(-1),
 	AltImageData(NULL),
 	IsNonVehicle(false),
 	IsJellyfish(false),
@@ -387,6 +389,20 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		TrailerType = TGet_Class(ini, Name(), "Trailer", TrailerType);
 		HitchOffset = ini.Get_Int(Name(), "HitchOffset", HitchOffset);
 		KingpinOffset = ini.Get_Int(Name(), "KingpinOffset", KingpinOffset);
+		if (ini.Is_Present(Name(), "Coupling")) {
+			std::string const coupling = ini.Get_String(Name(), "Coupling");
+			Coupling = stricmp(coupling.c_str(), "Drawbar") == 0 ? COUPLING_DRAWBAR : COUPLING_KINGPIN;
+		}
+		if (ini.Is_Present(Name(), "FifthWheel") || ini.Is_Present(Name(), "TowHook")) {
+			int hitches = Hitches > 0 ? Hitches : COUPLING_NONE;
+			if (ini.Is_Present(Name(), "FifthWheel")) {
+				hitches = ini.Get_Bool(Name(), "FifthWheel", false) ? (hitches | COUPLING_KINGPIN) : (hitches & ~COUPLING_KINGPIN);
+			}
+			if (ini.Is_Present(Name(), "TowHook")) {
+				hitches = ini.Get_Bool(Name(), "TowHook", false) ? (hitches | COUPLING_DRAWBAR) : (hitches & ~COUPLING_DRAWBAR);
+			}
+			Hitches = hitches;
+		}
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);
 		IsTotable = ini.Get_Bool(Name(), "Totable", IsTotable);
@@ -545,6 +561,8 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	if (TrailerType != NULL) crc(TrailerType->Fetch_ID());
 	crc(HitchOffset);
 	crc(KingpinOffset);
+	crc(Coupling);
+	crc(Hitches);
 	crc(IsNonVehicle);
 	crc(IsJellyfish);
 	crc(IsLimpetDrone);
@@ -611,6 +629,8 @@ void UnitTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(TrailerType);
 	stream.Serialize(HitchOffset);
 	stream.Serialize(KingpinOffset);
+	stream.Serialize(Coupling);
+	stream.Serialize(Hitches);
 	// AltImageData -- artwork, fetched from the mix files again as this loads.
 	stream.Serialize(IsNonVehicle);
 	stream.Serialize(IsJellyfish);
@@ -666,4 +686,17 @@ RTTIType UnitTypeClass::Fetch_RTTI(void) const
 int UnitTypeClass::Fetch_Heap_ID(void) const
 {
 	return(HeapID);
+}
+
+
+/// <summary>
+/// Returns the hitches a vehicle of this type carries, as a mask of CouplingType values.
+/// A type whose INI names neither FifthWheel= nor TowHook= carries the hitch its Trailer= type needs.
+/// </summary>
+int UnitTypeClass::Hitch_Couplings(void) const
+{
+	if (Hitches >= 0) {
+		return(Hitches);
+	}
+	return(TrailerType != NULL ? TrailerType->Coupling : COUPLING_NONE);
 }

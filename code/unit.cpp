@@ -4172,15 +4172,19 @@ void UnitClass::Unhitch_Trailers(void)
 
 
 /// <summary>
-/// Returns whether this vehicle may couple the given trailer: the vehicle's type names a Trailer=,
+/// Returns whether this vehicle may couple the given trailer: the vehicle carries the hitch the
+/// trailer's coupling needs (a fifth wheel for a semitrailer, a tow hook for a drawbar trailer),
 /// it pulls nothing and is not pulled, and the trailer belongs to the same house and stands free on the map.
 /// </summary>
 bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 {
-	if (trailer == NULL || trailer == this || Class->TrailerType == NULL || FollowingMe != NULL || IsFollowing) {
+	if (trailer == NULL || trailer == this || FollowingMe != NULL || IsFollowing) {
 		return(false);
 	}
 	if (!trailer->Class->IsTrailer || trailer->IsFollowing || !trailer->IsActive || trailer->IsInLimbo || trailer->Strength <= 0) {
+		return(false);
+	}
+	if ((Class->Hitch_Couplings() & trailer->Class->Coupling) == 0) {
 		return(false);
 	}
 	return(trailer->House == House);

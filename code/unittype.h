@@ -22,6 +22,18 @@
 class ConvertClass;
 class Surface;
 
+/*
+ * The ways a trailer couples to the vehicle pulling it. As in road haulage, a semitrailer has no
+ * front axle and rests its kingpin on a fifth wheel over the tractor's rear axle, while a full
+ * trailer stands on its own front axle and hangs its drawbar eye on a tow hook at the rear.
+ * A vehicle's set of hitches is a mask of these values.
+ */
+enum CouplingType : int {
+	COUPLING_NONE = 0,
+	COUPLING_KINGPIN = 1,
+	COUPLING_DRAWBAR = 2,
+};
+
 /***************************************************************************
 **	The various unit types need specific data that is unique to units as
 **	opposed to buildings. This derived class elaborates these additional
@@ -172,6 +184,21 @@ class UnitTypeClass : public TechnoTypeClass
 		 * Zero keeps the distance a map placed it at, or one cell for a trailer built with its leader.
 		 */
 		int KingpinOffset;
+
+		/*
+		 * How this trailer couples: COUPLING_KINGPIN for a semitrailer (Coupling=Kingpin, the default)
+		 * or COUPLING_DRAWBAR for a full trailer with a drawbar (Coupling=Drawbar).
+		 */
+		CouplingType Coupling;
+
+		/*
+		 * The hitches this vehicle carries, as a mask of CouplingType values: FifthWheel=yes adds
+		 * COUPLING_KINGPIN and TowHook=yes adds COUPLING_DRAWBAR. -1 when INI names neither; the
+		 * vehicle then carries the hitch its Trailer= type needs, or none.
+		 */
+		int Hitches;
+
+		int Hitch_Couplings(void) const;
 
 		/*
 		 * This points to the shape set fetched from the AltImageFile, or NULL if this type
