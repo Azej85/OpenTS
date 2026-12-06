@@ -387,6 +387,12 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		IsTilter = ini.Get_Bool(Name(), "IsTilter", IsTilter);
 		IsCarriesCrate = ini.Get_Bool(Name(), "CarriesCrate", IsCarriesCrate);
 		IsTrailer = ini.Get_Bool(Name(), "IsTrailer", IsTrailer);
+		if (IsTrailer) {
+			VoiceSelect.Clear();
+			VoiceMove.Clear();
+			VoiceAttack.Clear();
+			VoiceFeedback.Clear();
+		}
 		TrailerType = TGet_Class(ini, Name(), "Trailer", TrailerType);
 		HitchOffset = ini.Get_Int(Name(), "HitchOffset", HitchOffset);
 		KingpinOffset = ini.Get_Int(Name(), "KingpinOffset", KingpinOffset);

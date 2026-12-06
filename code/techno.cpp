@@ -2065,6 +2065,14 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 		return(false);
 	}
 
+	/*
+	 * A trailer left standing on its own is spoil for whoever couples it, not a threat.
+	 */
+	if (object->RTTI == RTTI_UNIT && ((UnitClass const *)object)->Class->IsTrailer && !((UnitClass const *)object)->IsFollowing) {
+		BEnd(BENCH_EVAL_OBJECT);
+		return(false);
+	}
+
 	if (object->HeightAGL < -20) {
 		BEnd(BENCH_EVAL_OBJECT);
 		return(false);

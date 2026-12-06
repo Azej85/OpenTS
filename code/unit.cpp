@@ -4174,7 +4174,8 @@ void UnitClass::Unhitch_Trailers(void)
 /// <summary>
 /// Returns whether this vehicle may couple the given trailer: the vehicle carries the hitch the
 /// trailer's coupling needs (a fifth wheel for a semitrailer, a tow hook for a drawbar trailer),
-/// it pulls nothing and is not pulled, and the trailer belongs to the same house and stands free on the map.
+/// it pulls nothing and is not pulled, and the trailer stands free on the map. A free trailer of
+/// any house may be coupled; coupling makes it this vehicle's house's.
 /// </summary>
 bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 {
@@ -4184,10 +4185,7 @@ bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 	if (!trailer->Class->IsTrailer || trailer->IsFollowing || !trailer->IsActive || trailer->IsInLimbo || trailer->Strength <= 0) {
 		return(false);
 	}
-	if ((Class->Hitch_Couplings() & trailer->Class->Coupling) == 0) {
-		return(false);
-	}
-	return(trailer->House == House);
+	return((Class->Hitch_Couplings() & trailer->Class->Coupling) != 0);
 }
 
 
@@ -4305,6 +4303,9 @@ int UnitClass::Do_MISSION_HITCH(void)
 		}
 	}
 
+	if (trailer->House != House) {
+		trailer->Captured(House);
+	}
 	FollowingMe = trailer;
 	TrailPoints.clear();
 	trailer->IsFollowing = true;
