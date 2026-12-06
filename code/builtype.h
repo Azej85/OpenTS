@@ -454,6 +454,16 @@ class BuildingTypeClass : public TechnoTypeClass
 		bool IsCanUnitRepair;
 
 		/*
+		 * Where a vehicle or aircraft docks on this building, in leptons from the building's
+		 * centre, when that is not the centre itself, such as a repair bay whose stations
+		 * lie away from a central tower. Only used when IsDockingOffset is true.
+		 */
+		bool IsDockingOffset;
+		int DockingOffsetX;
+		int DockingOffsetY;
+		int DockingOffsetZ;
+
+		/*
 		 * If aircraft may dock with this building to rearm, then this flag will be true. A
 		 * helicopter out of ammunition must return to one before it can attack again.
 		 */
@@ -949,7 +959,7 @@ class BuildingTypeClass : public TechnoTypeClass
 		 * BSizeType. A building type adopts the list that matches its Size, so the
 		 * ordinary rectangular structures never spell their occupied cells out.
 		 */
-		static Cell const OccupyLists[BSIZE_COUNT][24];
+		static Cell const OccupyLists[BSIZE_COUNT][26];
 
 		/*
 		 * These are the exit cell lists for every building size, indexed by BSizeType.

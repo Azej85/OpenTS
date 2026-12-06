@@ -2138,8 +2138,9 @@ void UnitClass::Per_Cell_Process(PCPType why)
 		TechnoClass	* whom = Contact_With_Whom();
 		if ((Mission == MISSION_ENTER || Mission == MISSION_PATROL) && whom != NULL) {
 			Cell center = Center_Coord();
-			Cell whom_center = whom->Center_Coord();
-			if (Center_Coord().As_Cell() == whom->Center_Coord().As_Cell() && whom->RTTI == RTTI_BUILDING) {
+			Cell whom_center = whom->Destination_Coord();
+			// A building that docks away from its centre, such as a repair bay, is reached at its docking spot.
+			if (Center_Coord().As_Cell() == whom->Destination_Coord().As_Cell() && whom->RTTI == RTTI_BUILDING) {
 				ClassID const clsid = Locomotion_Class_ID(Locomotion.get());
 				if (clsid == ClassID_HoverLocomotion && static_cast<BuildingClass *>(whom)->Class->IsCanUnitRepair && NavCom == nullptr) {
 					NavCom = whom;

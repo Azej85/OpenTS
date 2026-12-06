@@ -106,7 +106,7 @@ static void Free_Uncached_Shape(void const *& data)
 	data = NULL;
 }
 
-Cell const BuildingTypeClass::OccupyLists[BSIZE_COUNT][24] = {
+Cell const BuildingTypeClass::OccupyLists[BSIZE_COUNT][26] = {
 	/* BSIZE_11,	*/ { Cell(0,0),REFRESH_EOL },
 	/* BSIZE_21,	*/ { Cell(0,0),Cell(1,0),REFRESH_EOL },
 	/* BSIZE_12,	*/ { Cell(0,0),Cell(0,1),REFRESH_EOL },
@@ -128,7 +128,8 @@ Cell const BuildingTypeClass::OccupyLists[BSIZE_COUNT][24] = {
 	/* BSIZE_44,	*/ { Cell(0,0),Cell(1,0),Cell(2,0),Cell(3,0),Cell(0,1),Cell(1,1),Cell(2,1),Cell(3,1),Cell(0,2),Cell(1,2),Cell(2,2),Cell(3,2),Cell(0,3),Cell(1,3),Cell(2,3),Cell(3,3),REFRESH_EOL },
 	/* BSIZE_34,	*/ { Cell(0,0),Cell(1,0),Cell(2,0),Cell(0,1),Cell(1,1),Cell(2,1),Cell(0,2),Cell(1,2),Cell(2,2),Cell(0,3),Cell(1,3),Cell(2,3),REFRESH_EOL },
 	/* BSIZE_64,	*/ { Cell(0,0),Cell(1,0),Cell(2,0),Cell(3,0),Cell(4,0),Cell(5,0),Cell(0,1),Cell(1,1),Cell(2,1),Cell(3,1),Cell(4,1),Cell(5,1),Cell(0,2),Cell(1,2),Cell(2,2),Cell(3,2),Cell(4,2),Cell(5,2),Cell(1,3),Cell(2,3),Cell(3,3),REFRESH_EOL },
-	/* BSIZE_00,	*/ { REFRESH_EOL }
+	/* BSIZE_00,	*/ { REFRESH_EOL },
+	/* BSIZE_55,	*/ { Cell(0,0),Cell(1,0),Cell(2,0),Cell(3,0),Cell(4,0),Cell(0,1),Cell(1,1),Cell(2,1),Cell(3,1),Cell(4,1),Cell(0,2),Cell(1,2),Cell(2,2),Cell(3,2),Cell(4,2),Cell(0,3),Cell(1,3),Cell(2,3),Cell(3,3),Cell(4,3),Cell(0,4),Cell(1,4),Cell(2,4),Cell(3,4),Cell(4,4),REFRESH_EOL }
 };
 
 
@@ -154,7 +155,8 @@ Cell const BuildingTypeClass::ExitLists[BSIZE_COUNT][30] = {
 	/* BSIZE_44,	*/	{ Cell(-1,-1),Cell(0,-1),Cell(1,-1),Cell(2,-1),Cell(3,-1),Cell(4,-1),Cell(-1,4),Cell(0,4),Cell(1,4),Cell(2,4),Cell(3,4),Cell(4,4),Cell(-1,0),Cell(-1,1),Cell(-1,2),Cell(-1,3),Cell(-1,4),Cell(4,0),Cell(4,1),Cell(4,2),Cell(4,3),Cell(4,4),REFRESH_EOL },
 	/* BSIZE_34,	*/	{ Cell(0,4),Cell(1,4),Cell(2,4),Cell(-1,4),Cell(3,4),Cell(-1,2),Cell(3,2),Cell(-1,1),Cell(3,1),Cell(-1,0),Cell(3,0),Cell(0,-1),Cell(1,-1),Cell(2,-1),Cell(-1,-1),Cell(3,-1),REFRESH_EOL },
 	/* BSIZE_64,	*/	{ Cell(2,-1),REFRESH_EOL },
-	/* BSIZE_00,	*/	{ REFRESH_EOL }
+	/* BSIZE_00,	*/	{ REFRESH_EOL },
+	/* BSIZE_55,	*/	{ Cell(-1,-1),Cell(0,-1),Cell(1,-1),Cell(2,-1),Cell(3,-1),Cell(4,-1),Cell(5,-1),Cell(-1,5),Cell(0,5),Cell(1,5),Cell(2,5),Cell(3,5),Cell(4,5),Cell(5,5),Cell(-1,0),Cell(-1,1),Cell(-1,2),Cell(-1,3),Cell(-1,4),Cell(5,0),Cell(5,1),Cell(5,2),Cell(5,3),Cell(5,4),REFRESH_EOL }
 };
 
 
@@ -180,7 +182,8 @@ int BuildingTypeClass::SizeWidth[BSIZE_COUNT] = {
 	4,
 	3,
 	6,
-	0
+	0,
+	5
 };
 
 
@@ -206,7 +209,8 @@ int BuildingTypeClass::SizeHeight[BSIZE_COUNT] = {
 	4,
 	4,
 	4,
-	0
+	0,
+	5
 };
 
 
@@ -283,6 +287,10 @@ BuildingTypeClass::BuildingTypeClass(char const * ininame) :
 	IsHasChargeAnim(false),
 	IsSiloDamage(false),
 	IsCanUnitRepair(false),
+	IsDockingOffset(false),
+	DockingOffsetX(0),
+	DockingOffsetY(0),
+	DockingOffsetZ(0),
 	IsCanUnitReload(false),
 	IsFlat(false),
 	IsDockUnload(false),
@@ -1270,6 +1278,13 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 		IsPlug = ini.Get_Bool(Name(), "IsPlug", IsPlug);
 		IsCanTogglePower = ini.Get_Bool(Name(), "TogglePower", IsCanTogglePower);
 		IsCanUnitRepair = ini.Get_Bool(Name(), "UnitRepair", IsCanUnitRepair);
+		if (ini.Is_Present(Name(), "DockingOffset")) {
+			TPoint3D<int> const dock = ini.Get_Point(Name(), "DockingOffset", TPoint3D<int>(DockingOffsetX, DockingOffsetY, DockingOffsetZ));
+			DockingOffsetX = dock.X;
+			DockingOffsetY = dock.Y;
+			DockingOffsetZ = dock.Z;
+			IsDockingOffset = true;
+		}
 		IsCanUnitReload = ini.Get_Bool(Name(), "UnitReload", IsCanUnitReload);
 		IsDockUnload = ini.Get_Bool(Name(), "DockUnload", IsDockUnload);
 		IsGate = ini.Get_Bool(Name(), "Gate", IsGate);
@@ -1805,6 +1820,10 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsHasChargeAnim);
 	crc(IsSiloDamage);
 	crc(IsCanUnitRepair);
+	crc(IsDockingOffset);
+	crc(DockingOffsetX);
+	crc(DockingOffsetY);
+	crc(DockingOffsetZ);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
 	crc(IsDockUnload);
@@ -1975,6 +1994,10 @@ void BuildingTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(IsHasChargeAnim);
 	stream.Serialize(IsSiloDamage);
 	stream.Serialize(IsCanUnitRepair);
+	stream.Serialize(IsDockingOffset);
+	stream.Serialize(DockingOffsetX);
+	stream.Serialize(DockingOffsetY);
+	stream.Serialize(DockingOffsetZ);
 	stream.Serialize(IsCanUnitReload);
 	stream.Serialize(IsFlat);
 	stream.Serialize(IsDockUnload);

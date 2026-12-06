@@ -4185,6 +4185,9 @@ Coord BuildingClass::Docking_Coord(void) const
 		Coord coord = Center_Coord();
 		return(coord + Coord(CELL_LEPTON_W/2, 0, 0));
 	}
+	if (Class->IsDockingOffset) {
+		return(Center_Coord() + Coord(Class->DockingOffsetX, Class->DockingOffsetY, Class->DockingOffsetZ));
+	}
 	return(Center_Coord());
 }
 
@@ -4198,7 +4201,7 @@ Coord BuildingClass::Docking_Coord(void) const
 /// <returns>Returns with the coordinate to move to.</returns>
 Coord BuildingClass::Destination_Coord(void) const
 {
-	if (Class->IsHelipad) {
+	if (Class->IsHelipad || Class->IsDockingOffset) {
 		return(Docking_Coord());
 	}
 	return(Center_Coord());
