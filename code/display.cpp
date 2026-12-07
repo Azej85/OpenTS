@@ -2033,8 +2033,11 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				}
 				// fall into next case.
 
-			case ACTION_HARVEST:
 				Set_Default_Mouse(MOUSE_CAN_ATTACK, wsmall);
+				break;
+
+			case ACTION_HARVEST:
+				Set_Default_Mouse(Harvest_Mouse(), wsmall);
 				break;
 
 			case ACTION_SABOTAGE:
@@ -2042,6 +2045,9 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_ENTER:
+				Set_Default_Mouse(Enter_Mouse(object), wsmall);
+				break;
+
 			case ACTION_CAPTURE:
 			case ACTION_ENTER_TUNNEL:
 				Set_Default_Mouse(MOUSE_ENTER, wsmall);
