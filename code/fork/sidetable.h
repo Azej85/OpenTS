@@ -14,13 +14,14 @@
 #include "savestream.h"
 
 #include <cstddef>
+#include <deque>
 #include <unordered_map>
-#include <vector>
 
 
 /*
  * Data a fork module keeps for engine objects outside their classes, so the classes and their
- * save records stay as upstream has them. An object has an entry only once Fetch made one.
+ * save records stay as upstream has them. An object has an entry only once Fetch made one, and a
+ * reference to an entry stays valid until any entry is removed.
  */
 template<typename Data>
 class SideTable
@@ -110,6 +111,6 @@ class SideTable
 			Data Value {};
 		};
 
-		std::vector<Entry> Entries;
+		std::deque<Entry> Entries;
 		std::unordered_map<AbstractClass const *, std::size_t> Index;
 };
