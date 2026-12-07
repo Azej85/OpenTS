@@ -116,6 +116,7 @@
 #include "dsurface.h"
 #include "effects.h"
 #include "foot.h"
+#include "fork/trailer.h"
 #include "globals.h"
 #include "goptions.h"
 #include "incdec.h"
@@ -1755,6 +1756,7 @@ void DisplayClass::Mouse_Right_Release(Point2D const & point)
 }
 
 
+
 /***********************************************************************************************
  * DisplayClass::Mouse_Left_Up -- Handles the left mouse "cruising" over the map.              *
  *                                                                                             *
@@ -1986,7 +1988,7 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_HITCH:
-				Set_Default_Mouse(MOUSE_HITCH, wsmall);
+				Set_Default_Mouse(Hitch_Mouse(object), wsmall);
 				break;
 
 			case ACTION_NO_ENTER:
