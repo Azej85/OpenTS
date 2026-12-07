@@ -6148,8 +6148,14 @@ void TechnoClass::Techno_Draw_Object(ShapeSet const * shapefile, int shapenum, P
 /// <param name="cache">The voxel index cache to look the image up in and store it back to.</param>
 /// <param name="negflags">Shape flags to suppress. Pass SHAPE_NORMAL to let the visual
 /// character choose the flags.</param>
-void TechnoClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key, VoxelIndexClass * cache, Rect const & xcliprect, Point2D const & point, Matrix3D const & matrix, int brightness, ShapeFlags_Type negflags) const
+/// <param name="parts">Further models to render in the same pass, depth sorted against this one.
+/// The image is then never cached.</param>
+void TechnoClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int key, VoxelIndexClass * cache, Rect const & xcliprect, Point2D const & point, Matrix3D const & matrix, int brightness, ShapeFlags_Type negflags, VoxelPartStruct const * parts, int part_count) const
 {
+	if (part_count > 0) {
+		key = -1;
+	}
+
 	ShapeFlags_Type flags = SHAPE_ZGRAD;
 	if (negflags == SHAPE_NORMAL) {
 		bool visible = false;
@@ -6214,7 +6220,7 @@ void TechnoClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int k
 		}
 	}
 
-	SurfaceRegion region = Techno_Render_Voxel_Object(voxeldata, matrix, point, cliprect, frame, flags, brightness);
+	SurfaceRegion region = Techno_Render_Voxel_Object(voxeldata, matrix, point, cliprect, frame, flags, brightness, parts, part_count);
 	UnitCompositeDirtyRect = Union(UnitCompositeDirtyRect, Rect(region.Point.X + point.X, region.Point.Y + point.Y, region.Bounds.Width, region.Bounds.Height));
 
 	if (key == -1) return;
@@ -6288,13 +6294,18 @@ void TechnoClass::Techno_Draw_Voxel_Shadow(VoxelDataStruct const & voxeldata, in
 /// </summary>
 /// <param name="voxeldata">The voxel and motion libraries to render from.</param>
 /// <returns>Returns with the surface region the object was rendered into.</returns>
-SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & voxeldata, Matrix3D const & matrix, Point2D const & point, Rect const & xcliprect, int frame, ShapeFlags_Type flags, int brightness) const
+SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & voxeldata, Matrix3D const & matrix, Point2D const & point, Rect const & xcliprect, int frame, ShapeFlags_Type flags, int brightness, VoxelPartStruct const * parts, int part_count) const
 {
 	Matrix3D mtx = matrix;
 	Matrix3D mtx2 = matrix;
 
 	VoxelLibrary * voxlib = voxeldata.VoxLib;
 	MotionLibrary * motlib = voxeldata.MotLib;
+
+	// Separate models only sort voxel by voxel through the depth buffer.
+	if (part_count > 0) {
+		VoxelDrawSystem::Enable_ZBuffer();
+	}
 
 	VoxelDrawSystem::Precalculate_Light(voxlib, 0, 0, mtx2, VoxelLightSource);
 	VoxelDrawSystem::Reset();
@@ -6307,7 +6318,24 @@ SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & vo
 		VoxelDrawSystem::Prep_For_Object(voxlib, layer, 0, VoxelCameraMatrix * mtx);
 	}
 
+	for (int part = 0; part < part_count; part++) {
+		VoxelLibrary * partlib = parts[part].Data->VoxLib;
+		MotionLibrary * partmot = parts[part].Data->MotLib;
+		VoxelDrawSystem::Precalculate_Light(partlib, 0, 0, parts[part].Matrix, VoxelLightSource);
+		for (unsigned layer = 0; layer < partlib->Get_Layer_Count(); layer++) {
+			Matrix3D partmtx = parts[part].Matrix;
+			if (partmot != NULL) {
+				partmtx = partmtx * partmot->Get_Layer_Matrix(layer, parts[part].Frame);
+			}
+			VoxelDrawSystem::Prep_For_Object(partlib, layer, 0, VoxelCameraMatrix * partmtx);
+		}
+	}
+
 	SurfaceRegion region = VoxelDrawSystem::Render();
+
+	if (part_count > 0) {
+		VoxelDrawSystem::Disable_ZBuffer();
+	}
 	Rect cliprect = xcliprect;
 
 	if (LogicalSurface != EightBitSurface) {
