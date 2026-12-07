@@ -162,11 +162,11 @@ namespace
 				reach = delta.Length();
 				bend = (signed char)(unit->PrimaryFacing.Current().As_Dir256() - puller->PrimaryFacing.Current().As_Dir256());
 			}
-			DebugString("FTEST f=%d %s house=%s pos=%d,%d,%d face=%d limbo=%d following=%d puller=%s pulls=%s hitchtarget=%s mission=%d str=%d reach=%d bend=%d\n",
+			DebugString("FTEST f=%d %s house=%s pos=%d,%d,%d face=%d limbo=%d following=%d puller=%s pulls=%s hitchtarget=%s mission=%d str=%d reach=%d bend=%d status=%d moving=%d navcom=%d\n",
 				frame, Name_Of(unit).c_str(), (char const *)unit->House->Class->IniName,
 				unit->PositionCoord.X, unit->PositionCoord.Y, unit->PositionCoord.Z, (int)unit->PrimaryFacing.Current().As_Dir256(),
 				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
-				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend);
+				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend, unit->Status, (int)unit->Locomotion->Is_Moving(), (int)(unit->NavCom != NULL));
 		}
 		for (int i = 0; i < Infantry.Count(); i++) {
 			InfantryClass const * soldier = Infantry[i];
