@@ -1439,6 +1439,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 			} else {
 				Explode();
 			}
+			Spill_Tiberium_Cargo(this);
 
 			if (Class->IsTrain || Is_Trailer_Type(Class) || (FollowingMe != NULL && Is_Trailer_Type(FollowingMe->Class))) {
 				if (IsFollowing) {
