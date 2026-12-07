@@ -944,7 +944,7 @@ class BuildingTypeClass : public TechnoTypeClass
 		 * BSizeType. A building type adopts the list that matches its Size, so the
 		 * ordinary rectangular structures never spell their occupied cells out.
 		 */
-		static Cell const OccupyLists[BSIZE_COUNT][24];
+		static Cell const OccupyLists[BSIZE_COUNT][26];
 
 		/*
 		 * These are the exit cell lists for every building size, indexed by BSizeType.

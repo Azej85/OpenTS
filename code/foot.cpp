@@ -102,6 +102,7 @@
 #include "cell.h"
 #include "convert.h"
 #include "ddist.h"
+#include "fork/repair_bay.h"
 #include "goptions.h"
 #include "house.h"
 #include "incdec.h"
@@ -2255,6 +2256,10 @@ int FootClass::Do_MISSION_ENTER(void)
 		contact = Dynamic_Cast<TechnoClass *>(ArchiveTarget);
 	}
 
+	if (Repair_Bay_Take_Customer(this, contact)) {
+		return(TICKS_PER_SECOND);
+	}
+
 	/*
 	**	If in contact, then let the transporter handle the movement coordination.
 	*/
@@ -2337,7 +2342,10 @@ void FootClass::Assign_Destination(AbstractClass * target, bool)
 			PathDelay = 1;
 		}
 
-		Locomotion->Move_To(NavCom->Destination_Coord());
+		// A vehicle bound for a repair pad aims at the pad point, so it does not brake short of it at the cell centre.
+		Coord destination = NavCom->Destination_Coord();
+		Repair_Pad_Point(NavCom, destination);
+		Locomotion->Move_To(destination);
 
 	} else if (RTTI != RTTI_AIRCRAFT || (CurrentMission != MISSION_ATTACK && MissionQueue != MISSION_ATTACK) || TarCom == NULL) {
 		Locomotion->Stop_Moving();

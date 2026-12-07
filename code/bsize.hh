@@ -43,6 +43,7 @@ enum BSizeType {
 	BSIZE_34,
 	BSIZE_64,
 	BSIZE_00,
+	BSIZE_55,		// 5x5, e.g. a repair bay with four 2x2 stations
 
 	BSIZE_COUNT,
 	BSIZE_FIRST = 0,

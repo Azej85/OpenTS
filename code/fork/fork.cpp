@@ -11,6 +11,7 @@
 
 #include "fork/fork.h"
 
+#include "fork/repair_bay.h"
 #include "savestream.h"
 
 
@@ -23,7 +24,7 @@ static constexpr int FORK_SAVE_VERSION = 1;
 /// </summary>
 void Fork_Object_Destroyed(AbstractClass const * object)
 {
-	(void)object;
+	Repair_Bay_Object_Destroyed(object);
 }
 
 
@@ -48,6 +49,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 		stream.Fail();
 		return;
 	}
+	Repair_Bay_Serialize(stream);
 }
 
 
@@ -56,4 +58,5 @@ void Fork_Serialize(SaveStreamClass & stream)
 /// </summary>
 void Fork_Post_Load(void)
 {
+	Repair_Bay_Post_Load();
 }

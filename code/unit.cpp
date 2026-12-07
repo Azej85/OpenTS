@@ -127,6 +127,7 @@
 #include "draw.h"
 #include "drive.h"
 #include "fog.h"
+#include "fork/repair_bay.h"
 #include "house.h"
 #include "houstype.h"
 #include "incdec.h"
@@ -2127,8 +2128,9 @@ void UnitClass::Per_Cell_Process(PCPType why)
 		TechnoClass	* whom = Contact_With_Whom();
 		if ((Mission == MISSION_ENTER || Mission == MISSION_PATROL) && whom != NULL) {
 			Cell center = Center_Coord();
-			Cell whom_center = whom->Center_Coord();
-			if (Center_Coord().As_Cell() == whom->Center_Coord().As_Cell() && whom->RTTI == RTTI_BUILDING) {
+			Cell whom_center = whom->Destination_Coord();
+			// A building that docks away from its centre, such as a repair bay, is reached at its docking spot.
+			if (Center_Coord().As_Cell() == whom->Destination_Coord().As_Cell() && whom->RTTI == RTTI_BUILDING) {
 				ClassID const clsid = Locomotion_Class_ID(Locomotion.get());
 				if (clsid == ClassID_HoverLocomotion && static_cast<BuildingClass *>(whom)->Class->IsCanUnitRepair && NavCom == nullptr) {
 					NavCom = whom;
@@ -3973,6 +3975,11 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 				 * bay) if that building is in the cell it is entering from.
 				 */
 				if (dir != FACING_NONE && bptr->Class->IsCanUnitRepair && Map[Adjacent_Cell(cellptr->CellID, Facing_Sub(dir, FACING_180))].Cell_Building() == bptr) {
+					obj = obj->Next;
+					continue;
+				}
+
+				if (Repair_Bay_Lets_Through(bptr, cellptr, House)) {
 					obj = obj->Next;
 					continue;
 				}

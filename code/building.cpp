@@ -137,6 +137,7 @@
 #include "event.h"
 #include "factory.h"
 #include "fog.h"
+#include "fork/repair_bay.h"
 #include "globals.h"
 #include "goptions.h"
 #include "house.h"
@@ -462,6 +463,11 @@ RadioMessageType BuildingClass::Receive_Message(RadioClass * from, RadioMessageT
 			BASECLASS::Receive_Message(from, message, param);
 
 			if (!IsOn) {
+				return(RADIO_NEGATIVE);
+			}
+
+			// A multi-pad repair bay keeps no radio contact; the customer's enter mission sends it to a pad.
+			if (Repair_Pad_Count(Class) > 0) {
 				return(RADIO_NEGATIVE);
 			}
 
@@ -1610,6 +1616,7 @@ void BuildingClass::AI(void)
 	**	the bstate change to occur immediately before the MissionClass::AI.
 	*/
 	Animation_AI();
+	Repair_Pads_AI(this);
 
 	/*
 	**	If now is a good time to act on a new mission, then do so. This process occurs
@@ -4175,6 +4182,10 @@ Coord BuildingClass::Docking_Coord(void) const
 		Coord coord = Center_Coord();
 		return(coord + Coord(CELL_LEPTON_W/2, 0, 0));
 	}
+	Coord offset;
+	if (Docking_Offset(Class, offset)) {
+		return(Center_Coord() + offset);
+	}
 	return(Center_Coord());
 }
 
@@ -4188,7 +4199,8 @@ Coord BuildingClass::Docking_Coord(void) const
 /// <returns>Returns with the coordinate to move to.</returns>
 Coord BuildingClass::Destination_Coord(void) const
 {
-	if (Class->IsHelipad) {
+	Coord offset;
+	if (Class->IsHelipad || Docking_Offset(Class, offset)) {
 		return(Docking_Coord());
 	}
 	return(Center_Coord());
