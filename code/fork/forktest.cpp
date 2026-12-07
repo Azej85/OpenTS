@@ -217,6 +217,13 @@ namespace
 					unit->Assign_Mission(MISSION_HITCH);
 					unit->Assign_Destination(trailer);
 				}
+			} else if (ok && what == "deliver") {
+				TechnoClass * target = Find(arg(2));
+				ok = unit != NULL && target != NULL;
+				if (ok) {
+					first->Assign_Mission(MISSION_DELIVER);
+					first->Assign_Destination(target);
+				}
 			} else if (ok && what == "deploy") {
 				first->Assign_Mission(MISSION_UNLOAD);
 			} else if (ok && what == "kill") {
