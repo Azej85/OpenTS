@@ -2653,7 +2653,9 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 
 		parts[index].Data = &trailer->Class->Voxel;
 		parts[index].Frame = trailer->TotalFramesWalked / 2 % trailer->Class->Voxel.MotLib->Get_Frame_Count();
-		parts[index].Matrix = Get_Isometric_View_Matrix() * offset * trailer->Locomotion->Draw_Matrix(NULL);
+		Matrix3D body = trailer->Locomotion->Draw_Matrix(NULL);
+		Trailer_Exact_Facing(trailer, body);
+		parts[index].Matrix = Get_Isometric_View_Matrix() * offset * body;
 	}
 
 	Surface * old_surface = LogicalSurface;
@@ -2766,8 +2768,9 @@ void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
 		return;
 	}
 
-	int key = 0;
+	int key = Is_Trailer_Type(Class) ? -1 : 0;
 	Matrix3D main_matrix = Locomotion->Shadow_Matrix(&key);
+	Trailer_Exact_Facing(this, main_matrix);
 
 	Point2D shadow_drawpoint = xdrawpoint;
 	if (Class->IsHunterSeeker) {

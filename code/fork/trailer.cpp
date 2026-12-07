@@ -22,6 +22,7 @@
 #include "globals.h"
 #include "house.h"
 #include "inline.h"
+#include "matrix3d.h"
 #include "savestream.h"
 #include "sun.h"
 #include "tactical.h"
@@ -243,6 +244,15 @@ bool UnitClass::Is_Drawn_By_Leader(void) const
 
 
 // Returns true when unit is one of the trailers pulled, directly or through other trailers, by leader.
+void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix)
+{
+	if (unit != NULL && Is_Trailer_Type(unit->Class)) {
+		DirType const facing = unit->PrimaryFacing.Current();
+		matrix.Rotate_Z(float(facing.As_Radian() - facing.As_Radian32()));
+	}
+}
+
+
 bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
 {
 	UnitClass const * trailer = leader->FollowingMe;

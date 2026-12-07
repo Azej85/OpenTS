@@ -13,6 +13,7 @@
 class AbstractClass;
 class CCINIClass;
 class CRCEngine;
+class Matrix3D;
 class SaveStreamClass;
 class UnitClass;
 class UnitTypeClass;
@@ -42,6 +43,9 @@ bool Is_Trailer_Type(UnitTypeClass const * type);
 int Hitch_Couplings(UnitTypeClass const * type);
 
 bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader);
+
+// Turns a trailer's draw matrix from its 32-step drawn facing to its exact facing; other units are left as they are.
+void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix);
 
 void Clear_Trailer_Gap(UnitClass const * unit);
 UnitClass * Hitch_Target(UnitClass const * unit);
