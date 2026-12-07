@@ -222,8 +222,12 @@ namespace
 				ObjectClass * other = Find(arg(2));
 				ok = other != NULL;
 				if (ok) {
+					first->Select();
 					ActionType const action = first->What_Action(other);
-					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other) : action == ACTION_TOTE ? (int)Tote_Mouse() : -1;
+					first->Unselect();
+					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other)
+						: action == ACTION_TOTE ? (int)Tote_Mouse()
+						: action == ACTION_UNHITCH || action == ACTION_SELF ? (int)Unhitch_Mouse(other) : -1;
 					DebugString("FTEST f=%d hover %s on %s = action %d mouse %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)action, mouse);
 				}
 			} else if (ok && what == "action") {
