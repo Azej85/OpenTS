@@ -73,6 +73,7 @@
 
 #include "bench.hh"
 #include "special.hh"
+#include "fork/forktest.h"
 
 #include <algorithm>
 #include <chrono>
@@ -342,6 +343,8 @@ bool Main_Loop(void)
 	**	layer in the same way, and any processing done that's based on
 	**	the order of this layer will remain in sync.
 	*/
+	Fork_Test_Frame(Frame);
+
 	DisplayClass::Layer[LAYER_GROUND].Sort();
 
 	/*
