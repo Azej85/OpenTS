@@ -12,6 +12,7 @@
 #include "fork/fork.h"
 
 #include "fork/repair_bay.h"
+#include "fork/trailer.h"
 #include "savestream.h"
 
 
@@ -25,6 +26,7 @@ static constexpr int FORK_SAVE_VERSION = 1;
 void Fork_Object_Destroyed(AbstractClass const * object)
 {
 	Repair_Bay_Object_Destroyed(object);
+	Trailer_Object_Destroyed(object);
 }
 
 
@@ -33,8 +35,8 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 /// </summary>
 void Fork_Detach_All(AbstractClass const * target, bool all)
 {
-	(void)target;
 	(void)all;
+	Trailer_Detach_All(target);
 }
 
 
@@ -50,6 +52,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 		return;
 	}
 	Repair_Bay_Serialize(stream);
+	Trailer_Serialize(stream);
 }
 
 
@@ -59,4 +62,5 @@ void Fork_Serialize(SaveStreamClass & stream)
 void Fork_Post_Load(void)
 {
 	Repair_Bay_Post_Load();
+	Trailer_Post_Load();
 }

@@ -737,6 +737,8 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 	{386,	1,		0,		-1,		HSCNR,	HSCNR},	/// MOUSE_SCROLL_COASTING_NW
 
 	{387,	10,		4,		-1,		HSCNR,	HSCNR},	/// MOUSE_PATROL_WAYPOINT
+
+	{0,		10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH
 };
 
 

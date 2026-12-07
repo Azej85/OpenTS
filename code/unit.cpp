@@ -128,6 +128,7 @@
 #include "drive.h"
 #include "fog.h"
 #include "fork/repair_bay.h"
+#include "fork/trailer.h"
 #include "house.h"
 #include "houstype.h"
 #include "incdec.h"
@@ -169,6 +170,7 @@
 #include "tube.hh"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 char const * const UnitClass::INI_NAME = "Units";
@@ -505,6 +507,9 @@ void UnitClass::AI(void)
 		Commence();
 	}
 	BASECLASS::AI();
+	if (IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
+		Drag_Trailers();
+	}
 
 	if (IsSinking) {
 		static Coord _sink_coords[] = {
@@ -1129,6 +1134,9 @@ RadioMessageType UnitClass::Receive_Message(RadioClass * from, RadioMessageType 
 				if (CurrentTube != TUBE_NONE) {
 					return(RADIO_NEGATIVE);
 				}
+				if (Is_Pulled_Trailer() || (FollowingMe != NULL && FollowingMe->Is_Pulled_Trailer() && FollowingMe->IsInLimbo)) {
+					return(RADIO_NEGATIVE);
+				}
 				return(RADIO_ROGER);
 			}
 			return(RADIO_NEGATIVE);
@@ -1431,7 +1439,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				Explode();
 			}
 
-			if (Class->IsTrain) {
+			if (Class->IsTrain || Is_Trailer_Type(Class) || (FollowingMe != NULL && Is_Trailer_Type(FollowingMe->Class))) {
 				if (IsFollowing) {
 					for (int i = 0; i < Units.Count(); i++) {
 						if (Units[i]->FollowingMe == this) {
@@ -1442,8 +1450,19 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				}
 				UnitClass * tmp = FollowingMe;
 
+				// The trailer this vehicle pulled is free again, so any vehicle can couple it.
+				if (tmp != NULL && Is_Trailer_Type(tmp->Class) && !tmp->IsInLimbo) {
+					tmp->IsFollowing = false;
+					Clear_Trailer_Gap(tmp);
+				}
+
 				while (tmp != NULL) {
-					if (tmp->NavCom != NULL) {
+					if (Is_Trailer_Type(tmp->Class) && tmp->IsInLimbo) {
+						tmp->Delete_Me();
+					} else if (Is_Trailer_Type(tmp->Class)) {
+						tmp->Path[0] = FACING_NONE;
+						tmp->Assign_Destination(NULL);
+					} else if (tmp->NavCom != NULL) {
 						tmp->Locomotion->Stop_Moving();
 					}
 					if (tmp == tmp->FollowingMe) {
@@ -1638,6 +1657,11 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
  *=============================================================================================*/
 bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool is_waypoint)
 {
+	if (What_Action(object, is_waypoint) == ACTION_HITCH) {
+		Player_Assign_Mission(MISSION_HITCH, NULL, object);
+		return(true);
+	}
+
 	if (action != What_Action(object, is_waypoint)) {
 		action = What_Action(object, is_waypoint);
 		switch (action) {
@@ -1734,6 +1758,11 @@ MissionType UnitClass::Idle_Guard_Mission(void) const
 bool UnitClass::Enter_Idle_Mode(bool initial, bool resume_waypoint)
 {
 	MissionType	order = MISSION_GUARD;
+
+	// Arriving at the cell ahead of the trailer is not the end of a hitch order.
+	if (Is_Hitching()) {
+		return(false);
+	}
 
 	bool res = BASECLASS::Enter_Idle_Mode(initial, resume_waypoint);
 
@@ -2427,20 +2456,32 @@ void UnitClass::Per_Cell_Process(PCPType why)
 /// <returns>bool; Was the unit rendered?</returns>
 bool UnitClass::Render(Rect & rect, bool forced, bool extras_only) const
 {
-	if (IsTethered) {
-		TechnoClass * radio = Contact_With_Whom();
-		if (radio->RTTI == RTTI_BUILDING) {
-			if (radio->Mission == MISSION_UNLOAD || radio->MissionQueue == MISSION_UNLOAD) {
-				if (!radio->Door.Is_Ready_To_Close()) {
-					return(false);
-				}
-			}
-		}
+	if (Is_Hidden_In_Factory()) {
+		return(false);
 	}
 	/*
 	 * Units have no extras pass (only buildings do), so always render the body.
 	 */
 	return(BASECLASS::Render(rect, forced, false));
+}
+
+
+/// <summary>
+/// Returns whether this vehicle stays undrawn because the factory it is tethered to is still opening its door to unload it.
+/// </summary>
+bool UnitClass::Is_Hidden_In_Factory(void) const
+{
+	if (IsTethered) {
+		TechnoClass * radio = Contact_With_Whom();
+		if (radio->RTTI == RTTI_BUILDING) {
+			if (radio->Mission == MISSION_UNLOAD || radio->MissionQueue == MISSION_UNLOAD) {
+				if (!radio->Door.Is_Ready_To_Close()) {
+					return(true);
+				}
+			}
+		}
+	}
+	return(false);
 }
 
 
@@ -2554,6 +2595,10 @@ void UnitClass::Unit_Blit_Voxel(Surface & surface, Point2D drawpoint, Rect clipr
 /// <param name="brightness">The lighting level to draw the unit at.</param>
 void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightness) const
 {
+	if (Is_Drawn_By_Leader()) {
+		return;
+	}
+
 	VoxelDataStruct *voxl;
 	Point2D drawpoint = xdrawpoint;
 	Point2D offset(0, 0);
@@ -2587,35 +2632,30 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 		has_turret = true;
 	}
 
+	UnitClass const * trailers[MAX_DRAWN_TRAILERS];
+	int trailer_count = has_turret ? 0 : Drawn_Trailers(trailers, MAX_DRAWN_TRAILERS);
 	int key = 0;
-	main_matrix = Locomotion->Shadow_Matrix(&key);
 
-	if (!IsSinking) {
-		Point2D shadow_drawpoint = xdrawpoint;
-		if (Class->IsHunterSeeker) {
-			Coord coord = PositionCoord;
-			coord.Z = Map.Get_Height_GL(coord);
-			TacticalMap->Coord_To_Pixel(coord, shadow_drawpoint);
-			shadow_drawpoint += Locomotion->Shadow_Point();
-		}
+	Unit_Draw_Voxel_Shadow(xdrawpoint, xcliprect);
 
-		if (IsInTransport) {
-			shadow_drawpoint.Y -= 14;
-		}
+	Point2D here;
+	TacticalMap->Coord_To_Pixel(Render_Coord(), here);
+	VoxelPartStruct parts[MAX_DRAWN_TRAILERS];
+	for (int index = 0; index < trailer_count; index++) {
+		UnitClass const * trailer = trailers[index];
+		Point2D there;
+		TacticalMap->Coord_To_Pixel(trailer->Render_Coord(), there);
+		trailer->Unit_Draw_Voxel_Shadow(xdrawpoint + there - here, xcliprect);
 
-		int height = HeightAGL;
-		CellClass * cellptr = &Map[Get_Coord()];
+		// Leptons to voxel units: a cell's diagonal spans ISO_TILE_PIXEL_W voxels on screen.
+		double const scale = ISO_TILE_PIXEL_W / std::sqrt(2.0) / CELL_LEPTON_W;
+		Coord const delta = trailer->Render_Coord() - Render_Coord();
+		Matrix3D offset(true);
+		offset.Translate(Vector3(float(delta.X * scale), float(-delta.Y * scale), float(delta.Z * scale)));
 
-		if (IsInTransport) {
-			if (!IsOnBridge && height >= BRIDGE_LEPTON_HEIGHT) {
-				if (cellptr->IsUnderBridge && (cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_N).IsUnderBridge ||
-					!cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_W).IsUnderBridge)) {
-					shadow_drawpoint.Y -= 4 * LEVEL_PIXEL_H;
-				}
-			}
-		}
-
-		Draw_Voxel_Shadow(Class->Voxel, Class->ShadowIndex, key, &Class->ShadowVoxelIndex, xcliprect, shadow_drawpoint, Get_Isometric_View_Matrix() * main_matrix, true);
+		parts[index].Data = &trailer->Class->Voxel;
+		parts[index].Frame = trailer->TotalFramesWalked / 2 % trailer->Class->Voxel.MotLib->Get_Frame_Count();
+		parts[index].Matrix = Get_Isometric_View_Matrix() * offset * trailer->Locomotion->Draw_Matrix(NULL);
 	}
 
 	Surface * old_surface = LogicalSurface;
@@ -2649,7 +2689,7 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 	if (strcmp(Class->IniName, "APC") == 0 && Map[Get_Coord()].Land_Type() == LAND_WATER && !IsOnBridge && HeightAGL < LEVEL_LEPTON_H) {
 		Draw_Voxel(Class->AuxVoxel, frame, -1, NULL, rect, drawpoint, Get_Isometric_View_Matrix() * main_matrix, brightness, flags);
 	} else {
-		Draw_Voxel(Class->Voxel, frame, key, &Class->VoxelIndex, rect, drawpoint, Get_Isometric_View_Matrix() * main_matrix, brightness, flags);
+		Draw_Voxel(Class->Voxel, frame, key, &Class->VoxelIndex, rect, drawpoint, Get_Isometric_View_Matrix() * main_matrix, brightness, flags, parts, trailer_count);
 	}
 
 	/*
@@ -2716,6 +2756,46 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 		IsCompositingToEightBitSurface = false;
 	}
 
+}
+
+
+/// <summary>
+/// Draws the ground shadow of this unit's voxel model, centred on the given pixel. A sinking unit casts none.
+/// </summary>
+void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
+{
+	if (IsSinking) {
+		return;
+	}
+
+	int key = 0;
+	Matrix3D main_matrix = Locomotion->Shadow_Matrix(&key);
+
+	Point2D shadow_drawpoint = xdrawpoint;
+	if (Class->IsHunterSeeker) {
+		Coord coord = PositionCoord;
+		coord.Z = Map.Get_Height_GL(coord);
+		TacticalMap->Coord_To_Pixel(coord, shadow_drawpoint);
+		shadow_drawpoint += Locomotion->Shadow_Point();
+	}
+
+	if (IsInTransport) {
+		shadow_drawpoint.Y -= 14;
+	}
+
+	int height = HeightAGL;
+	CellClass * cellptr = &Map[Get_Coord()];
+
+	if (IsInTransport) {
+		if (!IsOnBridge && height >= BRIDGE_LEPTON_HEIGHT) {
+			if (cellptr->IsUnderBridge && (cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_N).IsUnderBridge ||
+				!cellptr->IsBridgeEastWest && cellptr->Adjacent_Cell(FACING_W).IsUnderBridge)) {
+				shadow_drawpoint.Y -= 4 * LEVEL_PIXEL_H;
+			}
+		}
+	}
+
+	Draw_Voxel_Shadow(Class->Voxel, Class->ShadowIndex, key, &Class->ShadowVoxelIndex, xcliprect, shadow_drawpoint, Get_Isometric_View_Matrix() * main_matrix, true);
 }
 
 
@@ -3147,6 +3227,15 @@ int UnitClass::Do_MISSION_UNLOAD(void)
 	FacingType	dir;
 	Cell		cell;
 	BuildingClass * building;
+
+	if (Can_Unhitch()) {
+		if (Locomotion->Is_Moving()) {
+			return(1);
+		}
+		Unhitch_Trailers();
+		Enter_Idle_Mode();
+		return(Current_Mission_Control().Normal_Delay());
+	}
 
 	if (Class->Max_Passengers() > 0) {
 		/// derives from RA's UNIT_TRUCK
@@ -3940,6 +4029,15 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 
 		if (const_cast<UnitClass *>(this) != obj) {
 
+			// A vehicle never drives through its own trailers, but the cell it already stands in stays its own.
+			if (obj->RTTI == RTTI_UNIT && Is_Trailer_Of((UnitClass const *)obj, this)) {
+				if (cellptr->CellID != PositionCoord.As_Cell()) {
+					return(MOVE_NO);
+				}
+				obj = obj->Next;
+				continue;
+			}
+
 			/*
 			**	Always allow entry if trying to move on a cell with
 			**	authorization from the occupier.
@@ -4033,6 +4131,12 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 						}
 					}
 				}
+			}
+
+			// A vehicle coupling a trailer may back into the cell the trailer reaches into.
+			if (Is_Hitching() && obj == Hitch_Target(this) && cellptr->CellID == Hitch_Spot(Hitch_Target(this)).As_Cell()) {
+				obj = obj->Next;
+				continue;
 			}
 
 			/*
@@ -4158,6 +4262,15 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 		**	Move to next object in chain.
 		*/
 		obj = obj->Next;
+	}
+
+	// A trailer's body blocks each cell it lies over: allies wait as for a stopped vehicle, others go round.
+	UnitClass const * trailer = Trailer_Over_Cell(cellptr, bridge, this);
+	if (trailer != NULL) {
+		if (!House->Is_Ally(trailer)) {
+			return(MOVE_NO);
+		}
+		if (retval < MOVE_TEMP) retval = MOVE_TEMP;
 	}
 
 	/*
@@ -4310,7 +4423,7 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 					if (Charge < Class->MaxCharge) {
 						action = ACTION_NO_DEPLOY;
 					}
-				} else {
+				} else if (!Can_Unhitch()) {
 					action = ACTION_NONE;
 				}
 			}
@@ -4390,6 +4503,9 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 		action = ACTION_NONE;
 	}
 
+	if (House->Is_Player_Commanded() && Can_Hitch(dynamic_cast<UnitClass const *>(object))) {
+		action = ACTION_HITCH;
+	}
 
 	return(action);
 }
@@ -5244,6 +5360,15 @@ void UnitClass::Overrun_Square(Cell const & cell, bool threaten)
  *=============================================================================================*/
 void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 {
+	// A hitch order names the trailer; the vehicle heads for the cell ahead of it.
+	if (target != NULL && (Mission == MISSION_HITCH || MissionQueue == MISSION_HITCH)) {
+		UnitClass * trailer = dynamic_cast<UnitClass *>(target);
+		if (trailer != NULL && Is_Trailer_Type(trailer->Class)) {
+			Set_Hitch_Target(this, trailer);
+			target = &Map[Hitch_Approach_Cell(trailer)];
+		}
+	}
+
 	/*
 	**	Abort early if there is anything wrong with the parameters
 	**	or the unit already is assigned the specified destination.
@@ -5919,6 +6044,17 @@ bool UnitClass::Should_Crush_It(TechnoClass const * it) const
  *=============================================================================================*/
 void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 {
+	if (Is_Pulled_Trailer()) {
+		UnitClass * head = Line_Head();
+		if (head != this) {
+			head->Scatter(threat, forced, nokidding);
+		}
+		return;
+	}
+
+	// A trailer that nothing pulls cannot move by itself.
+	if (Is_Trailer_Type(Class)) return;
+
 	if (!Can_Scatter()) return;
 
 	/*
@@ -5930,6 +6066,8 @@ void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 	if (PrimaryFacing.Is_Rotating()) return;
 
 	if (NavCom != NULL && !nokidding) return;
+
+	if (FollowingMe != NULL && Drive_Line_Ahead(threat)) return;
 
 	if (threat == COORD_NONE) {
 		Cell nearby = Map.Nearby_Location(Destination_Coord().As_Cell(), Class->Speed, -1, MZONE_NORMAL, IsOnBridge, Point2D(1,1), false, true);

@@ -1,0 +1,53 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+
+#pragma once
+
+class AbstractClass;
+class CCINIClass;
+class CRCEngine;
+class SaveStreamClass;
+class UnitClass;
+class UnitTypeClass;
+
+
+/*
+ * Trailers: vehicles that a leading vehicle pulls on its hitch instead of driving themselves.
+ * The UnitClass trailer members are defined in fork/trailer.cpp; these functions hold the data.
+ */
+
+/*
+ * The ways a trailer couples to the vehicle pulling it. As in road haulage, a semitrailer has no
+ * front axle and rests its kingpin on a fifth wheel over the tractor's rear axle, while a full
+ * trailer stands on its own front axle and hangs its drawbar eye on a tow hook at the rear.
+ * A vehicle's set of hitches is a mask of these values.
+ */
+enum CouplingType : int {
+	COUPLING_NONE = 0,
+	COUPLING_KINGPIN = 1,
+	COUPLING_DRAWBAR = 2,
+};
+
+void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
+void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc);
+
+bool Is_Trailer_Type(UnitTypeClass const * type);
+int Hitch_Couplings(UnitTypeClass const * type);
+
+bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader);
+
+void Clear_Trailer_Gap(UnitClass const * unit);
+UnitClass * Hitch_Target(UnitClass const * unit);
+void Set_Hitch_Target(UnitClass const * unit, UnitClass * trailer);
+
+void Trailer_Object_Destroyed(AbstractClass const * object);
+void Trailer_Detach_All(AbstractClass const * target);
+void Trailer_Serialize(SaveStreamClass & stream);
+void Trailer_Post_Load(void);

@@ -1,0 +1,870 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+#include "always.h"
+
+#include "fork/trailer.h"
+
+#include "_map.h"
+#include "_tactica.h"
+#include "ccini.h"
+#include "cell.h"
+#include "crc.h"
+#include "findmake.h"
+#include "fork/fork.h"
+#include "fork/sidetable.h"
+#include "globals.h"
+#include "house.h"
+#include "inline.h"
+#include "savestream.h"
+#include "sun.h"
+#include "tactical.h"
+#include "tube.hh"
+#include "unit.h"
+#include "unittype.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+
+// What a vehicle type's INI sets for trailers and hitches.
+struct TrailerTypeData
+{
+	// A trailer rests on the hitch of the vehicle in front and is pulled instead of driving, and the player cannot order it to move.
+	bool IsTrailer = false;
+
+	// A vehicle of this type that leaves a factory comes out pulling a trailer of this type.
+	UnitTypeClass * TrailerType = nullptr;
+
+	// Leptons behind the vehicle's centre where its trailer couples.
+	int HitchOffset = 0;
+
+	// Leptons ahead of the trailer's centre where it rests on the vehicle pulling it; 0 keeps the distance it was coupled at.
+	int KingpinOffset = 0;
+
+	CouplingType Coupling = COUPLING_KINGPIN;
+
+	// Largest bend against the vehicle pulling it, in 1/256ths of a turn; -1 keeps the engine's default.
+	int MaxBend = -1;
+
+	// Mask of CouplingType values; -1 when the INI names no hitch, so the vehicle carries the one its trailer type needs.
+	int Hitches = -1;
+};
+
+
+// What a vehicle keeps between frames while it pulls or couples trailers. It is not saved.
+struct TrailerUnitData
+{
+	// The path of the vehicle's hitch while a trailer built with it waits off the map, newest point last.
+	std::vector<Coord> TrailPoints;
+
+	// A trailer's distance from its centre to the hitch of the vehicle in front.
+	int Gap = 0;
+
+	// The trailer the vehicle is on its way to couple under a hitch order.
+	UnitClass * HitchTarget = nullptr;
+};
+
+
+static SideTable<TrailerTypeData> & Types(void)
+{
+	static SideTable<TrailerTypeData> * table = new SideTable<TrailerTypeData>;
+	return(*table);
+}
+
+
+static SideTable<TrailerUnitData> & Units_Data(void)
+{
+	static SideTable<TrailerUnitData> * table = new SideTable<TrailerUnitData>;
+	return(*table);
+}
+
+
+static TrailerTypeData const & Type_Data(UnitTypeClass const * type)
+{
+	static TrailerTypeData const _none;
+	TrailerTypeData const * data = Types().Find(type);
+	return(data != nullptr ? *data : _none);
+}
+
+
+static TrailerUnitData & Unit_Data(UnitClass const * unit)
+{
+	return(Units_Data().Fetch(unit));
+}
+
+
+bool Is_Trailer_Type(UnitTypeClass const * type)
+{
+	return(Type_Data(type).IsTrailer);
+}
+
+
+/// <summary>
+/// Returns the hitches a vehicle of this type carries, as a mask of CouplingType values.
+/// A type whose INI names neither Ext.FifthWheel= nor Ext.TowHook= carries the hitch its Ext.TruckTrailer= type needs.
+/// </summary>
+int Hitch_Couplings(UnitTypeClass const * type)
+{
+	TrailerTypeData const & data = Type_Data(type);
+	if (data.Hitches >= 0) {
+		return(data.Hitches);
+	}
+	return(data.TrailerType != nullptr ? Type_Data(data.TrailerType).Coupling : COUPLING_NONE);
+}
+
+
+/// <summary>
+/// Makes a trailer take its distance to the next vehicle that couples it afresh.
+/// </summary>
+void Clear_Trailer_Gap(UnitClass const * unit)
+{
+	TrailerUnitData * data = Units_Data().Find(unit);
+	if (data != nullptr) {
+		data->Gap = 0;
+	}
+}
+
+
+UnitClass * Hitch_Target(UnitClass const * unit)
+{
+	TrailerUnitData const * data = Units_Data().Find(unit);
+	return(data != nullptr ? data->HitchTarget : nullptr);
+}
+
+
+void Set_Hitch_Target(UnitClass const * unit, UnitClass * trailer)
+{
+	if (trailer == nullptr) {
+		TrailerUnitData * data = Units_Data().Find(unit);
+		if (data != nullptr) {
+			data->HitchTarget = nullptr;
+		}
+		return;
+	}
+	Unit_Data(unit).HitchTarget = trailer;
+}
+
+
+static UnitClass * Puller_Of(UnitClass const * unit)
+{
+	for (int index = 0; index < Units.Count(); index++) {
+		if (Units[index]->FollowingMe == unit) {
+			return(Units[index]);
+		}
+	}
+	return(NULL);
+}
+
+
+static bool Has_Plain_Voxel_Body(UnitClass const * unit)
+{
+	UnitTypeClass const * type = unit->Class;
+	if (!type->IsVoxel || type->Voxel.VoxLib == NULL) {
+		return(false);
+	}
+	if (type->IsTurretEquipped && type->AuxVoxel.VoxLib != NULL || type->AuxVoxel2.VoxLib != NULL && type->AuxVoxel2.MotLib != NULL) {
+		return(false);
+	}
+	return(!unit->IsInLimbo && unit->CurrentTube == TUBE_NONE);
+}
+
+
+/// <summary>
+/// Returns whether this vehicle draws the bodies of the trailers it pulls this frame, which
+/// it does when it is itself drawn on the tactical map from a voxel model without a turret.
+/// </summary>
+bool UnitClass::Draws_Trailers(void) const
+{
+	if (!Has_Plain_Voxel_Body(this) || Is_Pulled_Trailer() || Is_Hidden_In_Factory()) {
+		return(false);
+	}
+	if (Visual_Character() == VISUAL_HIDDEN || IsDumping) {
+		return(false);
+	}
+	Point2D pixel;
+	return(TacticalMap->Coord_To_Pixel(Render_Coord(), pixel));
+}
+
+
+/// <summary>
+/// Fills the list with the trailers whose bodies this vehicle draws together with its own,
+/// nearest first, and returns how many there are.
+/// </summary>
+int UnitClass::Drawn_Trailers(UnitClass const ** list, int max) const
+{
+	if (!Draws_Trailers()) {
+		return(0);
+	}
+	int count = 0;
+	for (UnitClass const * trailer = FollowingMe; trailer != NULL && count < max; trailer = trailer->FollowingMe) {
+		if (!trailer->Is_Pulled_Trailer() || !Has_Plain_Voxel_Body(trailer)) {
+			break;
+		}
+		list[count++] = trailer;
+	}
+	return(count);
+}
+
+
+/// <summary>
+/// Returns whether the vehicle pulling this trailer draws its body and shadow this frame,
+/// so that the two models overlap correctly where the trailer rests on the hitch.
+/// </summary>
+bool UnitClass::Is_Drawn_By_Leader(void) const
+{
+	if (!Is_Pulled_Trailer() || !Has_Plain_Voxel_Body(this)) {
+		return(false);
+	}
+	UnitClass const * puller = this;
+	for (int link = 0; link < MAX_DRAWN_TRAILERS; link++) {
+		puller = Puller_Of(puller);
+		if (puller == NULL) {
+			return(false);
+		}
+		if (!puller->Is_Pulled_Trailer()) {
+			return(puller->Draws_Trailers());
+		}
+		if (!Has_Plain_Voxel_Body(puller)) {
+			return(false);
+		}
+	}
+	return(false);
+}
+
+
+// Returns true when unit is one of the trailers pulled, directly or through other trailers, by leader.
+bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
+{
+	UnitClass const * trailer = leader->FollowingMe;
+	for (int link = 0; trailer != NULL && link < CONQUER_PATH_MAX; link++) {
+		if (!Is_Trailer_Type(trailer->Class)) {
+			return(false);
+		}
+		if (trailer == unit) {
+			return(true);
+		}
+		if (trailer == trailer->FollowingMe) {
+			return(false);
+		}
+		trailer = trailer->FollowingMe;
+	}
+	return(false);
+}
+
+
+/// <summary>
+/// Is this vehicle a trailer linked behind another vehicle?
+/// Such a trailer is pulled on its leader's hitch and takes no orders of its own.
+/// </summary>
+bool UnitClass::Is_Pulled_Trailer(void) const
+{
+	return(Is_Trailer_Type(Class) && IsFollowing);
+}
+
+
+static int Ground_Distance(Coord const & from, Coord const & to)
+{
+	return(Coord(to.X - from.X, to.Y - from.Y, 0).Length());
+}
+
+
+// Finds the spot the given ground distance back from the newest trail point. Returns the index of
+// the oldest trail point still needed; a trail shorter than the distance yields its oldest point.
+static size_t Trail_Spot(std::vector<Coord> const & trail, int distance, Coord & spot)
+{
+	int remaining = distance;
+	for (size_t index = trail.size() - 1; index > 0; index--) {
+		Coord const & front = trail[index];
+		Coord const & back = trail[index - 1];
+		int length = Ground_Distance(back, front);
+		if (length >= remaining && length > 0) {
+			spot = Coord(
+				front.X + (back.X - front.X) * remaining / length,
+				front.Y + (back.Y - front.Y) * remaining / length,
+				front.Z + (back.Z - front.Z) * remaining / length);
+			return(index - 1);
+		}
+		remaining -= length;
+	}
+	spot = trail.front();
+	return(0);
+}
+
+
+static constexpr int MAX_TRAILERS = 8;
+
+// Leptons per frame that a coupled trailer slides while it settles onto its kingpin distance.
+static constexpr int HITCH_SLIDE_STEP = 8;
+
+// Largest angle, in 1/256ths of a turn, between a trailer and the vehicle pulling it, for a trailer
+// type without MaxBend=. Beyond it the trailer swings round with the vehicle instead.
+static constexpr int MAX_TRAILER_BEND = 48;
+
+// Leptons per frame that a vehicle backs up while it couples a trailer.
+static constexpr int HITCH_REVERSE_STEP = 5;
+
+// Farthest a vehicle may stop from a trailer's kingpin and still back onto it.
+static constexpr int HITCH_REACH = 2 * CELL_LEPTON_W;
+
+
+static int Trail_Length(std::vector<Coord> const & trail)
+{
+	int length = 0;
+	for (size_t index = 1; index < trail.size(); index++) {
+		length += Ground_Distance(trail[index - 1], trail[index]);
+	}
+	return(length);
+}
+
+
+static int Kingpin_Distance(UnitTypeClass const * trailer)
+{
+	return(Type_Data(trailer).KingpinOffset > 0 ? Type_Data(trailer).KingpinOffset : CELL_LEPTON_W);
+}
+
+
+/// <summary>
+/// Returns the point where this vehicle's trailer is coupled: HitchOffset behind its centre.
+/// </summary>
+Coord UnitClass::Hitch_Coord(void) const
+{
+	if (Type_Data(Class).HitchOffset == 0) {
+		return(PositionCoord);
+	}
+	return(Move_Coord(PositionCoord, PrimaryFacing.Current().Right_180(), Type_Data(Class).HitchOffset));
+}
+
+
+// Farthest, in cells, that a trailer's body is taken to reach from its centre.
+static constexpr int TRAILER_BODY_CELLS = 2;
+
+// Leptons between the points tested along a trailer's body.
+static constexpr int TRAILER_BODY_STEP = 32;
+
+
+/// <summary>
+/// Returns a trailer whose body lies over the cell while its centre is in another cell, or NULL when none does.
+/// A body runs the trailer's kingpin distance, capped at two cells, ahead of and behind its centre.
+/// Trailers that mover pulls, or is backing under to couple, are not returned.
+/// </summary>
+UnitClass const * UnitClass::Trailer_Over_Cell(CellClass const * cellptr, bool bridge, ObjectClass const * mover)
+{
+	Cell const target = cellptr->CellID;
+	UnitClass const * vehicle = (mover != NULL && mover->RTTI == RTTI_UNIT) ? (UnitClass const *)mover : NULL;
+
+	for (int y = -TRAILER_BODY_CELLS; y <= TRAILER_BODY_CELLS; y++) {
+		for (int x = -TRAILER_BODY_CELLS; x <= TRAILER_BODY_CELLS; x++) {
+			if (x == 0 && y == 0) {
+				continue;
+			}
+			for (ObjectClass const * obj = Map[target + Cell(x, y)].Cell_Occupier(bridge); obj != NULL; obj = obj->Next) {
+				if (obj == mover || obj->RTTI != RTTI_UNIT) {
+					continue;
+				}
+				UnitClass const * trailer = (UnitClass const *)obj;
+				if (!Is_Trailer_Type(trailer->Class) || trailer->IsInLimbo) {
+					continue;
+				}
+				if (vehicle != NULL && (Is_Trailer_Of(trailer, vehicle) || (vehicle->Is_Hitching() && Hitch_Target(vehicle) == trailer))) {
+					continue;
+				}
+
+				int const half = std::min(Kingpin_Distance(trailer->Class), TRAILER_BODY_CELLS * CELL_LEPTON_W);
+				DirType const facing = trailer->PrimaryFacing.Current();
+				Coord const front = Move_Coord(trailer->PositionCoord, facing, half);
+				for (int along = 0; along <= 2 * half; along += TRAILER_BODY_STEP) {
+					if (Move_Coord(front, facing.Right_180(), along).As_Cell() == target) {
+						return(trailer);
+					}
+				}
+			}
+		}
+	}
+	return(NULL);
+}
+
+
+/// <summary>
+/// Gives a vehicle that has just left a factory the trailers its type calls for.
+/// Each trailer stays off the map until the vehicle in front has pulled ahead by the trailer's
+/// kingpin distance, and then rests on it. A vehicle that already has a follower gets no trailer.
+/// </summary>
+void UnitClass::Hitch_Trailers(void)
+{
+	UnitClass * lead = this;
+	for (int link = 0; link < MAX_TRAILERS && Type_Data(lead->Class).TrailerType != NULL && lead->FollowingMe == NULL; link++) {
+		UnitClass * trailer = (UnitClass *)Type_Data(lead->Class).TrailerType->Create_One_Of(House);
+		if (trailer == NULL) {
+			return;
+		}
+		lead->FollowingMe = trailer;
+		Unit_Data(lead).TrailPoints.clear();
+		trailer->IsFollowing = true;
+		Unit_Data(trailer).Gap = Kingpin_Distance(trailer->Class);
+		lead = trailer;
+	}
+}
+
+
+/// <summary>
+/// Returns the vehicle at the front of this vehicle's line, or this vehicle when nothing pulls it.
+/// </summary>
+UnitClass * UnitClass::Line_Head(void)
+{
+	UnitClass * head = this;
+	for (int link = 0; link < CONQUER_PATH_MAX && head->IsFollowing; link++) {
+		UnitClass * puller = NULL;
+		for (int index = 0; index < Units.Count(); index++) {
+			if (Units[index]->FollowingMe == head) {
+				puller = Units[index];
+				break;
+			}
+		}
+		if (puller == NULL || puller == this) {
+			break;
+		}
+		head = puller;
+	}
+	return(head);
+}
+
+
+/// <summary>
+/// Sends this vehicle straight ahead far enough to pull its whole line of trailers clear of
+/// the cells they stand on, so the trailers do not swing sideways while making room.
+/// Returns false, and gives no order, when the threat lies ahead or no cell ahead can be reached.
+/// </summary>
+bool UnitClass::Drive_Line_Ahead(Coord const & threat)
+{
+	Dir256 const facing = PrimaryFacing.Current().As_Dir256();
+	if (threat != COORD_NONE && Ground_Distance(threat, PositionCoord) > 0) {
+		int const turn = (signed char)(::Direction(threat, PositionCoord).As_Dir256() - facing);
+		if (std::abs(turn) > 64) {
+			return(false);
+		}
+	}
+
+	int cells = 1;
+	for (UnitClass const * trailer = FollowingMe; trailer != NULL && cells <= MAX_TRAILERS; trailer = trailer->FollowingMe) {
+		cells++;
+	}
+	Cell ahead = Get_Cell();
+	for (int step = 0; step < cells; step++) {
+		ahead = Adjacent_Cell(ahead, facing);
+	}
+	if (!Map.In_Local_Radar(ahead)) {
+		return(false);
+	}
+	Cell const spot = Map.Nearby_Location(ahead, Class->Speed, -1, MZONE_NORMAL, IsOnBridge, Point2D(1,1), false, true);
+	if (spot == CELL_NONE || spot == Get_Cell()) {
+		return(false);
+	}
+	Assign_Mission(MISSION_MOVE);
+	Assign_Destination(&Map[spot]);
+	return(true);
+}
+
+
+/// <summary>
+/// Returns whether deploying this vehicle drops the trailers it pulls. It must lead its line,
+/// have no other deploy action, and its first trailer must already be on the map.
+/// </summary>
+bool UnitClass::Can_Unhitch(void) const
+{
+	if (FollowingMe == NULL || !FollowingMe->Is_Pulled_Trailer() || FollowingMe->IsInLimbo || Is_Pulled_Trailer()) {
+		return(false);
+	}
+	return(Class->DeploysInto == NULL && Class->Max_Passengers() == 0 && !Class->IsMobileEMP);
+}
+
+
+/// <summary>
+/// Leaves this vehicle's trailers standing where they are. Trailers behind the first stay coupled to it.
+/// </summary>
+void UnitClass::Unhitch_Trailers(void)
+{
+	UnitClass * trailer = FollowingMe;
+	FollowingMe = NULL;
+	Unit_Data(this).TrailPoints.clear();
+	if (trailer != NULL) {
+		trailer->IsFollowing = false;
+		trailer->Assign_Destination(NULL);
+	}
+}
+
+
+/// <summary>
+/// Returns whether this vehicle may couple the given trailer: the vehicle carries the hitch the
+/// trailer's coupling needs (a fifth wheel for a semitrailer, a tow hook for a drawbar trailer),
+/// it pulls nothing and is not pulled, and the trailer stands free on the map. A free trailer of
+/// any house may be coupled; coupling makes it this vehicle's house's.
+/// </summary>
+bool UnitClass::Can_Hitch(UnitClass const * trailer) const
+{
+	if (trailer == NULL || trailer == this || FollowingMe != NULL || IsFollowing) {
+		return(false);
+	}
+	if (!Is_Trailer_Type(trailer->Class) || trailer->IsFollowing || !trailer->IsActive || trailer->IsInLimbo || trailer->Strength <= 0) {
+		return(false);
+	}
+	return((Hitch_Couplings(Class) & Type_Data(trailer->Class).Coupling) != 0);
+}
+
+
+/// <summary>
+/// Returns where this vehicle's centre must stand, facing the way the trailer faces, so that
+/// its hitch rests on the trailer's kingpin.
+/// </summary>
+Coord UnitClass::Hitch_Spot(UnitClass const * trailer) const
+{
+	DirType const face = trailer->PrimaryFacing.Current();
+	Coord const kingpin = Move_Coord(trailer->PositionCoord, face, Kingpin_Distance(trailer->Class));
+	return(Move_Coord(kingpin, face, Type_Data(Class).HitchOffset));
+}
+
+
+/// <summary>
+/// Returns the cell a vehicle drives to before it turns and backs onto the given trailer:
+/// the cell one cell ahead of where its centre stands when coupled.
+/// </summary>
+Cell UnitClass::Hitch_Approach_Cell(UnitClass const * trailer) const
+{
+	return(Move_Coord(Hitch_Spot(trailer), trailer->PrimaryFacing.Current(), CELL_LEPTON_W).As_Cell());
+}
+
+
+/// <summary>
+/// Returns whether this vehicle is carrying out a hitch order whose trailer still exists.
+/// </summary>
+bool UnitClass::Is_Hitching(void) const
+{
+	return(Mission == MISSION_HITCH && Hitch_Target(this) != NULL);
+}
+
+
+/// <summary>
+/// Couples the trailer named by the player's hitch order. The vehicle drives to the cell ahead of
+/// the trailer, turns the way the trailer faces and backs onto the trailer's kingpin. Where another
+/// object blocks the last stretch, it couples where it stands and the trailer closes the gap. It
+/// goes back to its idle mission when the trailer can no longer be coupled or the vehicle stops
+/// more than two cells from the kingpin.
+/// </summary>
+int UnitClass::Do_MISSION_HITCH(void)
+{
+	int const delay = Current_Mission_Control().Normal_Delay();
+	UnitClass * trailer = Hitch_Target(this);
+	if (!Can_Hitch(trailer)) {
+		Set_Hitch_Target(this, NULL);
+		Assign_Destination(NULL);
+		Enter_Idle_Mode();
+		return(delay);
+	}
+
+	DirType const face = trailer->PrimaryFacing.Current();
+	Coord const spot = Hitch_Spot(trailer);
+
+	switch (Status) {
+		case 0:
+			if (NavCom == NULL) {
+				Assign_Destination(&Map[Hitch_Approach_Cell(trailer)]);
+			}
+			Status = 1;
+			return(1);
+
+		case 1:
+			if (NavCom != NULL || Locomotion->Is_Moving() || Locomotion->Is_Moving_Now()) {
+				return(1);
+			}
+			if (Ground_Distance(PositionCoord, spot) > HITCH_REACH) {
+				Set_Hitch_Target(this, NULL);
+				Enter_Idle_Mode();
+				return(delay);
+			}
+			Status = 2;
+			return(1);
+
+		case 2:
+			if (PrimaryFacing.Is_Rotating()) {
+				return(1);
+			}
+			if (std::abs((signed char)(PrimaryFacing.Current().As_Dir256() - face.As_Dir256())) > 1) {
+				Locomotion->Do_Turn(face);
+				return(1);
+			}
+			Status = 3;
+			return(1);
+
+		default:
+			break;
+	}
+
+	int const left = Ground_Distance(PositionCoord, spot);
+	if (left > 0) {
+		Coord next = spot;
+		if (left > HITCH_REVERSE_STEP) {
+			next = PositionCoord;
+			next.X += (spot.X - PositionCoord.X) * HITCH_REVERSE_STEP / left;
+			next.Y += (spot.Y - PositionCoord.Y) * HITCH_REVERSE_STEP / left;
+		}
+		next.Z = Map.Get_Height_GL(next);
+
+		bool blocked = false;
+		if (next.As_Cell() != PositionCoord.As_Cell()) {
+			if (Can_Enter_Cell(&Map[next.As_Cell()]) != MOVE_OK) {
+				blocked = true;
+			} else {
+				Mark(MARK_UP);
+				PositionCoord = next;
+				Mark(MARK_DOWN);
+			}
+		} else {
+			PositionCoord = next;
+		}
+		if (!blocked && left > HITCH_REVERSE_STEP) {
+			return(1);
+		}
+	}
+
+	if (trailer->House != House) {
+		trailer->Captured(House);
+	}
+	FollowingMe = trailer;
+	Unit_Data(this).TrailPoints.clear();
+	trailer->IsFollowing = true;
+	int const reach = Ground_Distance(trailer->PositionCoord, Hitch_Coord());
+	Unit_Data(trailer).Gap = reach > 0 ? reach : Kingpin_Distance(trailer->Class);
+	Set_Hitch_Target(this, NULL);
+	Enter_Idle_Mode();
+	return(delay);
+}
+
+
+/// <summary>
+/// Pulls the trailers behind this vehicle like semitrailers on their couplings.
+/// Each trailer rests its kingpin on the hitch of the vehicle in front and swings in behind it
+/// as that vehicle drives, so it cuts corners and does not move while that vehicle turns in place.
+/// Call it only for the vehicle at the head of the line.
+/// </summary>
+void UnitClass::Drag_Trailers(void)
+{
+	UnitClass * lead = this;
+	for (int link = 0; link < CONQUER_PATH_MAX; link++) {
+		UnitClass * trailer = lead->FollowingMe;
+		if (trailer == NULL || trailer == lead || !Is_Trailer_Type(trailer->Class) || !trailer->IsActive || lead->IsInLimbo) {
+			return;
+		}
+
+		TrailerUnitData & lead_data = Unit_Data(lead);
+		TrailerUnitData & trailer_data = Unit_Data(trailer);
+		TrailerTypeData const & trailer_type = Type_Data(trailer->Class);
+
+		// A trailer built with its leader waits off the map until the hitch has moved its kingpin distance.
+		bool const waiting = trailer->IsInLimbo;
+		if (waiting && trailer_data.Gap <= 0) {
+			trailer_data.Gap = Kingpin_Distance(trailer->Class);
+		}
+
+		Coord const hitch = lead->Hitch_Coord();
+
+		if (waiting) {
+			if (lead_data.TrailPoints.empty() || lead_data.TrailPoints.back() != hitch) {
+				lead_data.TrailPoints.push_back(hitch);
+			}
+			if (Trail_Length(lead_data.TrailPoints) < trailer_data.Gap) {
+				return;
+			}
+			Coord spot;
+			Trail_Spot(lead_data.TrailPoints, trailer_data.Gap, spot);
+			Dir256 const dir = Ground_Distance(spot, hitch) > 0 ? ::Direction(spot, hitch).As_Dir256() : lead->PrimaryFacing.Current().As_Dir256();
+			ScenarioInit++;
+			bool const placed = trailer->Unlimbo(spot, dir);
+			ScenarioInit--;
+			if (!placed) {
+				return;
+			}
+			lead_data.TrailPoints.clear();
+		} else {
+			int const reach = Ground_Distance(trailer->PositionCoord, hitch);
+			if (trailer_data.Gap <= 0) {
+				trailer_data.Gap = trailer_type.KingpinOffset > 0 ? trailer_type.KingpinOffset : reach;
+				if (trailer_data.Gap <= 0) {
+					trailer_data.Gap = CELL_LEPTON_W;
+				}
+			}
+
+			// A trailer coupled at another distance slides onto its kingpin distance over a few frames.
+			int const kingpin = trailer_type.KingpinOffset;
+			if (kingpin > 0 && trailer_data.Gap != kingpin) {
+				trailer_data.Gap += std::clamp(kingpin - trailer_data.Gap, -HITCH_SLIDE_STEP, HITCH_SLIDE_STEP);
+			}
+
+			// A trailer bent past its limit is turned back to the limit about the hitch.
+			int const ahead = lead->PrimaryFacing.Current().As_Dir256();
+			int const line = reach > 0 ? ::Direction(trailer->PositionCoord, hitch).As_Dir256() : trailer->PrimaryFacing.Current().As_Dir256();
+			int const bend = (signed char)(line - ahead);
+			int const max_bend = trailer_type.MaxBend > 0 ? trailer_type.MaxBend : MAX_TRAILER_BEND;
+			bool const folded = std::abs(bend) > max_bend;
+
+			// The trailer's centre stays its kingpin distance from the hitch, on the line it already lies along.
+			if (folded || std::abs(reach - trailer_data.Gap) > 1) {
+				Coord spot;
+				if (folded) {
+					Dir256 const limit = (Dir256)(ahead + (bend > 0 ? max_bend : -max_bend));
+					spot = Move_Coord(hitch, DirType(limit).Right_180(), trailer_data.Gap);
+				} else if (reach > 0) {
+					double const scale = (double)trailer_data.Gap / reach;
+					spot = Coord(
+						hitch.X + (int)std::lround((trailer->PositionCoord.X - hitch.X) * scale),
+						hitch.Y + (int)std::lround((trailer->PositionCoord.Y - hitch.Y) * scale),
+						hitch.Z);
+				} else {
+					spot = Move_Coord(hitch, trailer->PrimaryFacing.Current().Right_180(), trailer_data.Gap);
+				}
+				if (!lead->IsOnBridge) {
+					spot.Z = Map.Get_Height_GL(spot);
+				}
+
+				if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
+					trailer->Mark(MARK_UP);
+					trailer->PositionCoord = spot;
+					trailer->Mark(MARK_DOWN);
+				} else {
+					bool down = trailer->IsDown;
+					trailer->IsDown = false;
+					trailer->PositionCoord = spot;
+					trailer->IsDown = down;
+				}
+				if (Ground_Distance(spot, hitch) > 0) {
+					trailer->PrimaryFacing.Set(::Direction(spot, hitch));
+				}
+			}
+		}
+		lead = trailer;
+	}
+}
+
+
+/// <summary>
+/// Reads Ext.IsTrailer=, Ext.TruckTrailer=, Ext.HitchOffset=, Ext.KingpinOffset=, Ext.Coupling=, Ext.MaxBend=,
+/// Ext.FifthWheel= and Ext.TowHook=. A key the INI omits keeps the value an earlier INI gave the type.
+/// A trailer type loses its select, move, attack and feedback voices.
+/// </summary>
+void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
+{
+	static char const * const _keys[] = {
+		FORK_INI_KEY("IsTrailer"), FORK_INI_KEY("TruckTrailer"), FORK_INI_KEY("HitchOffset"), FORK_INI_KEY("KingpinOffset"),
+		FORK_INI_KEY("Coupling"), FORK_INI_KEY("MaxBend"), FORK_INI_KEY("FifthWheel"), FORK_INI_KEY("TowHook")
+	};
+	char const * const name = type->Name();
+	bool present = false;
+	for (char const * key : _keys) {
+		present = present || ini.Is_Present(name, key);
+	}
+	if (!present) {
+		return;
+	}
+
+	TrailerTypeData & data = Types().Fetch(type);
+	data.IsTrailer = ini.Get_Bool(name, FORK_INI_KEY("IsTrailer"), data.IsTrailer);
+	if (data.IsTrailer) {
+		UnitTypeClass * writable = const_cast<UnitTypeClass *>(type);
+		writable->VoiceSelect.Clear();
+		writable->VoiceMove.Clear();
+		writable->VoiceAttack.Clear();
+		writable->VoiceFeedback.Clear();
+	}
+	data.TrailerType = TGet_Class(ini, name, FORK_INI_KEY("TruckTrailer"), data.TrailerType);
+	data.HitchOffset = ini.Get_Int(name, FORK_INI_KEY("HitchOffset"), data.HitchOffset);
+	data.KingpinOffset = ini.Get_Int(name, FORK_INI_KEY("KingpinOffset"), data.KingpinOffset);
+	if (ini.Is_Present(name, FORK_INI_KEY("Coupling"))) {
+		std::string const coupling = ini.Get_String(name, FORK_INI_KEY("Coupling"));
+		data.Coupling = stricmp(coupling.c_str(), "Drawbar") == 0 ? COUPLING_DRAWBAR : COUPLING_KINGPIN;
+	}
+	if (ini.Is_Present(name, FORK_INI_KEY("MaxBend"))) {
+		int const degrees = ini.Get_Int(name, FORK_INI_KEY("MaxBend"), 0);
+		data.MaxBend = std::clamp((degrees * 256 + 180) / 360, 1, 127);
+	}
+	bool const fifth_wheel = ini.Is_Present(name, FORK_INI_KEY("FifthWheel"));
+	bool const tow_hook = ini.Is_Present(name, FORK_INI_KEY("TowHook"));
+	if (fifth_wheel || tow_hook) {
+		int hitches = data.Hitches > 0 ? data.Hitches : COUPLING_NONE;
+		if (fifth_wheel) {
+			hitches = ini.Get_Bool(name, FORK_INI_KEY("FifthWheel"), false) ? (hitches | COUPLING_KINGPIN) : (hitches & ~COUPLING_KINGPIN);
+		}
+		if (tow_hook) {
+			hitches = ini.Get_Bool(name, FORK_INI_KEY("TowHook"), false) ? (hitches | COUPLING_DRAWBAR) : (hitches & ~COUPLING_DRAWBAR);
+		}
+		data.Hitches = hitches;
+	}
+}
+
+
+void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc)
+{
+	TrailerTypeData const * data = Types().Find(type);
+	if (data == nullptr) {
+		return;
+	}
+	crc(data->IsTrailer);
+	if (data->TrailerType != nullptr) crc(data->TrailerType->Fetch_ID());
+	crc(data->HitchOffset);
+	crc(data->KingpinOffset);
+	crc(data->Coupling);
+	crc(data->Hitches);
+	crc(data->MaxBend);
+}
+
+
+void Trailer_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+	Units_Data().Remove(object);
+}
+
+
+/// <summary>
+/// Ends every hitch order aimed at the target and forgets it as any type's factory trailer.
+/// </summary>
+void Trailer_Detach_All(AbstractClass const * target)
+{
+	Units_Data().For_Each([target](AbstractClass *, TrailerUnitData & data) {
+		if (data.HitchTarget == target) {
+			data.HitchTarget = nullptr;
+		}
+	});
+	Types().For_Each([target](AbstractClass *, TrailerTypeData & data) {
+		if (data.TrailerType == target) {
+			data.TrailerType = nullptr;
+		}
+	});
+}
+
+
+void Trailer_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, TrailerTypeData & data) {
+		s.Serialize(data.IsTrailer);
+		s.Serialize(data.TrailerType);
+		s.Serialize(data.HitchOffset);
+		s.Serialize(data.KingpinOffset);
+		s.Serialize(data.Coupling);
+		s.Serialize(data.MaxBend);
+		s.Serialize(data.Hitches);
+	});
+}
+
+
+void Trailer_Post_Load(void)
+{
+	Types().Reindex();
+}

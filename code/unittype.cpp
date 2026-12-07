@@ -57,6 +57,7 @@
 #include "convert.h"
 #include "face.h"
 #include "findmake.h"
+#include "fork/trailer.h"
 #include "globals.h"
 #include "inline.h"
 #include "mixfile.h"
@@ -379,6 +380,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 
 		IsTilter = ini.Get_Bool(Name(), "IsTilter", IsTilter);
 		IsCarriesCrate = ini.Get_Bool(Name(), "CarriesCrate", IsCarriesCrate);
+		Trailer_Read_INI(this, ini);
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);
 		IsTotable = ini.Get_Bool(Name(), "Totable", IsTotable);
@@ -533,6 +535,7 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsSmallVisceroid);
 	crc(IsLargeVisceroid);
 	crc(IsCarriesCrate);
+	Trailer_Compute_CRC(this, crc);
 	crc(IsNonVehicle);
 	crc(IsJellyfish);
 	crc(IsLimpetDrone);
