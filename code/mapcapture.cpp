@@ -22,6 +22,7 @@
 #include "ccini.h"
 #include "dbgprint.h"
 #include "dsurface.h"
+#include "fork/forktest.h"
 #include "globals.h"
 #include "headless.h"
 #include "house.h"
@@ -483,6 +484,7 @@ namespace MapCapture
 			}
 
 			for (int frame = 0; frame < Capture.Frames && GameActive; frame++) {
+				Fork_Test_Frame(frame);
 				Run_Logic_Frame();
 			}
 

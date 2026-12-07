@@ -1,0 +1,252 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+#include "always.h"
+
+#include "fork/forktest.h"
+
+#include "_map.h"
+#include "_rules.h"
+#include "aircraft.h"
+#include "airctype.h"
+#include "building.h"
+#include "builtype.h"
+#include "ccfile.h"
+#include "ccini.h"
+#include "cell.h"
+#include "dbgprint.h"
+#include "fork/trailer.h"
+#include "globals.h"
+#include "house.h"
+#include "houstype.h"
+#include "rules.h"
+#include "saveload.h"
+#include "scenario.h"
+#include "unit.h"
+#include "unittype.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+
+namespace
+{
+	struct TestOrder
+	{
+		int Frame = 0;
+		std::vector<std::string> Words;
+	};
+
+	std::string LoadedFor;
+	std::vector<TestOrder> Orders;
+	int LogInterval = 0;
+
+
+	std::vector<std::string> Split(char const * text)
+	{
+		std::vector<std::string> words;
+		std::string word;
+		for (char const * p = text; ; p++) {
+			if (*p == ',' || *p == '\0') {
+				size_t const first = word.find_first_not_of(' ');
+				size_t const last = word.find_last_not_of(' ');
+				words.push_back(first == std::string::npos ? std::string() : word.substr(first, last - first + 1));
+				word.clear();
+				if (*p == '\0') break;
+			} else {
+				word += *p;
+			}
+		}
+		return(words);
+	}
+
+
+	void Load_Orders(void)
+	{
+		LoadedFor = Scen->ScenarioName;
+		Orders.clear();
+		LogInterval = 0;
+
+		CCFileClass file(Scen->ScenarioName);
+		CCINIClass ini;
+		if (!file.Is_Available() || !ini.Load(file, false)) {
+			return;
+		}
+		int const count = ini.Entry_Count("ForkTest");
+		for (int index = 0; index < count; index++) {
+			char value[256];
+			ini.Get_String("ForkTest", ini.Get_Entry("ForkTest", index), "", value, sizeof(value));
+			std::vector<std::string> words = Split(value);
+			if (words.size() < 2) continue;
+			TestOrder order;
+			order.Frame = std::atoi(words[0].c_str());
+			words.erase(words.begin());
+			order.Words = words;
+			Orders.push_back(order);
+		}
+		DebugString("FTEST loaded %d orders from %s\n", (int)Orders.size(), Scen->ScenarioName);
+	}
+
+
+	// Finds TYPE:n among vehicles, aircraft and buildings.
+	TechnoClass * Find(std::string const & ref)
+	{
+		size_t const colon = ref.find(':');
+		std::string const type = ref.substr(0, colon);
+		int wanted = colon == std::string::npos ? 0 : std::atoi(ref.c_str() + colon + 1);
+		for (int i = 0; i < Units.Count(); i++) {
+			if (stricmp(Units[i]->Class->IniName, type.c_str()) == 0 && wanted-- == 0) return(Units[i]);
+		}
+		for (int i = 0; i < Aircraft.Count(); i++) {
+			if (stricmp(Aircraft[i]->Class->IniName, type.c_str()) == 0 && wanted-- == 0) return(Aircraft[i]);
+		}
+		for (int i = 0; i < Buildings.Count(); i++) {
+			if (stricmp(Buildings[i]->Class->IniName, type.c_str()) == 0 && wanted-- == 0) return(Buildings[i]);
+		}
+		return(NULL);
+	}
+
+
+	std::string Name_Of(UnitClass const * unit)
+	{
+		if (unit == NULL) return("-");
+		int number = 0;
+		for (int i = 0; i < Units.Count() && Units[i] != unit; i++) {
+			if (Units[i]->Class == unit->Class) number++;
+		}
+		char text[64];
+		std::snprintf(text, sizeof(text), "%s:%d", (char const *)unit->Class->IniName, number);
+		return(text);
+	}
+
+
+	UnitClass * Puller_Of(UnitClass const * unit)
+	{
+		for (int i = 0; i < Units.Count(); i++) {
+			if (Units[i]->FollowingMe == unit) return(Units[i]);
+		}
+		return(NULL);
+	}
+
+
+	void Log_State(int frame)
+	{
+		for (int i = 0; i < Units.Count(); i++) {
+			UnitClass * unit = Units[i];
+			if (!Is_Trailer_Type(unit->Class) && Hitch_Couplings(unit->Class) == 0) continue;
+			UnitClass const * puller = Puller_Of(unit);
+			int reach = -1;
+			int bend = 0;
+			if (puller != NULL && !unit->IsInLimbo) {
+				Coord const hitch = puller->Hitch_Coord();
+				Coord const delta(hitch.X - unit->PositionCoord.X, hitch.Y - unit->PositionCoord.Y, 0);
+				reach = delta.Length();
+				bend = (signed char)(unit->PrimaryFacing.Current().As_Dir256() - puller->PrimaryFacing.Current().As_Dir256());
+			}
+			DebugString("FTEST f=%d %s house=%s pos=%d,%d,%d face=%d limbo=%d following=%d puller=%s pulls=%s hitchtarget=%s mission=%d str=%d reach=%d bend=%d\n",
+				frame, Name_Of(unit).c_str(), (char const *)unit->House->Class->IniName,
+				unit->PositionCoord.X, unit->PositionCoord.Y, unit->PositionCoord.Z, (int)unit->PrimaryFacing.Current().As_Dir256(),
+				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
+				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend);
+		}
+	}
+
+
+	void Run_Order(int frame, std::vector<std::string> const & w)
+	{
+		std::string const & what = w[0];
+		auto arg = [&](size_t i) -> std::string { return(i < w.size() ? w[i] : std::string()); };
+		bool ok = true;
+
+		if (what == "log") {
+			LogInterval = std::atoi(arg(1).c_str());
+		} else if (what == "save") {
+			ok = Save_Game(arg(1).c_str(), "fork test");
+		} else if (what == "load") {
+			ok = Load_Game(arg(1).c_str());
+		} else if (what == "exit") {
+			BuildingClass * factory = dynamic_cast<BuildingClass *>(Find(arg(1)));
+			UnitTypeClass * type = UnitTypeClass::Find_Or_Make(arg(2).c_str());
+			ok = factory != NULL && type != NULL;
+			if (ok) {
+				TechnoClass * made = (TechnoClass *)type->Create_One_Of(factory->House);
+				ok = made != NULL && factory->Exit_Object(made) != 0;
+			}
+		} else {
+			TechnoClass * first = Find(arg(1));
+			UnitClass * unit = dynamic_cast<UnitClass *>(first);
+			ok = first != NULL;
+			if (ok && what == "move") {
+				first->Assign_Mission(MISSION_MOVE);
+				first->Assign_Destination(&Map[Cell(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str()))]);
+			} else if (ok && what == "hitch") {
+				UnitClass * trailer = dynamic_cast<UnitClass *>(Find(arg(2)));
+				ok = unit != NULL && trailer != NULL;
+				if (ok) {
+					unit->Assign_Mission(MISSION_HITCH);
+					unit->Assign_Destination(trailer);
+				}
+			} else if (ok && what == "deploy") {
+				first->Assign_Mission(MISSION_UNLOAD);
+			} else if (ok && what == "kill") {
+				int damage = first->Strength * 4;
+				first->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true);
+			} else if (ok && what == "tote") {
+				TechnoClass * cargo = Find(arg(2));
+				ok = cargo != NULL;
+				if (ok) {
+					first->Assign_Mission(MISSION_MOVE);
+					first->Assign_Destination(cargo);
+				}
+			} else if (ok && what == "click") {
+				ObjectClass * other = arg(2).empty() ? first : Find(arg(2));
+				ok = other != NULL;
+				if (ok) {
+					first->Select();
+					ActionType const action = first->What_Action(other);
+					DebugString("FTEST f=%d click %s on %s = %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)action);
+					ok = first->Active_Click_With(action, other, false);
+					first->Unselect();
+				}
+			} else if (ok && what == "action") {
+				TechnoClass * other = Find(arg(2));
+				ok = other != NULL;
+				if (ok) {
+					DebugString("FTEST f=%d action %s on %s = %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)first->What_Action(other));
+				}
+			} else if (ok) {
+				ok = false;
+			}
+		}
+		DebugString("FTEST f=%d order %s %s %s %s -> %s\n", frame, what.c_str(), arg(1).c_str(), arg(2).c_str(), arg(3).c_str(), ok ? "ok" : "FAILED");
+	}
+}
+
+
+/// <summary>
+/// Runs the [ForkTest] orders due at this frame and logs trailer state at the set interval.
+/// Does nothing for a map without that section.
+/// </summary>
+void Fork_Test_Frame(int frame)
+{
+	if (LoadedFor != Scen->ScenarioName) {
+		Load_Orders();
+	}
+	for (TestOrder const & order : Orders) {
+		if (order.Frame == frame) {
+			Run_Order(frame, order.Words);
+		}
+	}
+	if (LogInterval > 0 && frame % LogInterval == 0) {
+		Log_State(frame);
+	}
+}
