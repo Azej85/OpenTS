@@ -190,6 +190,7 @@ class UnitClass : public FootClass
 		bool Can_Unhitch_At(UnitClass const * trailer) const;
 		void Unhitch_Trailers(void);
 		bool Can_Hitch(UnitClass const * trailer) const;
+		bool Lacks_Hitch_For(UnitClass const * trailer) const;
 		Coord Hitch_Spot(UnitClass const * trailer) const;
 		Cell Hitch_Approach_Cell(UnitClass const * trailer) const;
 		bool Is_Hitching(void) const;

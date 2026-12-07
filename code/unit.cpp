@@ -1663,6 +1663,10 @@ bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool 
 		return(true);
 	}
 
+	if (What_Action(object, is_waypoint) == ACTION_NO_HITCH) {
+		return(true);
+	}
+
 	if (What_Action(object, is_waypoint) == ACTION_UNHITCH) {
 		Player_Assign_Mission(MISSION_UNLOAD, NULL, object);
 		return(true);
@@ -4522,6 +4526,8 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 
 	if (House->Is_Player_Commanded() && Can_Hitch(dynamic_cast<UnitClass const *>(object))) {
 		action = ACTION_HITCH;
+	} else if (House->Is_Player_Commanded() && Lacks_Hitch_For(dynamic_cast<UnitClass const *>(object))) {
+		action = ACTION_NO_HITCH;
 	}
 
 	if (House->Is_Player_Commanded() && Can_Unhitch_At(dynamic_cast<UnitClass const *>(object))) {

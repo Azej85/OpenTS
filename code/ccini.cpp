@@ -167,7 +167,8 @@ char const * const ActionName[ACTION_COUNT] = {
 	"Rally To Point",
 	"Attack Support",
 	"Hitch",
-	"Unhitch"
+	"Unhitch",
+	"No Hitch"
 };
 
 
