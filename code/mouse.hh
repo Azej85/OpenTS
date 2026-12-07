@@ -90,6 +90,7 @@ enum MouseType {
 
 	// Cursors after this one are drawn from OTSMOUSE.SHP, not MOUSE.SHP.
 	MOUSE_ORIGINAL_LAST = MOUSE_PATROL_WAYPOINT,
+	MOUSE_HITCH,
 
 	MOUSE_COUNT,
 	MOUSE_FIRST=0

@@ -77,6 +77,7 @@ enum ActionType {
 	ACTION_DROP_POD,
 	ACTION_RALLY_TO_POINT,
 	ACTION_ATTACK_SUPPORT,
+	ACTION_HITCH,			// Couple the trailer clicked on.
 
 	ACTION_COUNT
 };

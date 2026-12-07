@@ -11,6 +11,7 @@
 
 #include "fork/fork.h"
 
+#include "fork/trailer.h"
 #include "savestream.h"
 
 
@@ -23,7 +24,7 @@ static constexpr int FORK_SAVE_VERSION = 1;
 /// </summary>
 void Fork_Object_Destroyed(AbstractClass const * object)
 {
-	(void)object;
+	Trailer_Object_Destroyed(object);
 }
 
 
@@ -32,8 +33,8 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 /// </summary>
 void Fork_Detach_All(AbstractClass const * target, bool all)
 {
-	(void)target;
 	(void)all;
+	Trailer_Detach_All(target);
 }
 
 
@@ -48,6 +49,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 		stream.Fail();
 		return;
 	}
+	Trailer_Serialize(stream);
 }
 
 
@@ -56,4 +58,5 @@ void Fork_Serialize(SaveStreamClass & stream)
 /// </summary>
 void Fork_Post_Load(void)
 {
+	Trailer_Post_Load();
 }

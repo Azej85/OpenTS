@@ -163,6 +163,7 @@
 #include "draw.h"
 #include "dsurface.h"
 #include "fog.h"
+#include "fork/trailer.h"
 #include "globals.h"
 #include "goptions.h"
 #include "house.h"
@@ -2061,6 +2062,14 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	**	a threat.
 	*/
 	if (object->Current_Mission_Control().IsNoThreat) {
+		BEnd(BENCH_EVAL_OBJECT);
+		return(false);
+	}
+
+	/*
+	 * A trailer left standing on its own is spoil for whoever couples it, not a threat.
+	 */
+	if (object->RTTI == RTTI_UNIT && Is_Trailer_Type(((UnitClass const *)object)->Class) && !((UnitClass const *)object)->IsFollowing) {
 		BEnd(BENCH_EVAL_OBJECT);
 		return(false);
 	}
@@ -4558,6 +4567,11 @@ ActionType TechnoClass::What_Action(Cell const & cell, bool check_fog, bool disa
  *=============================================================================================*/
 bool TechnoClass::Can_Player_Move(void) const
 {
+	UnitClass const * unit = dynamic_cast<UnitClass const *>(this);
+	if (unit != NULL && Is_Trailer_Type(unit->Class)) {
+		return(false);
+	}
+
 	if (House->Is_Player_Commanded() && !Is_Immobilized()) {
 		return(true);
 	}
@@ -4597,7 +4611,7 @@ bool TechnoClass::Can_Deploy_Now(void) const
 
 	if (unit != NULL) {
 		blocked = unit->Is_Immobilized() || unit->CurrentTube >= TUBE_FIRST;
-		if (unit->Class->DeploysInto == NULL && unit->Class->Max_Passengers() == 0 && !unit->Class->IsMobileEMP) {
+		if (unit->Class->DeploysInto == NULL && unit->Class->Max_Passengers() == 0 && !unit->Class->IsMobileEMP && !unit->Can_Unhitch()) {
 			blocked = true;
 		}
 		if (unit->Class->Max_Passengers() > 0) {

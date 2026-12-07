@@ -48,6 +48,7 @@ enum MissionType {
 	MISSION_HARMLESS,       // Sit around and don't appear like a threat.
 	MISSION_OPEN,
 	MISSION_PATROL,
+	MISSION_HITCH,          // Back onto a trailer and couple it.
 
 	MISSION_COUNT,
 	MISSION_FIRST=0
@@ -71,6 +72,7 @@ constexpr bool Mission_Is_Player_Order(int mission)
 		case MISSION_HARVEST:
 		case MISSION_PATROL:
 		case MISSION_UNLOAD:
+		case MISSION_HITCH:
 			return(true);
 
 		default:

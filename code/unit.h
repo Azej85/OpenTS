@@ -178,6 +178,23 @@ class UnitClass : public FootClass
 		virtual double Tiberium_Load(void) const override;
 		virtual double Weed_Load(void) const override;
 		virtual bool Is_Immobilized(void) const override;
+		bool Is_Pulled_Trailer(void) const;
+		bool Is_Hidden_In_Factory(void) const;
+		bool Draws_Trailers(void) const;
+		int Drawn_Trailers(UnitClass const ** list, int max) const;
+		bool Is_Drawn_By_Leader(void) const;
+		void Drag_Trailers(void);
+		void Hitch_Trailers(void);
+		Coord Hitch_Coord(void) const;
+		bool Can_Unhitch(void) const;
+		void Unhitch_Trailers(void);
+		bool Can_Hitch(UnitClass const * trailer) const;
+		Coord Hitch_Spot(UnitClass const * trailer) const;
+		Cell Hitch_Approach_Cell(UnitClass const * trailer) const;
+		bool Is_Hitching(void) const;
+		static UnitClass const * Trailer_Over_Cell(CellClass const * cellptr, bool bridge, ObjectClass const * mover);
+		UnitClass * Line_Head(void);
+		bool Drive_Line_Ahead(Coord const & threat);
 		virtual int Get_Max_Speed(void) const override;
 		bool Is_Route_Broken(Cell const & from, Cell const & to) const;
 		AbstractClass * Plan_Route(AbstractClass const & object) const;
@@ -198,6 +215,7 @@ class UnitClass : public FootClass
 		virtual bool Render(Rect &, bool forced, bool extras_only) const override;
 		virtual void Draw_It(Point2D const & point, Rect const & cliprect) const override;
 		virtual void Unit_Draw_Voxel(Point2D xyoff, Rect rect, int intensity) const;
+		void Unit_Draw_Voxel_Shadow(Point2D xyoff, Rect rect) const;
 		virtual void Unit_Draw_Shape(Point2D xyoff, Rect rect, int intensity) const;
 		virtual void Unit_Blit_Voxel(Surface& surface, Point2D xyoff, Rect rect, int alpha) const;
 
@@ -230,6 +248,7 @@ class UnitClass : public FootClass
 		virtual int Do_MISSION_ATTACK(void) override;
 		virtual int Do_MISSION_GUARD_AREA(void) override;
 		virtual int Do_MISSION_UNLOAD(void) override;
+		virtual int Do_MISSION_HITCH(void) override;
 		virtual int Do_MISSION_GUARD(void) override;
 		virtual int Do_MISSION_HARVEST(void) override;
 		virtual int Do_MISSION_HUNT(void) override;
@@ -268,6 +287,9 @@ class UnitClass : public FootClass
 		static void Write_INI(CCINIClass & ini);
 
 	private:
+
+		// The most trailers a vehicle draws in one render together with its own model.
+		static constexpr int MAX_DRAWN_TRAILERS = 4;
 
 		MissionType Idle_Guard_Mission(void) const;
 		int Queue_Wait_Distance(BuildingClass * dock) const;
