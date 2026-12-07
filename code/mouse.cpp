@@ -741,6 +741,7 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 	{0,		10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH
 	{10,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH_KINGPIN
 	{20,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH_DRAWBAR
+	{30,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_TOTE_CARRYALL
 };
 
 

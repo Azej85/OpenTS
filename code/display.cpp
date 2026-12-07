@@ -116,6 +116,7 @@
 #include "dsurface.h"
 #include "effects.h"
 #include "foot.h"
+#include "fork/cursors.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "goptions.h"
@@ -1984,7 +1985,7 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 		*/
 		switch (waypoint_action) {
 			case ACTION_TOTE:
-				Set_Default_Mouse(MOUSE_TOTE, wsmall);
+				Set_Default_Mouse(Tote_Mouse(), wsmall);
 				break;
 
 			case ACTION_HITCH:
