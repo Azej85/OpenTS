@@ -1662,6 +1662,11 @@ bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool 
 		return(true);
 	}
 
+	if (What_Action(object, is_waypoint) == ACTION_UNHITCH) {
+		Player_Assign_Mission(MISSION_UNLOAD, NULL, object);
+		return(true);
+	}
+
 	if (action != What_Action(object, is_waypoint)) {
 		action = What_Action(object, is_waypoint);
 		switch (action) {
@@ -4510,6 +4515,10 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 		action = ACTION_HITCH;
 	}
 
+	if (House->Is_Player_Commanded() && Can_Unhitch_At(dynamic_cast<UnitClass const *>(object))) {
+		action = ACTION_UNHITCH;
+	}
+
 	return(action);
 }
 
@@ -5369,6 +5378,13 @@ void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 		if (trailer != NULL && Is_Trailer_Type(trailer->Class)) {
 			Set_Hitch_Target(this, trailer);
 			target = &Map[Hitch_Approach_Cell(trailer)];
+		}
+	}
+
+	// A deploy order that names a trailer of this vehicle's line drops the line from there; the vehicle stays put.
+	if (Mission == MISSION_UNLOAD || MissionQueue == MISSION_UNLOAD) {
+		if (Take_Unhitch_Order(this, target)) {
+			return;
 		}
 	}
 

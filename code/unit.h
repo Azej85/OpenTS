@@ -187,6 +187,7 @@ class UnitClass : public FootClass
 		void Hitch_Trailers(void);
 		Coord Hitch_Coord(void) const;
 		bool Can_Unhitch(void) const;
+		bool Can_Unhitch_At(UnitClass const * trailer) const;
 		void Unhitch_Trailers(void);
 		bool Can_Hitch(UnitClass const * trailer) const;
 		Coord Hitch_Spot(UnitClass const * trailer) const;

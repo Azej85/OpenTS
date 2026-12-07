@@ -54,6 +54,7 @@ void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix);
 void Clear_Trailer_Gap(UnitClass const * unit);
 UnitClass * Hitch_Target(UnitClass const * unit);
 void Set_Hitch_Target(UnitClass const * unit, UnitClass * trailer);
+bool Take_Unhitch_Order(UnitClass * unit, AbstractClass * destination);
 
 void Trailer_Object_Destroyed(AbstractClass const * object);
 void Trailer_Detach_All(AbstractClass const * target);
