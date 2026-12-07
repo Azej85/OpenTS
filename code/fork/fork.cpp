@@ -1,0 +1,59 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+#include "always.h"
+
+#include "fork/fork.h"
+
+#include "savestream.h"
+
+
+// Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
+static constexpr int FORK_SAVE_VERSION = 1;
+
+
+/// <summary>
+/// Drops what every fork module keeps for an object that is being destroyed.
+/// </summary>
+void Fork_Object_Destroyed(AbstractClass const * object)
+{
+	(void)object;
+}
+
+
+/// <summary>
+/// Clears every reference fork modules hold to an object that leaves the game, as Detach does for engine objects.
+/// </summary>
+void Fork_Detach_All(AbstractClass const * target, bool all)
+{
+	(void)target;
+	(void)all;
+}
+
+
+/// <summary>
+/// Saves or loads the data of every fork module, in a fixed order.
+/// </summary>
+void Fork_Serialize(SaveStreamClass & stream)
+{
+	int version = FORK_SAVE_VERSION;
+	stream.Serialize(version);
+	if (version != FORK_SAVE_VERSION) {
+		stream.Fail();
+		return;
+	}
+}
+
+
+/// <summary>
+/// Lets every fork module find its loaded data again once the load has resolved all pointers.
+/// </summary>
+void Fork_Post_Load(void)
+{
+}

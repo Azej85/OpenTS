@@ -99,6 +99,7 @@
 #include "egos.h"
 #include "empulse.h"
 #include "enviro.h"
+#include "fork/fork.h"
 #include "getcpu.h"
 #include "globals.h"
 #include "goptions.h"
@@ -1045,6 +1046,7 @@ void Fill_In_Data(void)
  *=============================================================================================*/
 void Post_Load_Game(void)
 {
+	Fork_Post_Load();
 	BuildingTypeClass::Post_Load_Game();
 	TiberiumClass::Post_Load_Game();
 	VeinholeMonsterClass::Init(Scen->Theater);

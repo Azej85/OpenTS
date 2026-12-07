@@ -76,6 +76,7 @@
 #include "enviro.h"
 #include "factory.h"
 #include "fog.h"
+#include "fork/fork.h"
 #include "gamedirs.h"
 #include "globals.h"
 #include "goptions.h"
@@ -1269,6 +1270,7 @@ static void Serialize_Misc_Values(SaveStreamClass & stream)
 	// sound tick; the playing sounds themselves are not saved.
 	Static_Sounds_Serialize(stream);
 	AmbientSounds.Serialize(stream);
+	Fork_Serialize(stream);
 
 	Serialize_Game_Time(stream);
 }
