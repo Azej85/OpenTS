@@ -28,6 +28,7 @@
 #include "houstype.h"
 #include "infantry.h"
 #include "infatype.h"
+#include "queue.h"
 #include "rules.h"
 #include "saveload.h"
 #include "scenario.h"
@@ -192,6 +193,8 @@ namespace
 			ok = Save_Game(arg(1).c_str(), "fork test");
 		} else if (what == "load") {
 			ok = Load_Game(arg(1).c_str());
+		} else if (what == "quit") {
+			ok = Queue_Exit();
 		} else if (what == "exit") {
 			BuildingClass * factory = dynamic_cast<BuildingClass *>(Find(arg(1)));
 			UnitTypeClass * type = UnitTypeClass::Find_Or_Make(arg(2).c_str());
