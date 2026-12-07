@@ -1850,6 +1850,12 @@ PathStruct * AStarClass::Find_Path(Cell const & from, Cell const & to, FootClass
 		with_hs = IsHSEnabled ? true : false;
 
 		if (i >= tries) {
+
+			// Objects that cannot move, such as parked trailers, can block every corridor the
+			// hierarchical search offers, so a last search without a corridor walks round them.
+			if (max_loops == -1 && with_hs) {
+				path = Find_Path_Regular(from, to, foot, moves, max_loops, false);
+			}
 			break;
 		}
 

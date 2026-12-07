@@ -181,6 +181,23 @@ void Clear_Trailer_Gap(UnitClass const * unit)
 }
 
 
+/// <summary>
+/// Returns whether the object is a trailer on the map that no vehicle pulls and that the mover is not
+/// coupling. Such a trailer cannot get out of the way, so the mover treats its cells as blocked.
+/// </summary>
+bool Is_Parked_Trailer_For(ObjectClass const * object, UnitClass const * mover)
+{
+	if (object == NULL || object->RTTI != RTTI_UNIT) {
+		return(false);
+	}
+	UnitClass const * trailer = (UnitClass const *)object;
+	if (!Is_Trailer_Type(trailer->Class) || trailer->IsFollowing || trailer->IsInLimbo) {
+		return(false);
+	}
+	return(mover == NULL || Hitch_Target(mover) != trailer);
+}
+
+
 UnitClass * Hitch_Target(UnitClass const * unit)
 {
 	TrailerUnitData const * data = Units_Data().Find(unit);

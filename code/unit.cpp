@@ -4175,6 +4175,10 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 				return(MOVE_NO);
 			}
 
+			if (Is_Parked_Trailer_For(obj, this)) {
+				return(MOVE_NO);
+			}
+
 			FootClass *foot = dynamic_cast<FootClass *>(obj);
 
 			bool is_moving = foot != NULL &&
@@ -4284,10 +4288,10 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 		obj = obj->Next;
 	}
 
-	// A trailer's body blocks each cell it lies over: allies wait as for a stopped vehicle, others go round.
+	// A trailer's body blocks each cell it lies over: allies wait for one that is pulled, others go round.
 	UnitClass const * trailer = Trailer_Over_Cell(cellptr, bridge, this);
 	if (trailer != NULL) {
-		if (!House->Is_Ally(trailer)) {
+		if (!House->Is_Ally(trailer) || Is_Parked_Trailer_For(trailer, this)) {
 			return(MOVE_NO);
 		}
 		if (retval < MOVE_TEMP) retval = MOVE_TEMP;
