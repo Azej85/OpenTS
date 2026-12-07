@@ -10,7 +10,10 @@
 
 #pragma once
 
+#include "mouse.hh"
+
 class AbstractClass;
+class ObjectClass;
 class CCINIClass;
 class CRCEngine;
 class Matrix3D;
@@ -41,6 +44,7 @@ void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc);
 
 bool Is_Trailer_Type(UnitTypeClass const * type);
 int Hitch_Couplings(UnitTypeClass const * type);
+MouseType Hitch_Mouse(ObjectClass const * trailer);
 
 bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader);
 

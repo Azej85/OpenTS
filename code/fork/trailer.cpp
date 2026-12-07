@@ -12,6 +12,7 @@
 #include "fork/trailer.h"
 
 #include "_map.h"
+#include "_rules.h"
 #include "_tactica.h"
 #include "ccini.h"
 #include "cell.h"
@@ -121,6 +122,22 @@ int Hitch_Couplings(UnitTypeClass const * type)
 		return(data.Hitches);
 	}
 	return(data.TrailerType != nullptr ? Type_Data(data.TrailerType).Coupling : COUPLING_NONE);
+}
+
+
+/// <summary>
+/// Returns the cursor for hitching the trailer given: one for a semitrailer and one for a full trailer.
+/// Ext.HitchCursor=Universal in the settings file's [Options] section shows the universal hitch cursor
+/// for both; the file is read once, so a change takes effect at the next start.
+/// </summary>
+MouseType Hitch_Mouse(ObjectClass const * trailer)
+{
+	static bool const separate = stricmp(ConfigINI.Get_String("Options", FORK_INI_KEY("HitchCursor"), "Separate").c_str(), "Universal") != 0;
+	UnitClass const * unit = dynamic_cast<UnitClass const *>(trailer);
+	if (!separate || unit == nullptr || !Is_Trailer_Type(unit->Class)) {
+		return(MOUSE_HITCH);
+	}
+	return(Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_HITCH_DRAWBAR : MOUSE_HITCH_KINGPIN);
 }
 
 

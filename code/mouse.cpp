@@ -739,12 +739,15 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 	{387,	10,		4,		-1,		HSCNR,	HSCNR},	/// MOUSE_PATROL_WAYPOINT
 
 	{0,		10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH
+	{10,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH_KINGPIN
+	{20,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HITCH_DRAWBAR
 };
 
 
 /// <summary>
 /// Returns the cursor to show for the one asked for. A cursor from OTSMOUSE.SHP is replaced by
-/// the nearest original cursor when that file is absent or lacks the cursor's frames.
+/// the nearest original cursor when that file is absent or lacks the cursor's frames; a
+/// coupling-specific hitch cursor falls back to the universal hitch cursor first.
 /// </summary>
 MouseType MouseClass::Available_Mouse(MouseType mouse)
 {
@@ -754,6 +757,9 @@ MouseType MouseClass::Available_Mouse(MouseType mouse)
 	MouseStruct const & control = MouseControl[mouse];
 	if (ExtraMouseShapes != NULL && control.StartFrame + control.FrameCount <= ExtraMouseShapes->Get_Count()) {
 		return(mouse);
+	}
+	if (mouse == MOUSE_HITCH_KINGPIN || mouse == MOUSE_HITCH_DRAWBAR) {
+		return(Available_Mouse(MOUSE_HITCH));
 	}
 	return(MOUSE_TOTE);
 }
