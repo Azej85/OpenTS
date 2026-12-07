@@ -217,6 +217,14 @@ namespace
 					ok = first->Active_Click_With(action, other, false);
 					first->Unselect();
 				}
+			} else if (ok && what == "hover") {
+				ObjectClass * other = Find(arg(2));
+				ok = other != NULL;
+				if (ok) {
+					ActionType const action = first->What_Action(other);
+					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other) : -1;
+					DebugString("FTEST f=%d hover %s on %s = action %d mouse %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)action, mouse);
+				}
 			} else if (ok && what == "action") {
 				TechnoClass * other = Find(arg(2));
 				ok = other != NULL;
