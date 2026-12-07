@@ -21,6 +21,7 @@
 #include "ccini.h"
 #include "cell.h"
 #include "dbgprint.h"
+#include "fork/cursors.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "house.h"
@@ -222,7 +223,7 @@ namespace
 				ok = other != NULL;
 				if (ok) {
 					ActionType const action = first->What_Action(other);
-					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other) : -1;
+					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other) : action == ACTION_TOTE ? (int)Tote_Mouse() : -1;
 					DebugString("FTEST f=%d hover %s on %s = action %d mouse %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)action, mouse);
 				}
 			} else if (ok && what == "action") {
