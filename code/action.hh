@@ -79,6 +79,7 @@ enum ActionType {
 	ACTION_ATTACK_SUPPORT,
 	ACTION_HITCH,			// Couple the trailer clicked on.
 	ACTION_UNHITCH,			// Leave the trailer clicked on, and those behind it, standing.
+	ACTION_NO_HITCH,		// The trailer clicked on needs a hitch this vehicle lacks.
 
 	ACTION_COUNT
 };

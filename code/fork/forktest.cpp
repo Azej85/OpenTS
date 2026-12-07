@@ -253,6 +253,7 @@ namespace
 					first->Select();
 					ActionType const action = first->What_Action(other);
 					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other)
+						: action == ACTION_NO_HITCH ? (int)No_Hitch_Mouse(other)
 						: action == ACTION_TOTE ? (int)Tote_Mouse()
 						: action == ACTION_UNHITCH || action == ACTION_SELF ? (int)Unhitch_Mouse(other)
 						: action == ACTION_ENTER ? (int)Enter_Mouse(other)

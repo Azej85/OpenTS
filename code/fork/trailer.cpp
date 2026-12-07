@@ -152,6 +152,17 @@ MouseType Hitch_Mouse(ObjectClass const * trailer)
 
 
 /// <summary>
+/// Returns the cursor shown over a trailer whose coupling the selected vehicle cannot take:
+/// the semitrailer or full-trailer hitch cursor crossed out, under either Ext.HitchCursor= setting.
+/// </summary>
+MouseType No_Hitch_Mouse(ObjectClass const * trailer)
+{
+	UnitClass const * unit = dynamic_cast<UnitClass const *>(trailer);
+	return(unit != nullptr && Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_NO_HITCH_DRAWBAR : MOUSE_NO_HITCH_KINGPIN);
+}
+
+
+/// <summary>
 /// Returns the deploy cursor for the object given. A pulled trailer, or a vehicle whose deploy drops
 /// its trailers, gets the unhitch cursor for that trailer's coupling; anything else, or any object
 /// under Ext.HitchCursor=Universal, gets the original deploy cursor.
@@ -627,6 +638,15 @@ bool Take_Unhitch_Order(UnitClass * unit, AbstractClass * destination)
 }
 
 
+static bool Free_To_Hitch(UnitClass const * vehicle, UnitClass const * trailer)
+{
+	if (trailer == NULL || trailer == vehicle || vehicle->FollowingMe != NULL || vehicle->IsFollowing) {
+		return(false);
+	}
+	return(Is_Trailer_Type(trailer->Class) && !trailer->IsFollowing && trailer->IsActive && !trailer->IsInLimbo && trailer->Strength > 0);
+}
+
+
 /// <summary>
 /// Returns whether this vehicle may couple the given trailer: the vehicle carries the hitch the
 /// trailer's coupling needs (a fifth wheel for a semitrailer, a tow hook for a drawbar trailer),
@@ -635,13 +655,18 @@ bool Take_Unhitch_Order(UnitClass * unit, AbstractClass * destination)
 /// </summary>
 bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 {
-	if (trailer == NULL || trailer == this || FollowingMe != NULL || IsFollowing) {
-		return(false);
-	}
-	if (!Is_Trailer_Type(trailer->Class) || trailer->IsFollowing || !trailer->IsActive || trailer->IsInLimbo || trailer->Strength <= 0) {
-		return(false);
-	}
-	return((Hitch_Couplings(Class) & Type_Data(trailer->Class).Coupling) != 0);
+	return(Free_To_Hitch(this, trailer) && (Hitch_Couplings(Class) & Type_Data(trailer->Class).Coupling) != 0);
+}
+
+
+/// <summary>
+/// Returns whether this vehicle carries a hitch and would couple the given trailer if that hitch
+/// matched the trailer's coupling.
+/// </summary>
+bool UnitClass::Lacks_Hitch_For(UnitClass const * trailer) const
+{
+	int const hitches = Hitch_Couplings(Class);
+	return(hitches != 0 && Free_To_Hitch(this, trailer) && (hitches & Type_Data(trailer->Class).Coupling) == 0);
 }
 
 

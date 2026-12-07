@@ -1992,6 +1992,10 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				Set_Default_Mouse(Hitch_Mouse(object), wsmall);
 				break;
 
+			case ACTION_NO_HITCH:
+				Set_Default_Mouse(No_Hitch_Mouse(object), wsmall);
+				break;
+
 			case ACTION_UNHITCH:
 				Set_Default_Mouse(Unhitch_Mouse(object), wsmall);
 				break;
