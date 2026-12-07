@@ -84,15 +84,15 @@ static constexpr int SPILL_RADIUS = 2 * CELL_LEPTON_W;
 
 static SideTable<CargoTypeData> & Types(void)
 {
-	static SideTable<CargoTypeData> table;
-	return(table);
+	static SideTable<CargoTypeData> * table = new SideTable<CargoTypeData>;
+	return(*table);
 }
 
 
 static SideTable<CargoUnitData> & Units_Data(void)
 {
-	static SideTable<CargoUnitData> table;
-	return(table);
+	static SideTable<CargoUnitData> * table = new SideTable<CargoUnitData>;
+	return(*table);
 }
 
 
