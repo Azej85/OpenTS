@@ -92,6 +92,7 @@
 #include "_surface.h"
 #include "_tactica.h"
 #include "aircraft.h"
+#include "fork/trailer.h"
 #include "anim.h"
 #include "astar.h"
 #include "bench.h"
@@ -1766,6 +1767,9 @@ MoveType InfantryClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir
 						**	This depends on whether the unit is currently moving or not.
 						*/
 						case RTTI_UNIT:
+							if (!ScenarioInit && Is_Parked_Trailer_For(obj, NULL)) {
+								return(MOVE_NO);
+							}
 							if (((UnitClass *)obj)->Locomotion->Is_Moving() || ((UnitClass *)obj)->NavCom != NULL) {
 								if (((UnitClass *)obj)->IsOccupyingCell || ((UnitClass *)obj)->Locomotion->Will_Jump_Tracks()) {
 									if (retval < MOVE_MOVING_BLOCK) retval = MOVE_MOVING_BLOCK;
@@ -1861,10 +1865,10 @@ MoveType InfantryClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir
 		obj = obj->Next;
 	}
 
-	// A trailer's body blocks each cell it lies over: allies wait as for a stopped vehicle, others go round.
+	// A trailer's body blocks each cell it lies over: allies wait for one that is pulled, others go round.
 	UnitClass const * trailer = UnitClass::Trailer_Over_Cell(cellptr, isbridge, this);
 	if (trailer != NULL) {
-		if (!House->Is_Ally(trailer) && !ScenarioInit) {
+		if ((!House->Is_Ally(trailer) || Is_Parked_Trailer_For(trailer, NULL)) && !ScenarioInit) {
 			return(MOVE_NO);
 		}
 		if (retval < MOVE_TEMP) retval = MOVE_TEMP;
