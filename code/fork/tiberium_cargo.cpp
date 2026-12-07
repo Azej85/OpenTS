@@ -162,7 +162,7 @@ static Coord Docked_Coord(UnitClass const * unit, BuildingClass const * refinery
 /// </summary>
 Cell Delivery_Approach_Cell(UnitClass const * unit, BuildingClass const * refinery)
 {
-	return(Move_Coord(Docked_Coord(unit, refinery), DirType(DIR_E), 2 * CELL_LEPTON_W).As_Cell());
+	return(Move_Coord(Docked_Coord(unit, refinery), DirType(DIR_E), CELL_LEPTON_W).As_Cell());
 }
 
 

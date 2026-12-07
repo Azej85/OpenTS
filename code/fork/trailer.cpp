@@ -659,11 +659,11 @@ Coord UnitClass::Hitch_Spot(UnitClass const * trailer) const
 
 /// <summary>
 /// Returns the cell a vehicle drives to before it turns and backs onto the given trailer:
-/// the cell one cell ahead of where its centre stands when coupled.
+/// the cell whose centre lies up to one cell ahead of where its centre stands when coupled.
 /// </summary>
 Cell UnitClass::Hitch_Approach_Cell(UnitClass const * trailer) const
 {
-	return(Move_Coord(Hitch_Spot(trailer), trailer->PrimaryFacing.Current(), CELL_LEPTON_W).As_Cell());
+	return(Move_Coord(Hitch_Spot(trailer), trailer->PrimaryFacing.Current(), CELL_LEPTON_W / 2).As_Cell());
 }
 
 
