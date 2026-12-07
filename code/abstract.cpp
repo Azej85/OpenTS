@@ -43,6 +43,7 @@
 #include "_rtti.h"
 #include "coord.h"
 #include "crc.h"
+#include "fork/fork.h"
 #include "globals.h"
 #include "savestream.h"
 #include "scenario.h"
@@ -68,7 +69,7 @@ AbstractClass::AbstractClass(void) :
 /// </summary>
 AbstractClass::~AbstractClass(void)
 {
-	/// empty
+	Fork_Object_Destroyed(this);
 }
 
 

@@ -42,6 +42,7 @@
 #include "abstract.h"
 #include "aircraft.h"
 #include "building.h"
+#include "fork/fork.h"
 #include "infantry.h"
 #include "object.h"
 #include "partsys.h"
@@ -104,6 +105,8 @@ void Detach_This_From_All(AbstractClass const * target, bool all)
 	if (Map.HoverObject == target) {
 		Map.HoverObject = NULL;
 	}
+
+	Fork_Detach_All(target, all);
 
 	if (target->RTTI == RTTI_PARTICLESYSTEM && target == GasSystem) {
 		GasSystem = NULL;
