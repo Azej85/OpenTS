@@ -74,8 +74,8 @@ static constexpr int DELIVER_EXIT_CELLS = 5;
 // Frames the vehicle waits for a blocked cell on its way back before it gives up.
 static constexpr int DELIVER_BLOCKED_LIMIT = 150;
 
-// Mission calls a vehicle waits for its approach cell or a clear lane to the pad before it gives up.
-static constexpr int DELIVER_WAIT_LIMIT = 300;
+// Game frames a vehicle waits for its approach cell or a clear lane to the pad before it gives up.
+static constexpr int DELIVER_WAIT_LIMIT = 900;
 
 // Share of a destroyed trailer's cargo that lands on the ground, in percent, and how far it scatters.
 static constexpr int SPILL_PERCENT = 100;
@@ -220,6 +220,26 @@ static bool Delivery_Cell_Open(UnitClass const * unit, BuildingClass const * ref
 }
 
 
+// Asks allied units that stand idle in the cell to move away, as a refinery does for its harvester.
+// Trailers and vehicles busy with a delivery stay where they are.
+static void Clear_Delivery_Cell(UnitClass const * unit, BuildingClass const * refinery, Cell const & cell)
+{
+	for (ObjectClass * obj = Map[cell].Cell_Occupier(); obj != NULL; obj = obj->Next) {
+		if (obj == unit || obj == unit->FollowingMe || obj == refinery || !obj->Is_Foot()) {
+			continue;
+		}
+		UnitClass const * other = dynamic_cast<UnitClass const *>(obj);
+		if (other != NULL && (Is_Trailer_Type(other->Class) || other->Mission == MISSION_DELIVER)) {
+			continue;
+		}
+		TechnoClass const * techno = static_cast<TechnoClass const *>(obj);
+		if (unit->House->Is_Ally(techno) && !static_cast<FootClass const *>(obj)->Locomotion->Is_Moving()) {
+			obj->Scatter(COORD_NONE, true, true);
+		}
+	}
+}
+
+
 // Returns whether every cell from the far end of the docked trailer to the approach cell is open to the vehicle.
 static bool Delivery_Lane_Open(UnitClass const * unit, BuildingClass const * refinery)
 {
@@ -231,6 +251,16 @@ static bool Delivery_Lane_Open(UnitClass const * unit, BuildingClass const * ref
 		}
 	}
 	return(true);
+}
+
+
+static void Clear_Delivery_Lane(UnitClass const * unit, BuildingClass const * refinery)
+{
+	Coord const start = Move_Coord(Pad_Coord(refinery), DirType(DIR_W), CELL_LEPTON_W / 2);
+	int const length = Ground_Distance(start, Delivery_Approach_Cell(unit, refinery).As_Coord());
+	for (int step = 0; step <= length; step += CELL_LEPTON_W / 2) {
+		Clear_Delivery_Cell(unit, refinery, Move_Coord(start, DirType(DIR_E), step).As_Cell());
+	}
 }
 
 
@@ -281,7 +311,8 @@ static bool Empty_Trailer(UnitClass * unit)
 /// Delivers the Tiberium of the single trailer this vehicle pulls to the refinery named by the
 /// player's order. The vehicle drives to the cell east of the refinery, turns east and backs the
 /// trailer onto the docking pad, where the house is paid the trailer's Ext.TiberiumCargo= in parts.
-/// The trailer then becomes its Ext.EmptyTrailer= type and the vehicle pulls it clear. The order
+/// The trailer then becomes its Ext.EmptyTrailer= type and the vehicle pulls it clear. Idle allied
+/// units on the cell east of the refinery or in the lane to the pad are asked to move away. The order
 /// ends, with the vehicle idle, when the refinery or the cargo is lost, when the vehicle cannot
 /// reach the cell east of the refinery, or when a unit blocks the way back for too long.
 /// </summary>
@@ -312,19 +343,24 @@ int UnitClass::Do_MISSION_DELIVER(void)
 
 		// The vehicle must stand on the approach cell itself, or it would back towards the pad at an angle.
 		case 1: {
-			if (NavCom != NULL || Locomotion->Is_Moving() || Locomotion->Is_Moving_Now()) {
+			if (Locomotion->Is_Moving() || Locomotion->Is_Moving_Now()) {
+				data->Paid = 0;
 				return(1);
 			}
 			Cell const approach = Delivery_Approach_Cell(this, refinery);
 			if (Get_Cell() != approach) {
-				if (++data->Paid > DELIVER_WAIT_LIMIT) {
+				// A route that stalls in front of a blocked cell counts towards the wait limit too.
+				if ((data->Paid += delay) > DELIVER_WAIT_LIMIT) {
 					return(Abort_Delivery(this, delay));
 				}
-				if (Delivery_Cell_Open(this, refinery, approach)) {
+				if (!Delivery_Cell_Open(this, refinery, approach)) {
+					Clear_Delivery_Cell(this, refinery, approach);
+				} else if (NavCom == NULL) {
 					Assign_Destination(&Map[approach]);
 				}
 				return(delay);
 			}
+			Assign_Destination(NULL);
 			data->Paid = 0;
 			Status = 2;
 			return(1);
@@ -340,7 +376,8 @@ int UnitClass::Do_MISSION_DELIVER(void)
 				return(1);
 			}
 			if (!Delivery_Lane_Open(this, refinery)) {
-				if (++data->Paid > DELIVER_WAIT_LIMIT) {
+				Clear_Delivery_Lane(this, refinery);
+				if ((data->Paid += delay) > DELIVER_WAIT_LIMIT) {
 					return(Abort_Delivery(this, delay));
 				}
 				return(delay);
