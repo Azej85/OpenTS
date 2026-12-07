@@ -1993,7 +1993,7 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_UNHITCH:
-				Set_Default_Mouse(MOUSE_DEPLOY, wsmall);
+				Set_Default_Mouse(Unhitch_Mouse(object), wsmall);
 				break;
 
 			case ACTION_NO_ENTER:
@@ -2061,7 +2061,7 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_SELF:
-				Set_Default_Mouse(MOUSE_DEPLOY, wsmall);
+				Set_Default_Mouse(Unhitch_Mouse(object), wsmall);
 				break;
 
 			case ACTION_REPAIR:

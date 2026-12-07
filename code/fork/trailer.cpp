@@ -128,19 +128,44 @@ int Hitch_Couplings(UnitTypeClass const * type)
 }
 
 
+// Ext.HitchCursor=Universal in the settings file's [Options] section keeps one cursor for every coupling;
+// the file is read once, so a change takes effect at the next start.
+static bool Separate_Coupling_Cursors(void)
+{
+	static bool const separate = stricmp(ConfigINI.Get_String("Options", FORK_INI_KEY("HitchCursor"), "Separate").c_str(), "Universal") != 0;
+	return(separate);
+}
+
+
 /// <summary>
-/// Returns the cursor for hitching the trailer given: one for a semitrailer and one for a full trailer.
-/// Ext.HitchCursor=Universal in the settings file's [Options] section shows the universal hitch cursor
-/// for both; the file is read once, so a change takes effect at the next start.
+/// Returns the cursor for hitching the trailer given: one for a semitrailer and one for a full trailer,
+/// or the universal hitch cursor under Ext.HitchCursor=Universal.
 /// </summary>
 MouseType Hitch_Mouse(ObjectClass const * trailer)
 {
-	static bool const separate = stricmp(ConfigINI.Get_String("Options", FORK_INI_KEY("HitchCursor"), "Separate").c_str(), "Universal") != 0;
 	UnitClass const * unit = dynamic_cast<UnitClass const *>(trailer);
-	if (!separate || unit == nullptr || !Is_Trailer_Type(unit->Class)) {
+	if (!Separate_Coupling_Cursors() || unit == nullptr || !Is_Trailer_Type(unit->Class)) {
 		return(MOUSE_HITCH);
 	}
 	return(Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_HITCH_DRAWBAR : MOUSE_HITCH_KINGPIN);
+}
+
+
+/// <summary>
+/// Returns the deploy cursor for the object given. A pulled trailer, or a vehicle whose deploy drops
+/// its trailers, gets the unhitch cursor for that trailer's coupling; anything else, or any object
+/// under Ext.HitchCursor=Universal, gets the original deploy cursor.
+/// </summary>
+MouseType Unhitch_Mouse(ObjectClass const * object)
+{
+	UnitClass const * unit = dynamic_cast<UnitClass const *>(object);
+	if (unit != nullptr && !unit->Is_Pulled_Trailer()) {
+		unit = unit->Can_Unhitch() ? unit->FollowingMe : nullptr;
+	}
+	if (!Separate_Coupling_Cursors() || unit == nullptr || !Is_Trailer_Type(unit->Class)) {
+		return(MOUSE_DEPLOY);
+	}
+	return(Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_UNHITCH_DRAWBAR : MOUSE_UNHITCH_KINGPIN);
 }
 
 
