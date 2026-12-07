@@ -23,7 +23,8 @@ class UnitTypeClass;
 
 /*
  * Tiberium cargo: a trailer that carries refined Tiberium pays its owner when a vehicle pulling it
- * alone backs it onto a refinery's docking pad, and then becomes its empty trailer type.
+ * alone backs it onto a refinery's docking pad, and then becomes its empty trailer type. A full trailer
+ * that is destroyed can spill part of its cargo as Tiberium on the ground.
  * The UnitClass delivery members are defined in fork/tiberium_cargo.cpp.
  */
 
@@ -34,6 +35,7 @@ int Tiberium_Cargo(UnitTypeClass const * type);
 Cell Delivery_Approach_Cell(UnitClass const * unit, BuildingClass const * refinery);
 BuildingClass * Delivery_Target(UnitClass const * unit);
 void Set_Delivery_Target(UnitClass const * unit, BuildingClass * refinery);
+void Spill_Tiberium_Cargo(UnitClass const * unit);
 
 void Tiberium_Cargo_Object_Destroyed(AbstractClass const * object);
 void Tiberium_Cargo_Detach_All(AbstractClass const * target);

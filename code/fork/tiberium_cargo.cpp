@@ -25,6 +25,7 @@
 #include "house.h"
 #include "inline.h"
 #include "savestream.h"
+#include "tiberium.h"
 #include "unit.h"
 #include "unittype.h"
 
@@ -40,6 +41,9 @@ struct CargoTypeData
 
 	// The type the trailer becomes once it has paid; a full trailer type without one cannot deliver.
 	UnitTypeClass * EmptyTrailer = nullptr;
+
+	// The Tiberium a destroyed full trailer spills around itself; none spills when unset.
+	TiberiumClass * SpillTiberium = nullptr;
 };
 
 
@@ -72,6 +76,10 @@ static constexpr int DELIVER_BLOCKED_LIMIT = 150;
 
 // Mission calls a vehicle waits for its approach cell or a clear lane to the pad before it gives up.
 static constexpr int DELIVER_WAIT_LIMIT = 300;
+
+// Share of a destroyed trailer's cargo that lands on the ground, in percent, and how far it scatters.
+static constexpr int SPILL_PERCENT = 50;
+static constexpr int SPILL_RADIUS = 2 * CELL_LEPTON_W;
 
 
 static SideTable<CargoTypeData> & Types(void)
@@ -424,17 +432,48 @@ int UnitClass::Do_MISSION_DELIVER(void)
 
 
 /// <summary>
-/// Reads Ext.TiberiumCargo= and Ext.EmptyTrailer=. A key the INI omits keeps the value an earlier INI gave the type.
+/// Reads Ext.TiberiumCargo=, Ext.EmptyTrailer= and Ext.SpillTiberium=. A key the INI omits keeps the value an earlier
+/// INI gave the type; a Tiberium name the game does not know leaves the spill unset.
 /// </summary>
 void Tiberium_Cargo_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 {
 	char const * const name = type->Name();
-	if (!ini.Is_Present(name, FORK_INI_KEY("TiberiumCargo")) && !ini.Is_Present(name, FORK_INI_KEY("EmptyTrailer"))) {
+	if (!ini.Is_Present(name, FORK_INI_KEY("TiberiumCargo")) && !ini.Is_Present(name, FORK_INI_KEY("EmptyTrailer"))
+		&& !ini.Is_Present(name, FORK_INI_KEY("SpillTiberium"))) {
 		return;
 	}
 	CargoTypeData & data = Types().Fetch(type);
 	data.TiberiumCargo = std::max(0, ini.Get_Int(name, FORK_INI_KEY("TiberiumCargo"), data.TiberiumCargo));
 	data.EmptyTrailer = TGet_Class(ini, name, FORK_INI_KEY("EmptyTrailer"), data.EmptyTrailer);
+
+	char buffer[128];
+	if (ini.Get_String(name, FORK_INI_KEY("SpillTiberium"), "", buffer, sizeof(buffer)) != 0) {
+		data.SpillTiberium = nullptr;
+		for (int index = 0; index < Tiberiums.Count(); index++) {
+			if (stricmp(Tiberiums[index]->Name(), buffer) == 0) {
+				data.SpillTiberium = Tiberiums[index];
+			}
+		}
+	}
+}
+
+
+/// <summary>
+/// Scatters part of a destroyed trailer's Tiberium cargo on the ground around it, as a destroyed silo does.
+/// A trailer type without Ext.SpillTiberium= or without cargo spills nothing.
+/// </summary>
+void Spill_Tiberium_Cargo(UnitClass const * unit)
+{
+	CargoTypeData const * data = Types().Find(unit->Class);
+	if (data == nullptr || data->SpillTiberium == nullptr || data->TiberiumCargo <= 0) {
+		return;
+	}
+	TiberiumType const tiberium = (TiberiumType)data->SpillTiberium->Fetch_Heap_ID();
+	int bales = data->TiberiumCargo * SPILL_PERCENT / 100 / std::max(1, data->SpillTiberium->CreditValue);
+	while (bales-- > 0) {
+		Coord const coord = Coord_Scatter(unit->PositionCoord, Random_Pick(0, SPILL_RADIUS), true);
+		Map[coord].Place_Tiberium(tiberium, 1);
+	}
 }
 
 
@@ -446,6 +485,7 @@ void Tiberium_Cargo_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc)
 	}
 	crc(data->TiberiumCargo);
 	if (data->EmptyTrailer != nullptr) crc(data->EmptyTrailer->Fetch_ID());
+	if (data->SpillTiberium != nullptr) crc(data->SpillTiberium->Fetch_Heap_ID());
 }
 
 
@@ -470,6 +510,9 @@ void Tiberium_Cargo_Detach_All(AbstractClass const * target)
 		if (data.EmptyTrailer == target) {
 			data.EmptyTrailer = nullptr;
 		}
+		if (data.SpillTiberium == target) {
+			data.SpillTiberium = nullptr;
+		}
 	});
 }
 
@@ -479,6 +522,7 @@ void Tiberium_Cargo_Serialize(SaveStreamClass & stream)
 	Types().Serialize(stream, [](SaveStreamClass & s, CargoTypeData & data) {
 		s.Serialize(data.TiberiumCargo);
 		s.Serialize(data.EmptyTrailer);
+		s.Serialize(data.SpillTiberium);
 	});
 	Units_Data().Serialize(stream, [](SaveStreamClass & s, CargoUnitData & data) {
 		s.Serialize(data.Refinery);
