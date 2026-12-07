@@ -45,6 +45,7 @@ void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc);
 bool Is_Trailer_Type(UnitTypeClass const * type);
 int Hitch_Couplings(UnitTypeClass const * type);
 MouseType Hitch_Mouse(ObjectClass const * trailer);
+MouseType Unhitch_Mouse(ObjectClass const * object);
 
 bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader);
 
