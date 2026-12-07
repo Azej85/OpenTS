@@ -48,6 +48,7 @@ MouseType Hitch_Mouse(ObjectClass const * trailer);
 MouseType Unhitch_Mouse(ObjectClass const * object);
 
 bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader);
+int Coupled_Length(UnitClass const * leader);
 
 // Turns a trailer's draw matrix from its 32-step drawn facing to its exact facing; other units are left as they are.
 void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix);

@@ -49,6 +49,7 @@ enum MissionType {
 	MISSION_OPEN,
 	MISSION_PATROL,
 	MISSION_HITCH,          // Back onto a trailer and couple it.
+	MISSION_DELIVER,        // Back a Tiberium trailer onto a refinery's pad and unload it.
 
 	MISSION_COUNT,
 	MISSION_FIRST=0
@@ -73,6 +74,7 @@ constexpr bool Mission_Is_Player_Order(int mission)
 		case MISSION_PATROL:
 		case MISSION_UNLOAD:
 		case MISSION_HITCH:
+		case MISSION_DELIVER:
 			return(true);
 
 		default:

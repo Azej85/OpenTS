@@ -11,12 +11,13 @@
 
 #include "fork/fork.h"
 
+#include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "savestream.h"
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 1;
+static constexpr int FORK_SAVE_VERSION = 2;
 
 
 /// <summary>
@@ -25,6 +26,7 @@ static constexpr int FORK_SAVE_VERSION = 1;
 void Fork_Object_Destroyed(AbstractClass const * object)
 {
 	Trailer_Object_Destroyed(object);
+	Tiberium_Cargo_Object_Destroyed(object);
 }
 
 
@@ -35,6 +37,7 @@ void Fork_Detach_All(AbstractClass const * target, bool all)
 {
 	(void)all;
 	Trailer_Detach_All(target);
+	Tiberium_Cargo_Detach_All(target);
 }
 
 
@@ -50,6 +53,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 		return;
 	}
 	Trailer_Serialize(stream);
+	Tiberium_Cargo_Serialize(stream);
 }
 
 
@@ -59,4 +63,5 @@ void Fork_Serialize(SaveStreamClass & stream)
 void Fork_Post_Load(void)
 {
 	Trailer_Post_Load();
+	Tiberium_Cargo_Post_Load();
 }

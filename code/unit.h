@@ -193,6 +193,7 @@ class UnitClass : public FootClass
 		Coord Hitch_Spot(UnitClass const * trailer) const;
 		Cell Hitch_Approach_Cell(UnitClass const * trailer) const;
 		bool Is_Hitching(void) const;
+		bool Can_Deliver_To(ObjectClass const * object) const;
 		static UnitClass const * Trailer_Over_Cell(CellClass const * cellptr, bool bridge, ObjectClass const * mover);
 		UnitClass * Line_Head(void);
 		bool Drive_Line_Ahead(Coord const & threat);
@@ -250,6 +251,7 @@ class UnitClass : public FootClass
 		virtual int Do_MISSION_GUARD_AREA(void) override;
 		virtual int Do_MISSION_UNLOAD(void) override;
 		virtual int Do_MISSION_HITCH(void) override;
+		virtual int Do_MISSION_DELIVER(void) override;
 		virtual int Do_MISSION_GUARD(void) override;
 		virtual int Do_MISSION_HARVEST(void) override;
 		virtual int Do_MISSION_HUNT(void) override;
