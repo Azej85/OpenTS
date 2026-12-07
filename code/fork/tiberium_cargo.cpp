@@ -78,7 +78,7 @@ static constexpr int DELIVER_BLOCKED_LIMIT = 150;
 static constexpr int DELIVER_WAIT_LIMIT = 300;
 
 // Share of a destroyed trailer's cargo that lands on the ground, in percent, and how far it scatters.
-static constexpr int SPILL_PERCENT = 50;
+static constexpr int SPILL_PERCENT = 100;
 static constexpr int SPILL_RADIUS = 2 * CELL_LEPTON_W;
 
 
