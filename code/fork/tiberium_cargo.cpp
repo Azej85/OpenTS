@@ -77,6 +77,9 @@ static constexpr int DELIVER_BLOCKED_LIMIT = 150;
 // Game frames a vehicle waits for its approach cell or a clear lane to the pad before it gives up.
 static constexpr int DELIVER_WAIT_LIMIT = 900;
 
+// Game frames a stalled route to the end of the bib strip may last before the vehicle heads for the bib directly.
+static constexpr int DELIVER_STAGING_STALL = 60;
+
 // Share of a destroyed trailer's cargo that lands on the ground, in percent, and how far it scatters.
 static constexpr int SPILL_PERCENT = 100;
 static constexpr int SPILL_RADIUS = 2 * CELL_LEPTON_W;
@@ -158,11 +161,38 @@ static Coord Docked_Coord(UnitClass const * unit, BuildingClass const * refinery
 
 /// <summary>
 /// Returns the cell a delivering vehicle drives to before it turns east and backs its trailer
-/// onto the refinery's docking pad.
+/// onto the refinery's docking pad: the bib cell east of the pad, which any vehicle may enter.
 /// </summary>
 Cell Delivery_Approach_Cell(UnitClass const * unit, BuildingClass const * refinery)
 {
-	return(Move_Coord(Docked_Coord(unit, refinery), DirType(DIR_E), CELL_LEPTON_W).As_Cell());
+	(void)unit;
+	return(refinery->Get_Cell() + Cell(3, 1));
+}
+
+
+// Returns the open cell just past the north or south end of the bib strip that lies nearer the
+// vehicle, or CELL_NONE when the vehicle already stands in the strip's column or both are blocked.
+static Cell Delivery_Staging_Cell(UnitClass const * unit, BuildingClass const * refinery)
+{
+	Cell const approach = Delivery_Approach_Cell(unit, refinery);
+	if (unit->Get_Cell().X == approach.X) {
+		return(CELL_NONE);
+	}
+	int const height = refinery->Class->Height();
+	Cell const ends[2] = { refinery->Get_Cell() + Cell(3, -1), refinery->Get_Cell() + Cell(3, height) };
+	Cell best = CELL_NONE;
+	int best_distance = 0;
+	for (Cell const & end : ends) {
+		if (!Map.In_Radar(end) || unit->Can_Enter_Cell(&Map[end]) != MOVE_OK) {
+			continue;
+		}
+		int const distance = Ground_Distance(unit->PositionCoord, end.As_Coord());
+		if (best == CELL_NONE || distance < best_distance) {
+			best = end;
+			best_distance = distance;
+		}
+	}
+	return(best);
 }
 
 
@@ -333,11 +363,33 @@ int UnitClass::Do_MISSION_DELIVER(void)
 	UnitClass * trailer = FollowingMe;
 
 	switch (Status) {
-		case 0:
+		case 0: {
+			data->Paid = 0;
+			Cell const staging = Delivery_Staging_Cell(this, refinery);
+			if (staging != CELL_NONE) {
+				Assign_Destination(&Map[staging]);
+				Status = 5;
+				return(1);
+			}
 			if (NavCom == NULL) {
 				Assign_Destination(&Map[Delivery_Approach_Cell(this, refinery)]);
 			}
+			Status = 1;
+			return(1);
+		}
+
+		// The vehicle reaches the end of the bib strip first, so it drives onto the bib along the strip
+		// and its trailer swings a quarter turn onto the pad. A stalled route skips this step.
+		case 5:
+			if (Locomotion->Is_Moving() || Locomotion->Is_Moving_Now()) {
+				data->Paid = 0;
+				return(1);
+			}
+			if (NavCom != NULL && (data->Paid += delay) <= DELIVER_STAGING_STALL) {
+				return(delay);
+			}
 			data->Paid = 0;
+			Assign_Destination(&Map[Delivery_Approach_Cell(this, refinery)]);
 			Status = 1;
 			return(1);
 
