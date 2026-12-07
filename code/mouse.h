@@ -81,6 +81,9 @@ class MouseClass: public ScrollClass
 		*/
 		static ShapeSet const * MouseShapes;
 
+		// The cursor shapes from OTSMOUSE.SHP, or NULL when that file is absent.
+		static ShapeSet const * ExtraMouseShapes;
+
 	private:
 
 		/*
@@ -101,6 +104,9 @@ class MouseClass: public ScrollClass
 		**	in this static array.
 		*/
 		static MouseStruct MouseControl[MOUSE_COUNT];
+
+		static MouseType Available_Mouse(MouseType mouse);
+		static ShapeSet const * Mouse_Shape_Set(MouseType mouse);
 
 	public:
 		/*

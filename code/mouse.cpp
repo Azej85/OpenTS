@@ -45,6 +45,7 @@
 #include "_mixfile.h"
 #include "animtype.h"
 #include "builtype.h"
+#include "ccfile.h"
 #include "cell.h"
 #include "data.h"
 #include "isotype.h"
@@ -71,6 +72,7 @@
 **	This points to the loaded mouse shapes.
 */
 ShapeSet const * MouseClass::MouseShapes;
+ShapeSet const * MouseClass::ExtraMouseShapes;
 
 /*
 **	This is the timer that controls the mouse animation. It is always at a fixed
@@ -121,6 +123,7 @@ void MouseClass::Set_Default_Mouse(MouseType mouse, bool size)
 {
 	assert((unsigned)mouse < MOUSE_COUNT);
 
+	mouse = Available_Mouse(mouse);
 	NormalMouseShape = mouse;
 	Override_Mouse_Shape(mouse, size);
 }
@@ -176,7 +179,7 @@ void MouseClass::Mouse_Small(bool wsmall)
 	int frame = Get_Mouse_Current_Frame(CurrentMouseShape, wsmall);
 	Point2D hotspot = Get_Mouse_Hotspot(CurrentMouseShape);
 
-	MouseCursor->Set_Cursor(hotspot, MouseShapes, frame);
+	MouseCursor->Set_Cursor(hotspot, Mouse_Shape_Set(CurrentMouseShape), frame);
 }
 
 
@@ -212,24 +215,25 @@ Point2D MouseClass::Get_Mouse_Hotspot(MouseType mouse) const
 {
 	Point2D hotspot(0,0);
 
-	if (MouseShapes == NULL) {
+	ShapeSet const * shapes = Mouse_Shape_Set(mouse);
+	if (shapes == NULL) {
 		return(hotspot);
 	}
 
 	MouseStruct const * control = &MouseControl[mouse];
 
 	if (control->X == MOUSE_HOTSPOT_CENTER) {
-		hotspot.X = MouseShapes->Get_Width() / 2;
+		hotspot.X = shapes->Get_Width() / 2;
 	}
 	if (control->X == MOUSE_HOTSPOT_MAX) {
-		hotspot.X = MouseShapes->Get_Width();
+		hotspot.X = shapes->Get_Width();
 	}
 
 	if (control->Y == MOUSE_HOTSPOT_CENTER) {
-		hotspot.Y = MouseShapes->Get_Height() / 2;
+		hotspot.Y = shapes->Get_Height() / 2;
 	}
 	if (control->Y == MOUSE_HOTSPOT_MAX) {
-		hotspot.Y = MouseShapes->Get_Height();
+		hotspot.Y = shapes->Get_Height();
 	}
 
 	return(hotspot);
@@ -260,6 +264,7 @@ bool MouseClass::Override_Mouse_Shape(MouseType mouse, bool wsmall)
 {
 	assert((unsigned)mouse < MOUSE_COUNT);
 
+	mouse = Available_Mouse(mouse);
 	MouseStruct const * control = &MouseControl[mouse];
 	static bool startup = false;
 
@@ -281,7 +286,7 @@ bool MouseClass::Override_Mouse_Shape(MouseType mouse, bool wsmall)
 		Timer = control->FrameRate;
 		Frame = 0;
 
-		MouseCursor->Set_Cursor(Get_Mouse_Hotspot(mouse), MouseShapes, Get_Mouse_Current_Frame(mouse, wsmall));
+		MouseCursor->Set_Cursor(Get_Mouse_Hotspot(mouse), Mouse_Shape_Set(mouse), Get_Mouse_Current_Frame(mouse, wsmall));
 		CurrentMouseShape = mouse;
 		IsSmall = wsmall;
 		return(true);
@@ -321,7 +326,7 @@ void MouseClass::AI(KeyNumType &input, Point2D const & xy)
 		Frame %= control->FrameCount;
 		Timer = control->FrameRate;
 
-		MouseCursor->Set_Cursor(Get_Mouse_Hotspot(CurrentMouseShape), MouseShapes, Get_Mouse_Current_Frame(CurrentMouseShape, IsSmall));
+		MouseCursor->Set_Cursor(Get_Mouse_Hotspot(CurrentMouseShape), Mouse_Shape_Set(CurrentMouseShape), Get_Mouse_Current_Frame(CurrentMouseShape, IsSmall));
 	}
 
 	BASECLASS::AI(input, xy);
@@ -361,6 +366,12 @@ void MouseClass::One_Time(void)
 	#else
 		MouseShapes = (ShapeSet const *)MFCD::Retrieve("MOUSE.SHP");
 	#endif
+
+	// OTSMOUSE.SHP is optional and may be a loose file or packed in a mix file.
+	CCFileClass extra("OTSMOUSE.SHP");
+	if (extra.Is_Available()) {
+		ExtraMouseShapes = (ShapeSet const *)Load_Alloc_Data(extra);
+	}
 }
 
 
@@ -727,3 +738,29 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 
 	{387,	10,		4,		-1,		HSCNR,	HSCNR},	/// MOUSE_PATROL_WAYPOINT
 };
+
+
+/// <summary>
+/// Returns the cursor to show for the one asked for. A cursor from OTSMOUSE.SHP is replaced by
+/// the nearest original cursor when that file is absent or lacks the cursor's frames.
+/// </summary>
+MouseType MouseClass::Available_Mouse(MouseType mouse)
+{
+	if (mouse <= MOUSE_ORIGINAL_LAST) {
+		return(mouse);
+	}
+	MouseStruct const & control = MouseControl[mouse];
+	if (ExtraMouseShapes != NULL && control.StartFrame + control.FrameCount <= ExtraMouseShapes->Get_Count()) {
+		return(mouse);
+	}
+	return(MOUSE_TOTE);
+}
+
+
+/// <summary>
+/// Returns the shape file that holds the frames of the cursor given.
+/// </summary>
+ShapeSet const * MouseClass::Mouse_Shape_Set(MouseType mouse)
+{
+	return(mouse > MOUSE_ORIGINAL_LAST ? ExtraMouseShapes : MouseShapes);
+}
