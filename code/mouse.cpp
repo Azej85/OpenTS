@@ -744,6 +744,8 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 	{30,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_TOTE_CARRYALL
 	{40,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_UNHITCH_KINGPIN
 	{50,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_UNHITCH_DRAWBAR
+	{60,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_HARVEST
+	{70,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_UNLOAD
 };
 
 
@@ -751,7 +753,8 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 /// Returns the cursor to show for the one asked for. A cursor from OTSMOUSE.SHP is replaced by
 /// the nearest original cursor when that file is absent or lacks the cursor's frames; a
 /// coupling-specific hitch cursor falls back to the universal hitch cursor first, and an
-/// unhitch cursor falls back to the deploy cursor.
+/// unhitch cursor falls back to the deploy cursor, the harvest cursor to the attack cursor, and the unload
+/// cursor to the enter cursor.
 /// </summary>
 MouseType MouseClass::Available_Mouse(MouseType mouse)
 {
@@ -767,6 +770,12 @@ MouseType MouseClass::Available_Mouse(MouseType mouse)
 	}
 	if (mouse == MOUSE_UNHITCH_KINGPIN || mouse == MOUSE_UNHITCH_DRAWBAR) {
 		return(MOUSE_DEPLOY);
+	}
+	if (mouse == MOUSE_HARVEST) {
+		return(MOUSE_CAN_ATTACK);
+	}
+	if (mouse == MOUSE_UNLOAD) {
+		return(MOUSE_ENTER);
 	}
 	return(MOUSE_TOTE);
 }
