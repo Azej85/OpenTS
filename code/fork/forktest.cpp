@@ -26,6 +26,8 @@
 #include "globals.h"
 #include "house.h"
 #include "houstype.h"
+#include "infantry.h"
+#include "infatype.h"
 #include "rules.h"
 #include "saveload.h"
 #include "scenario.h"
@@ -110,6 +112,9 @@ namespace
 		for (int i = 0; i < Aircraft.Count(); i++) {
 			if (stricmp(Aircraft[i]->Class->IniName, type.c_str()) == 0 && wanted-- == 0) return(Aircraft[i]);
 		}
+		for (int i = 0; i < Infantry.Count(); i++) {
+			if (stricmp(Infantry[i]->Class->IniName, type.c_str()) == 0 && wanted-- == 0) return(Infantry[i]);
+		}
 		for (int i = 0; i < Buildings.Count(); i++) {
 			if (stricmp(Buildings[i]->Class->IniName, type.c_str()) == 0 && wanted-- == 0) return(Buildings[i]);
 		}
@@ -161,6 +166,16 @@ namespace
 				unit->PositionCoord.X, unit->PositionCoord.Y, unit->PositionCoord.Z, (int)unit->PrimaryFacing.Current().As_Dir256(),
 				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
 				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend);
+		}
+		for (int i = 0; i < Infantry.Count(); i++) {
+			InfantryClass const * soldier = Infantry[i];
+			int number = 0;
+			for (int j = 0; j < i; j++) {
+				if (Infantry[j]->Class == soldier->Class) number++;
+			}
+			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d mission=%d\n", frame, (char const *)soldier->Class->IniName, number,
+				(char const *)soldier->House->Class->IniName, soldier->PositionCoord.X, soldier->PositionCoord.Y, soldier->PositionCoord.Z,
+				(int)soldier->Mission);
 		}
 	}
 
