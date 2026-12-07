@@ -6115,6 +6115,10 @@ void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 
 	if (NavCom != NULL && !nokidding) return;
 
+	// A vehicle pulling trailers keeps a destination it already has instead of dodging, because
+	// the dodge would replace that destination.
+	if (FollowingMe != NULL && NavCom != NULL) return;
+
 	if (FollowingMe != NULL && Drive_Line_Ahead(threat)) return;
 
 	if (threat == COORD_NONE) {
