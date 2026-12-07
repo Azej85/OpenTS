@@ -78,6 +78,7 @@ enum ActionType {
 	ACTION_RALLY_TO_POINT,
 	ACTION_ATTACK_SUPPORT,
 	ACTION_HITCH,			// Couple the trailer clicked on.
+	ACTION_UNHITCH,			// Leave the trailer clicked on, and those behind it, standing.
 
 	ACTION_COUNT
 };

@@ -74,6 +74,9 @@ struct TrailerUnitData
 
 	// The trailer the vehicle is on its way to couple under a hitch order.
 	UnitClass * HitchTarget = nullptr;
+
+	// The trailer in the vehicle's line that a deploy order leaves standing; none drops the first trailer.
+	UnitClass * UnhitchTarget = nullptr;
 };
 
 
@@ -516,17 +519,56 @@ bool UnitClass::Can_Unhitch(void) const
 
 
 /// <summary>
-/// Leaves this vehicle's trailers standing where they are. Trailers behind the first stay coupled to it.
+/// Leaves trailers of this vehicle's line standing where they are: from the trailer a deploy order
+/// named, or from the first trailer when the order named none. Trailers behind it stay coupled to it.
 /// </summary>
 void UnitClass::Unhitch_Trailers(void)
 {
-	UnitClass * trailer = FollowingMe;
-	FollowingMe = NULL;
-	Unit_Data(this).TrailPoints.clear();
+	UnitClass * lead = this;
+	TrailerUnitData * data = Units_Data().Find(this);
+	if (data != nullptr) {
+		UnitClass * const target = data->UnhitchTarget;
+		data->UnhitchTarget = nullptr;
+		if (target != nullptr && Is_Trailer_Of(target, this)) {
+			while (lead->FollowingMe != target) {
+				lead = lead->FollowingMe;
+			}
+		}
+	}
+
+	UnitClass * trailer = lead->FollowingMe;
+	lead->FollowingMe = NULL;
+	Unit_Data(lead).TrailPoints.clear();
 	if (trailer != NULL) {
 		trailer->IsFollowing = false;
 		trailer->Assign_Destination(NULL);
 	}
+}
+
+
+/// <summary>
+/// Returns whether deploying this vehicle can leave the given trailer of its line, and those behind it, standing.
+/// </summary>
+bool UnitClass::Can_Unhitch_At(UnitClass const * trailer) const
+{
+	return(trailer != NULL && Can_Unhitch() && Is_Trailer_Of(trailer, this) && !trailer->IsInLimbo);
+}
+
+
+/// <summary>
+/// Records the trailer a deploy order names for the vehicle and returns true when the destination
+/// is such a trailer, which the vehicle must not drive to. Any other destination clears the record.
+/// </summary>
+bool Take_Unhitch_Order(UnitClass * unit, AbstractClass * destination)
+{
+	UnitClass * const trailer = dynamic_cast<UnitClass *>(destination);
+	bool const named = trailer != nullptr && unit->Can_Unhitch_At(trailer);
+	if (named) {
+		Unit_Data(unit).UnhitchTarget = trailer;
+	} else if (TrailerUnitData * data = Units_Data().Find(unit)) {
+		data->UnhitchTarget = nullptr;
+	}
+	return(named);
 }
 
 
@@ -867,6 +909,9 @@ void Trailer_Detach_All(AbstractClass const * target)
 	Units_Data().For_Each([target](AbstractClass *, TrailerUnitData & data) {
 		if (data.HitchTarget == target) {
 			data.HitchTarget = nullptr;
+		}
+		if (data.UnhitchTarget == target) {
+			data.UnhitchTarget = nullptr;
 		}
 	});
 	Types().For_Each([target](AbstractClass *, TrailerTypeData & data) {
