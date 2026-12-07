@@ -141,6 +141,9 @@ namespace
 
 	void Log_State(int frame)
 	{
+		if (PlayerPtr != NULL) {
+			DebugString("FTEST f=%d credits %s=%d\n", frame, (char const *)PlayerPtr->Class->IniName, PlayerPtr->Credits);
+		}
 		for (int i = 0; i < Units.Count(); i++) {
 			UnitClass * unit = Units[i];
 			if (!Is_Trailer_Type(unit->Class) && Hitch_Couplings(unit->Class) == 0) continue;
