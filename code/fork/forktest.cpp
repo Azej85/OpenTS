@@ -235,6 +235,35 @@ namespace
 					first->Unselect();
 					DebugString("FTEST f=%d hover %s on %s = action %d mouse %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)action, mouse);
 				}
+			} else if (ok && what == "hovertiberium") {
+				// Hovers over the cell with Tiberium nearest to the unit; a map without Tiberium gets one patch three cells east.
+				Cell const from = first->Get_Cell();
+				bool placed = false;
+				Cell found(0, 0);
+				int best = -1;
+				for (int dy = -256; dy <= 256; dy++) {
+					for (int dx = -256; dx <= 256; dx++) {
+						Cell const cell(from.X + dx, from.Y + dy);
+						int const distance = dx * dx + dy * dy;
+						if (Map.In_Radar(cell) && Map[cell].Tiberium_Value() > 0 && (best < 0 || distance < best)) {
+							best = distance;
+							found = cell;
+						}
+					}
+				}
+				if (best < 0) {
+					found = Cell(from.X + 3, from.Y);
+					placed = Map[found].Place_Tiberium(TIBERIUM_FIRST, 1);
+					best = placed ? 9 : -1;
+				}
+				ok = best >= 0;
+				if (ok) {
+					first->Select();
+					ActionType const action = first->What_Action(found);
+					int const mouse = action == ACTION_HARVEST ? (int)Harvest_Mouse() : -1;
+					first->Unselect();
+					DebugString("FTEST f=%d hovertiberium %s on %d,%d placed=%d = action %d mouse %d\n", frame, arg(1).c_str(), (int)found.X, (int)found.Y, (int)placed, (int)action, mouse);
+				}
 			} else if (ok && what == "action") {
 				TechnoClass * other = Find(arg(2));
 				ok = other != NULL;
