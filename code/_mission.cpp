@@ -47,4 +47,5 @@ char const * Missions[MISSION_COUNT] = {
 	"Open",
 	"Patrol",
 	"Hitch",
+	"Deliver",
 };

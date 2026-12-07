@@ -389,6 +389,19 @@ static int Kingpin_Distance(UnitTypeClass const * trailer)
 
 
 /// <summary>
+/// Returns the distance from a vehicle's centre to the centre of the first trailer it pulls when the
+/// two stand in a straight line, or 0 when it pulls no trailer.
+/// </summary>
+int Coupled_Length(UnitClass const * leader)
+{
+	if (leader == nullptr || leader->FollowingMe == nullptr) {
+		return(0);
+	}
+	return(Type_Data(leader->Class).HitchOffset + Kingpin_Distance(leader->FollowingMe->Class));
+}
+
+
+/// <summary>
 /// Returns the point where this vehicle's trailer is coupled: HitchOffset behind its centre.
 /// </summary>
 Coord UnitClass::Hitch_Coord(void) const

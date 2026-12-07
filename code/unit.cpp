@@ -128,6 +128,7 @@
 #include "drive.h"
 #include "fog.h"
 #include "fork/repair_bay.h"
+#include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "house.h"
 #include "houstype.h"
@@ -1667,6 +1668,11 @@ bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool 
 		return(true);
 	}
 
+	if (What_Action(object, is_waypoint) == ACTION_ENTER && Can_Deliver_To(object)) {
+		Player_Assign_Mission(MISSION_DELIVER, NULL, object);
+		return(true);
+	}
+
 	if (action != What_Action(object, is_waypoint)) {
 		action = What_Action(object, is_waypoint);
 		switch (action) {
@@ -1769,7 +1775,12 @@ bool UnitClass::Enter_Idle_Mode(bool initial, bool resume_waypoint)
 		return(false);
 	}
 
-	bool res = BASECLASS::Enter_Idle_Mode(initial, resume_waypoint);
+	// Nor is arriving at the cell east of a refinery the end of a delivery order.
+	if (Mission == MISSION_DELIVER && Delivery_Target(this) != NULL) {
+		return(false);
+	}
+
+	bool res =BASECLASS::Enter_Idle_Mode(initial, resume_waypoint);
 
 	/*
 	**	A movement mission without a NavCom would be pointless to have a radio contact since
@@ -4519,6 +4530,10 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 		action = ACTION_UNHITCH;
 	}
 
+	if (House->Is_Player_Commanded() && Can_Deliver_To(object)) {
+		action = ACTION_ENTER;
+	}
+
 	return(action);
 }
 
@@ -5378,6 +5393,15 @@ void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 		if (trailer != NULL && Is_Trailer_Type(trailer->Class)) {
 			Set_Hitch_Target(this, trailer);
 			target = &Map[Hitch_Approach_Cell(trailer)];
+		}
+	}
+
+	// A delivery order names the refinery; the vehicle heads for the cell east of it.
+	if (target != NULL && (Mission == MISSION_DELIVER || MissionQueue == MISSION_DELIVER)) {
+		BuildingClass * refinery = dynamic_cast<BuildingClass *>(target);
+		if (refinery != NULL && Can_Deliver_To(refinery)) {
+			Set_Delivery_Target(this, refinery);
+			target = &Map[Delivery_Approach_Cell(this, refinery)];
 		}
 	}
 
