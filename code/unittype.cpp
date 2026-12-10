@@ -59,6 +59,7 @@
 #include "findmake.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/vehicle_capture.h"
 #include "globals.h"
 #include "inline.h"
 #include "mixfile.h"
@@ -382,6 +383,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		IsTilter = ini.Get_Bool(Name(), "IsTilter", IsTilter);
 		IsCarriesCrate = ini.Get_Bool(Name(), "CarriesCrate", IsCarriesCrate);
 		Trailer_Read_INI(this, ini);
+		Vehicle_Capture_Read_INI(this, ini);
 		Tiberium_Cargo_Read_INI(this, ini);
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);

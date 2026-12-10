@@ -93,6 +93,7 @@
 #include "_tactica.h"
 #include "aircraft.h"
 #include "fork/trailer.h"
+#include "fork/vehicle_capture.h"
 #include "anim.h"
 #include "astar.h"
 #include "bench.h"
@@ -2668,6 +2669,10 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 	assert(object != NULL);
 
 	ActionType action = BASECLASS::What_Action(object, disallow_force);
+
+	if (House->Is_Player_Commanded() && Can_Capture_Empty_Vehicle(this, object)) {
+		return(ACTION_CAPTURE);
+	}
 
 	/*
 	**	If this is an engineer/renovator, we have to make some adjustments.

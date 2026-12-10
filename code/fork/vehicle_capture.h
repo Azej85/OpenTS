@@ -1,0 +1,24 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+
+#pragma once
+
+class CCINIClass;
+class InfantryClass;
+class ObjectClass;
+class TechnoTypeClass;
+
+
+// Returns whether this soldier may take over the given vehicle: a vehicle of a passive (civilian or neutral) house
+// that stands free on the map, entered by a soldier allowed to take vehicles over.
+bool Can_Capture_Empty_Vehicle(InfantryClass const * soldier, ObjectClass const * object);
+
+// Reads Ext.Capturable= for vehicles and Ext.CapturesVehicles= for infantry.
+void Vehicle_Capture_Read_INI(TechnoTypeClass const * type, CCINIClass const & ini);
