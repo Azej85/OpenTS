@@ -54,6 +54,8 @@ namespace
 	std::string LoadedFor;
 	std::vector<TestOrder> Orders;
 	int LogInterval = 0;
+	// "log=frame,log,interval,all" also lists vehicles that neither tow nor are towed.
+	bool LogAllUnits = false;
 
 
 	std::vector<std::string> Split(char const * text)
@@ -80,6 +82,7 @@ namespace
 		LoadedFor = Scen->ScenarioName;
 		Orders.clear();
 		LogInterval = 0;
+		LogAllUnits = false;
 
 		CCFileClass file(Scen->ScenarioName);
 		CCINIClass ini;
@@ -153,7 +156,7 @@ namespace
 		}
 		for (int i = 0; i < Units.Count(); i++) {
 			UnitClass * unit = Units[i];
-			if (!Is_Trailer(unit) && Hitch_Couplings(unit->Class) == 0 && !Is_Crippled(unit)) continue;
+			if (!Is_Trailer(unit) && Hitch_Couplings(unit->Class) == 0 && !Is_Crippled(unit) && !LogAllUnits) continue;
 			UnitClass const * puller = Puller_Of(unit);
 			int reach = -1;
 			int bend = 0;
@@ -190,6 +193,7 @@ namespace
 
 		if (what == "log") {
 			LogInterval = std::atoi(arg(1).c_str());
+			LogAllUnits = arg(2) == "all";
 		} else if (what == "save") {
 			ok = Save_Game(arg(1).c_str(), "fork test");
 		} else if (what == "load") {

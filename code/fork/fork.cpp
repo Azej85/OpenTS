@@ -13,6 +13,7 @@
 
 #include "fork/repair_bay.h"
 #include "fork/tiberium_cargo.h"
+#include "fork/driver_kill.h"
 #include "fork/immobile.h"
 #include "fork/vehicle_capture.h"
 #include "fork/wreck.h"
@@ -21,7 +22,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 5;
+static constexpr int FORK_SAVE_VERSION = 6;
 
 
 /// <summary>
@@ -35,6 +36,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Vehicle_Capture_Object_Destroyed(object);
 	Wreck_Object_Destroyed(object);
 	Immobile_Object_Destroyed(object);
+	Driver_Kill_Object_Destroyed(object);
 }
 
 
@@ -66,6 +68,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Vehicle_Capture_Serialize(stream);
 	Wreck_Serialize(stream);
 	Immobile_Serialize(stream);
+	Driver_Kill_Serialize(stream);
 }
 
 
@@ -80,4 +83,5 @@ void Fork_Post_Load(void)
 	Vehicle_Capture_Post_Load();
 	Wreck_Post_Load();
 	Immobile_Post_Load();
+	Driver_Kill_Post_Load();
 }

@@ -52,6 +52,7 @@
 #include "swizzle.h"
 #include "tracker.h"
 #include "vector.h"
+#include "fork/driver_kill.h"
 
 
 /// <summary>
@@ -199,6 +200,7 @@ bool WarheadTypeClass::Read_INI(CCINIClass const & ini)
 		}
 
 		IsOrganic = (Modifier[ARMOR_STEEL] == 0);
+		Driver_Kill_Read_INI(this, ini);
 
 		return(true);
 	}

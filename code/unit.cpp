@@ -130,6 +130,7 @@
 #include "fork/repair_bay.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/driver_kill.h"
 #include "fork/immobile.h"
 #include "fork/wreck.h"
 #include "house.h"
@@ -1419,6 +1420,9 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 
 	if (res == RESULT_ALREADY_DESTROYED) {
 		return(res);
+	}
+	if (res != RESULT_DESTROYED && res != RESULT_NONE) {
+		Driver_Kill_On_Hit(this, warhead);
 	}
 
 	if (res == RESULT_DESTROYED) {
@@ -6893,7 +6897,13 @@ bool UnitClass::Captured(HouseClass * house)
 			follower->IsFollowing = true;
 		}
 
-		return(BASECLASS::Captured(house));
+		bool const captured = BASECLASS::Captured(house);
+		// An empty vehicle sleeps until taken over; the new owner gets it on guard at once.
+		if (captured && Mission == MISSION_SLEEP) {
+			Assign_Mission(MISSION_GUARD);
+			Commence();
+		}
+		return(captured);
 	}
 	return(false);
 }
