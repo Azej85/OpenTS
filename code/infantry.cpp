@@ -745,7 +745,7 @@ void InfantryClass::Per_Cell_Process(PCPType why)
 			if (NavCom != NULL && NavCom->Is_Techno() && ((TechnoClass*)NavCom)->Considered_Vehicle()) {
 				TechnoClass * tech = (TechnoClass *)NavCom;
 				if (tech != NULL) {
-					if (PositionCell == tech->PositionCell) {
+					if (PositionCell == tech->PositionCell && Can_Take_Over_Vehicle(tech)) {
 						if (tech->Tag) {
 							tech->Tag->Spring(TEVENT_PLAYER_ENTERED, this);
 						}
@@ -2592,7 +2592,7 @@ AbstractClass * InfantryClass::Greatest_Threat(ThreatType threat, Coord const & 
 	}
 
 	if (Class->IsVehicleThief) {
-		if (NavCom != NULL && NavCom->Is_Techno() && ((TechnoClass *)NavCom)->Considered_Vehicle() && !((TechnoClass *)NavCom)->TClass->IsTrain && Distance(NavCom) < 15 * CELL_LEPTON) {
+		if (NavCom != NULL && NavCom->Is_Techno() && ((TechnoClass *)NavCom)->Considered_Vehicle() && !((TechnoClass *)NavCom)->TClass->IsTrain && Can_Take_Over_Vehicle((TechnoClass *)NavCom) && Distance(NavCom) < 15 * CELL_LEPTON) {
 			return(NavCom);
 		}
 	}
@@ -2735,7 +2735,7 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 	**	See if it's a thief attacking an enemy vehicle, let him CAPTURE it.
 	*/
 	if (House->Is_Player_Commanded() && Class->IsVehicleThief && object->RTTI != RTTI_BUILDING && object->Considered_Vehicle()) {
-		if (object->TClass->IsTrain) {
+		if (object->TClass->IsTrain || !Can_Take_Over_Vehicle(object)) {
 			return(ACTION_SELECT);
 		}
 		if (!House->Is_Ally(object)) {

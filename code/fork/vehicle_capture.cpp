@@ -23,6 +23,7 @@
 #include "infantry.h"
 #include "infatype.h"
 #include "savestream.h"
+#include "fork/wreck.h"
 #include "unit.h"
 #include "unittype.h"
 
@@ -151,4 +152,10 @@ void Vehicle_Capture_Serialize(SaveStreamClass & stream)
 void Vehicle_Capture_Post_Load(void)
 {
 	Types().Reindex();
+}
+
+
+bool Can_Take_Over_Vehicle(ObjectClass const * object)
+{
+	return(object == nullptr || object->RTTI != RTTI_UNIT || !Is_Wreck((UnitClass const *)object));
 }

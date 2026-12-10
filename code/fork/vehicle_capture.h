@@ -22,6 +22,9 @@ class SaveStreamClass;
 // that stands free on the map, entered by a soldier allowed to take vehicles over.
 bool Can_Capture_Empty_Vehicle(InfantryClass const * soldier, ObjectClass const * object);
 
+// Returns whether a soldier who enters the vehicle may take it over; a wreck cannot be taken over.
+bool Can_Take_Over_Vehicle(ObjectClass const * object);
+
 // Reads Ext.Capturable= for vehicles and Ext.CapturesVehicles= for infantry.
 void Vehicle_Capture_Read_INI(TechnoTypeClass const * type, CCINIClass const & ini);
 
