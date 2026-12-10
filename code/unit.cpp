@@ -130,6 +130,7 @@
 #include "fork/repair_bay.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/wreck.h"
 #include "house.h"
 #include "houstype.h"
 #include "incdec.h"
@@ -511,6 +512,7 @@ void UnitClass::AI(void)
 	if (IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
 		Drag_Trailers();
 	}
+	Wreck_AI(this);
 
 	if (IsSinking) {
 		static Coord _sink_coords[] = {
@@ -1441,7 +1443,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 			}
 			Spill_Tiberium_Cargo(this);
 
-			if (Class->IsTrain || Is_Trailer_Type(Class) || (FollowingMe != NULL && Is_Trailer_Type(FollowingMe->Class))) {
+			if (Class->IsTrain || Is_Trailer(this) || (FollowingMe != NULL && Is_Trailer(FollowingMe))) {
 				if (IsFollowing) {
 					for (int i = 0; i < Units.Count(); i++) {
 						if (Units[i]->FollowingMe == this) {
@@ -1453,15 +1455,15 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				UnitClass * tmp = FollowingMe;
 
 				// The trailer this vehicle pulled is free again, so any vehicle can couple it.
-				if (tmp != NULL && Is_Trailer_Type(tmp->Class) && !tmp->IsInLimbo) {
+				if (tmp != NULL && Is_Trailer(tmp) && !tmp->IsInLimbo) {
 					tmp->IsFollowing = false;
 					Clear_Trailer_Gap(tmp);
 				}
 
 				while (tmp != NULL) {
-					if (Is_Trailer_Type(tmp->Class) && tmp->IsInLimbo) {
+					if (Is_Trailer(tmp) && tmp->IsInLimbo) {
 						tmp->Delete_Me();
-					} else if (Is_Trailer_Type(tmp->Class)) {
+					} else if (Is_Trailer(tmp)) {
 						tmp->Path[0] = FACING_NONE;
 						tmp->Assign_Destination(NULL);
 					} else if (tmp->NavCom != NULL) {
@@ -1577,6 +1579,8 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 					Map[cell].Register_For_Redraw();
 				}
 			}
+
+			Leave_Wreck(this, warhead);
 
 			/*
 			**	Finally, delete the vehicle.
@@ -2791,7 +2795,7 @@ void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
 		return;
 	}
 
-	int key = Is_Trailer_Type(Class) ? -1 : 0;
+	int key = Is_Trailer(this) ? -1 : 0;
 	Matrix3D main_matrix = Locomotion->Shadow_Matrix(&key);
 	Trailer_Exact_Facing(this, main_matrix);
 
@@ -5401,7 +5405,7 @@ void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 	// A hitch order names the trailer; the vehicle heads for the cell ahead of it.
 	if (target != NULL && (Mission == MISSION_HITCH || MissionQueue == MISSION_HITCH)) {
 		UnitClass * trailer = dynamic_cast<UnitClass *>(target);
-		if (trailer != NULL && Is_Trailer_Type(trailer->Class)) {
+		if (trailer != NULL && Is_Trailer(trailer)) {
 			Set_Hitch_Target(this, trailer);
 			target = &Map[Hitch_Approach_Cell(trailer)];
 		}
@@ -6107,7 +6111,7 @@ void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 	}
 
 	// A trailer that nothing pulls cannot move by itself.
-	if (Is_Trailer_Type(Class)) return;
+	if (Is_Trailer(this)) return;
 
 	if (!Can_Scatter()) return;
 

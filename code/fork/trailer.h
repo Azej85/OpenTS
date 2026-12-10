@@ -43,6 +43,7 @@ void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
 void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc);
 
 bool Is_Trailer_Type(UnitTypeClass const * type);
+bool Is_Trailer(UnitClass const * unit);
 int Hitch_Couplings(UnitTypeClass const * type);
 MouseType Hitch_Mouse(ObjectClass const * trailer);
 MouseType No_Hitch_Mouse(ObjectClass const * trailer);

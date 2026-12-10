@@ -20,6 +20,7 @@
 #include "findmake.h"
 #include "fork/fork.h"
 #include "fork/sidetable.h"
+#include "fork/wreck.h"
 #include "globals.h"
 #include "house.h"
 #include "inline.h"
@@ -108,6 +109,28 @@ static TrailerUnitData & Unit_Data(UnitClass const * unit)
 }
 
 
+// A wreck is coupled on a tow hook like a full trailer.
+static TrailerTypeData const & Trailer_Data(UnitClass const * unit)
+{
+	static TrailerTypeData const _wreck = [] {
+		TrailerTypeData data;
+		data.IsTrailer = true;
+		data.Coupling = COUPLING_DRAWBAR;
+		return(data);
+	}();
+	return(Is_Wreck(unit) ? _wreck : Type_Data(unit->Class));
+}
+
+
+/// <summary>
+/// Returns whether the unit is a trailer: one of a trailer type, or a wreck.
+/// </summary>
+bool Is_Trailer(UnitClass const * unit)
+{
+	return(unit != nullptr && Trailer_Data(unit).IsTrailer);
+}
+
+
 bool Is_Trailer_Type(UnitTypeClass const * type)
 {
 	return(Type_Data(type).IsTrailer);
@@ -144,10 +167,10 @@ static bool Separate_Coupling_Cursors(void)
 MouseType Hitch_Mouse(ObjectClass const * trailer)
 {
 	UnitClass const * unit = dynamic_cast<UnitClass const *>(trailer);
-	if (!Separate_Coupling_Cursors() || unit == nullptr || !Is_Trailer_Type(unit->Class)) {
+	if (!Separate_Coupling_Cursors() || unit == nullptr || !Is_Trailer(unit)) {
 		return(MOUSE_HITCH);
 	}
-	return(Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_HITCH_DRAWBAR : MOUSE_HITCH_KINGPIN);
+	return(Trailer_Data(unit).Coupling == COUPLING_DRAWBAR ? MOUSE_HITCH_DRAWBAR : MOUSE_HITCH_KINGPIN);
 }
 
 
@@ -158,7 +181,7 @@ MouseType Hitch_Mouse(ObjectClass const * trailer)
 MouseType No_Hitch_Mouse(ObjectClass const * trailer)
 {
 	UnitClass const * unit = dynamic_cast<UnitClass const *>(trailer);
-	return(unit != nullptr && Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_NO_HITCH_DRAWBAR : MOUSE_NO_HITCH_KINGPIN);
+	return(unit != nullptr && Trailer_Data(unit).Coupling == COUPLING_DRAWBAR ? MOUSE_NO_HITCH_DRAWBAR : MOUSE_NO_HITCH_KINGPIN);
 }
 
 
@@ -173,10 +196,10 @@ MouseType Unhitch_Mouse(ObjectClass const * object)
 	if (unit != nullptr && !unit->Is_Pulled_Trailer()) {
 		unit = unit->Can_Unhitch() ? unit->FollowingMe : nullptr;
 	}
-	if (!Separate_Coupling_Cursors() || unit == nullptr || !Is_Trailer_Type(unit->Class)) {
+	if (!Separate_Coupling_Cursors() || unit == nullptr || !Is_Trailer(unit)) {
 		return(MOUSE_DEPLOY);
 	}
-	return(Type_Data(unit->Class).Coupling == COUPLING_DRAWBAR ? MOUSE_UNHITCH_DRAWBAR : MOUSE_UNHITCH_KINGPIN);
+	return(Trailer_Data(unit).Coupling == COUPLING_DRAWBAR ? MOUSE_UNHITCH_DRAWBAR : MOUSE_UNHITCH_KINGPIN);
 }
 
 
@@ -202,7 +225,7 @@ bool Is_Parked_Trailer_For(ObjectClass const * object, UnitClass const * mover)
 		return(false);
 	}
 	UnitClass const * trailer = (UnitClass const *)object;
-	if (!Is_Trailer_Type(trailer->Class) || trailer->IsFollowing || trailer->IsInLimbo) {
+	if (!Is_Trailer(trailer) || trailer->IsFollowing || trailer->IsInLimbo) {
 		return(false);
 	}
 	return(mover == NULL || Hitch_Target(mover) != trailer);
@@ -319,7 +342,7 @@ bool UnitClass::Is_Drawn_By_Leader(void) const
 // Returns true when unit is one of the trailers pulled, directly or through other trailers, by leader.
 void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix)
 {
-	if (unit != NULL && Is_Trailer_Type(unit->Class)) {
+	if (unit != NULL && Is_Trailer(unit)) {
 		DirType const facing = unit->PrimaryFacing.Current();
 		matrix.Rotate_Z(float(facing.As_Radian() - facing.As_Radian32()));
 	}
@@ -330,7 +353,7 @@ bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
 {
 	UnitClass const * trailer = leader->FollowingMe;
 	for (int link = 0; trailer != NULL && link < CONQUER_PATH_MAX; link++) {
-		if (!Is_Trailer_Type(trailer->Class)) {
+		if (!Is_Trailer(trailer)) {
 			return(false);
 		}
 		if (trailer == unit) {
@@ -351,7 +374,7 @@ bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader)
 /// </summary>
 bool UnitClass::Is_Pulled_Trailer(void) const
 {
-	return(Is_Trailer_Type(Class) && IsFollowing);
+	return(Is_Trailer(this) && IsFollowing);
 }
 
 
@@ -410,9 +433,10 @@ static int Trail_Length(std::vector<Coord> const & trail)
 }
 
 
-static int Kingpin_Distance(UnitTypeClass const * trailer)
+static int Kingpin_Distance(UnitClass const * trailer)
 {
-	return(Type_Data(trailer).KingpinOffset > 0 ? Type_Data(trailer).KingpinOffset : CELL_LEPTON_W);
+	TrailerTypeData const & data = Trailer_Data(trailer);
+	return(data.KingpinOffset > 0 ? data.KingpinOffset : CELL_LEPTON_W);
 }
 
 
@@ -425,7 +449,7 @@ int Coupled_Length(UnitClass const * leader)
 	if (leader == nullptr || leader->FollowingMe == nullptr) {
 		return(0);
 	}
-	return(Type_Data(leader->Class).HitchOffset + Kingpin_Distance(leader->FollowingMe->Class));
+	return(Type_Data(leader->Class).HitchOffset + Kingpin_Distance(leader->FollowingMe));
 }
 
 
@@ -468,14 +492,14 @@ UnitClass const * UnitClass::Trailer_Over_Cell(CellClass const * cellptr, bool b
 					continue;
 				}
 				UnitClass const * trailer = (UnitClass const *)obj;
-				if (!Is_Trailer_Type(trailer->Class) || trailer->IsInLimbo) {
+				if (!Is_Trailer(trailer) || trailer->IsInLimbo) {
 					continue;
 				}
 				if (vehicle != NULL && (Is_Trailer_Of(trailer, vehicle) || (vehicle->Is_Hitching() && Hitch_Target(vehicle) == trailer))) {
 					continue;
 				}
 
-				int const half = std::min(Kingpin_Distance(trailer->Class), TRAILER_BODY_CELLS * CELL_LEPTON_W);
+				int const half = std::min(Kingpin_Distance(trailer), TRAILER_BODY_CELLS * CELL_LEPTON_W);
 				DirType const facing = trailer->PrimaryFacing.Current();
 				Coord const front = Move_Coord(trailer->PositionCoord, facing, half);
 				for (int along = 0; along <= 2 * half; along += TRAILER_BODY_STEP) {
@@ -506,7 +530,7 @@ void UnitClass::Hitch_Trailers(void)
 		lead->FollowingMe = trailer;
 		Unit_Data(lead).TrailPoints.clear();
 		trailer->IsFollowing = true;
-		Unit_Data(trailer).Gap = Kingpin_Distance(trailer->Class);
+		Unit_Data(trailer).Gap = Kingpin_Distance(trailer);
 		lead = trailer;
 	}
 }
@@ -643,7 +667,10 @@ static bool Free_To_Hitch(UnitClass const * vehicle, UnitClass const * trailer)
 	if (trailer == NULL || trailer == vehicle || vehicle->FollowingMe != NULL || vehicle->IsFollowing) {
 		return(false);
 	}
-	return(Is_Trailer_Type(trailer->Class) && !trailer->IsFollowing && trailer->IsActive && !trailer->IsInLimbo && trailer->Strength > 0);
+	if (Is_Wreck(trailer) && !Tows_Wrecks(vehicle->Class)) {
+		return(false);
+	}
+	return(Is_Trailer(trailer) && !trailer->IsFollowing && trailer->IsActive && !trailer->IsInLimbo && trailer->Strength > 0);
 }
 
 
@@ -655,7 +682,7 @@ static bool Free_To_Hitch(UnitClass const * vehicle, UnitClass const * trailer)
 /// </summary>
 bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 {
-	return(Free_To_Hitch(this, trailer) && (Hitch_Couplings(Class) & Type_Data(trailer->Class).Coupling) != 0);
+	return(Free_To_Hitch(this, trailer) && (Hitch_Couplings(Class) & Trailer_Data(trailer).Coupling) != 0);
 }
 
 
@@ -666,7 +693,7 @@ bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 bool UnitClass::Lacks_Hitch_For(UnitClass const * trailer) const
 {
 	int const hitches = Hitch_Couplings(Class);
-	return(hitches != 0 && Free_To_Hitch(this, trailer) && (hitches & Type_Data(trailer->Class).Coupling) == 0);
+	return(hitches != 0 && Free_To_Hitch(this, trailer) && (hitches & Trailer_Data(trailer).Coupling) == 0);
 }
 
 
@@ -677,7 +704,7 @@ bool UnitClass::Lacks_Hitch_For(UnitClass const * trailer) const
 Coord UnitClass::Hitch_Spot(UnitClass const * trailer) const
 {
 	DirType const face = trailer->PrimaryFacing.Current();
-	Coord const kingpin = Move_Coord(trailer->PositionCoord, face, Kingpin_Distance(trailer->Class));
+	Coord const kingpin = Move_Coord(trailer->PositionCoord, face, Kingpin_Distance(trailer));
 	return(Move_Coord(kingpin, face, Type_Data(Class).HitchOffset));
 }
 
@@ -791,7 +818,7 @@ int UnitClass::Do_MISSION_HITCH(void)
 	Unit_Data(this).TrailPoints.clear();
 	trailer->IsFollowing = true;
 	int const reach = Ground_Distance(trailer->PositionCoord, Hitch_Coord());
-	Unit_Data(trailer).Gap = reach > 0 ? reach : Kingpin_Distance(trailer->Class);
+	Unit_Data(trailer).Gap = reach > 0 ? reach : Kingpin_Distance(trailer);
 	Set_Hitch_Target(this, NULL);
 	Enter_Idle_Mode();
 	return(delay);
@@ -809,18 +836,18 @@ void UnitClass::Drag_Trailers(void)
 	UnitClass * lead = this;
 	for (int link = 0; link < CONQUER_PATH_MAX; link++) {
 		UnitClass * trailer = lead->FollowingMe;
-		if (trailer == NULL || trailer == lead || !Is_Trailer_Type(trailer->Class) || !trailer->IsActive || lead->IsInLimbo) {
+		if (trailer == NULL || trailer == lead || !Is_Trailer(trailer) || !trailer->IsActive || lead->IsInLimbo) {
 			return;
 		}
 
 		TrailerUnitData & lead_data = Unit_Data(lead);
 		TrailerUnitData & trailer_data = Unit_Data(trailer);
-		TrailerTypeData const & trailer_type = Type_Data(trailer->Class);
+		TrailerTypeData const & trailer_type = Trailer_Data(trailer);
 
 		// A trailer built with its leader waits off the map until the hitch has moved its kingpin distance.
 		bool const waiting = trailer->IsInLimbo;
 		if (waiting && trailer_data.Gap <= 0) {
-			trailer_data.Gap = Kingpin_Distance(trailer->Class);
+			trailer_data.Gap = Kingpin_Distance(trailer);
 		}
 
 		Coord const hitch = lead->Hitch_Coord();

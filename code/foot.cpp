@@ -536,7 +536,7 @@ bool FootClass::Basic_Path(Cell cell, int path_offset, int avoidance)
 				length = path->Length - 2;
 			}
 			Cell ncell = cell;
-			if (follower != NULL && !unit->IsFollowing && !Is_Trailer_Type(follower->Class)) {
+			if (follower != NULL && !unit->IsFollowing && !Is_Trailer(follower)) {
 				while (follower != NULL) {
 					CellClass *cptr = &Map[ncell];
 					ncell = cptr->Adjacent_Cell(FacingType((workpath[length] + FACING_180) % FACING_COUNT)).Fetch_CellID();

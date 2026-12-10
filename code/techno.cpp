@@ -2069,7 +2069,7 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	/*
 	 * A trailer left standing on its own is spoil for whoever couples it, not a threat.
 	 */
-	if (object->RTTI == RTTI_UNIT && Is_Trailer_Type(((UnitClass const *)object)->Class) && !((UnitClass const *)object)->IsFollowing) {
+	if (object->RTTI == RTTI_UNIT && Is_Trailer((UnitClass const *)object) && !((UnitClass const *)object)->IsFollowing) {
 		BEnd(BENCH_EVAL_OBJECT);
 		return(false);
 	}
@@ -4568,7 +4568,7 @@ ActionType TechnoClass::What_Action(Cell const & cell, bool check_fog, bool disa
 bool TechnoClass::Can_Player_Move(void) const
 {
 	UnitClass const * unit = dynamic_cast<UnitClass const *>(this);
-	if (unit != NULL && Is_Trailer_Type(unit->Class)) {
+	if (unit != NULL && Is_Trailer(unit)) {
 		return(false);
 	}
 

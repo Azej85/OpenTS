@@ -22,6 +22,7 @@
 #include "houstype.h"
 #include "infantry.h"
 #include "infatype.h"
+#include "savestream.h"
 #include "unit.h"
 #include "unittype.h"
 
@@ -96,7 +97,7 @@ bool Can_Capture_Empty_Vehicle(InfantryClass const * soldier, ObjectClass const 
 	if (unit->House == nullptr || !unit->House->Class->IsMultiplayPassive || unit->House == soldier->House) {
 		return(false);
 	}
-	if (unit->IsInLimbo || unit->Strength <= 0 || unit->Class->IsTrain || Is_Trailer_Type(unit->Class) || unit->IsFollowing) {
+	if (unit->IsInLimbo || unit->Strength <= 0 || unit->Class->IsTrain || Is_Trailer(unit) || unit->IsFollowing) {
 		return(false);
 	}
 	if (Type_Data(unit->Class).Capturable == 0) {
@@ -129,4 +130,25 @@ void Vehicle_Capture_Read_INI(TechnoTypeClass const * type, CCINIClass const & i
 	if (captures) {
 		data.CapturesVehicles = ini.Get_Bool(name, FORK_INI_KEY("CapturesVehicles"), false) ? 1 : 0;
 	}
+}
+
+
+void Vehicle_Capture_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Vehicle_Capture_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, CaptureTypeData & data) {
+		s.Serialize(data.Capturable);
+		s.Serialize(data.CapturesVehicles);
+	});
+}
+
+
+void Vehicle_Capture_Post_Load(void)
+{
+	Types().Reindex();
 }

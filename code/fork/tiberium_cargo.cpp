@@ -259,7 +259,7 @@ static void Clear_Delivery_Cell(UnitClass const * unit, BuildingClass const * re
 			continue;
 		}
 		UnitClass const * other = dynamic_cast<UnitClass const *>(obj);
-		if (other != NULL && (Is_Trailer_Type(other->Class) || other->Mission == MISSION_DELIVER)) {
+		if (other != NULL && (Is_Trailer(other) || other->Mission == MISSION_DELIVER)) {
 			continue;
 		}
 		TechnoClass const * techno = static_cast<TechnoClass const *>(obj);

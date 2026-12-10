@@ -14,6 +14,8 @@ class CCINIClass;
 class InfantryClass;
 class ObjectClass;
 class TechnoTypeClass;
+class AbstractClass;
+class SaveStreamClass;
 
 
 // Returns whether this soldier may take over the given vehicle: a vehicle of a passive (civilian or neutral) house
@@ -22,3 +24,7 @@ bool Can_Capture_Empty_Vehicle(InfantryClass const * soldier, ObjectClass const 
 
 // Reads Ext.Capturable= for vehicles and Ext.CapturesVehicles= for infantry.
 void Vehicle_Capture_Read_INI(TechnoTypeClass const * type, CCINIClass const & ini);
+
+void Vehicle_Capture_Object_Destroyed(AbstractClass const * object);
+void Vehicle_Capture_Serialize(SaveStreamClass & stream);
+void Vehicle_Capture_Post_Load(void);
