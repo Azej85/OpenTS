@@ -12,10 +12,13 @@
 
 #include "fork/driver_kill.h"
 
+#include "_map.h"
 #include "ccini.h"
+#include "cell.h"
 #include "fork/fork.h"
 #include "fork/sidetable.h"
 #include "fork/trailer.h"
+#include "globals.h"
 #include "house.h"
 #include "houstype.h"
 #include "inline.h"
@@ -26,6 +29,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 
 struct DriverKillWarheadData
@@ -111,11 +115,58 @@ static bool Has_Driver(UnitClass const * unit)
 }
 
 
+// Returns whether an infantry passenger took the driver's seat. This happens only on water, where passengers cannot get out.
+static bool Seat_Passenger(UnitClass * unit)
+{
+	if (unit->IsOnBridge || Map[unit->Get_Coord()].Land_Type() != LAND_WATER) {
+		return(false);
+	}
+	for (FootClass * passenger = unit->Cargo.Attached_Object(); passenger != nullptr; passenger = (FootClass *)passenger->Next) {
+		if (passenger->RTTI == RTTI_INFANTRY) {
+			unit->Cargo.Detach(passenger);
+			passenger->Remove_From_Team();
+			delete passenger;
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+// Puts every passenger that can stand on the vehicle's cell out at once; the rest stay aboard.
+static void Unload_Passengers(UnitClass * unit)
+{
+	std::vector<FootClass *> aboard;
+	unit->Mark(MARK_UP);
+	while (unit->Cargo.Is_Something_Attached()) {
+		FootClass * passenger = unit->Cargo.Detach_Object();
+		if (passenger == nullptr) {
+			break;
+		}
+		ScenarioInit++;
+		passenger->IsOnBridge = unit->IsOnBridge;
+		MoveType const move = passenger->Can_Enter_Cell(&Map[unit->Get_Coord()]);
+		bool const out = (move == MOVE_OK || move == MOVE_MOVING_BLOCK) && passenger->Unlimbo(unit->Center_Coord(), unit->PrimaryFacing.Current().As_Dir256());
+		ScenarioInit--;
+		if (out) {
+			passenger->Scatter(COORD_NONE, true);
+		} else {
+			aboard.push_back(passenger);
+		}
+	}
+	unit->Mark(MARK_DOWN);
+	for (auto it = aboard.rbegin(); it != aboard.rend(); ++it) {
+		unit->Cargo.Attach(*it);
+	}
+}
+
+
 /// <summary>
 /// Called after a vehicle survives a damaging hit. With the warhead's Ext.DriverKillChance=, the driver
-/// dies: the vehicle and the trailers it pulls pass to a passive house, stop and stay empty until an
-/// engineer takes them over. A vehicle without a driver, a train, a trailer, a wreck or a vehicle that
-/// already belongs to a passive house is never affected.
+/// dies. On water an infantry passenger takes the seat, so the vehicle keeps its owner and loses that passenger.
+/// Otherwise the passengers get out at once, and the vehicle and the trailers it pulls pass to a passive house,
+/// stop and stay empty until an engineer takes them over. A vehicle without a driver, a train, a trailer, a wreck
+/// or a vehicle that already belongs to a passive house is never affected.
 /// </summary>
 void Driver_Kill_On_Hit(UnitClass * unit, WarheadTypeClass const * warhead)
 {
@@ -129,10 +180,14 @@ void Driver_Kill_On_Hit(UnitClass * unit, WarheadTypeClass const * warhead)
 	if (Random_Pick(1, 100) > data->Chance) {
 		return;
 	}
+	if (Seat_Passenger(unit)) {
+		return;
+	}
 	HouseClass * house = Empty_Vehicle_House();
 	if (house == nullptr) {
 		return;
 	}
+	Unload_Passengers(unit);
 	unit->Captured(house);
 	unit->Assign_Target(nullptr);
 	unit->Assign_Destination(nullptr);
