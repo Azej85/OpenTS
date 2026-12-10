@@ -41,7 +41,7 @@ struct WreckRules
 	int Chance = 30;
 
 	// Percent of full strength a wreck has.
-	int Strength = 11;
+	int Strength = 5;
 
 	// Minutes after which a wreck that nothing tows is removed.
 	int Lifetime = 5;
@@ -50,7 +50,7 @@ struct WreckRules
 static WreckRules WreckGeneral;
 
 // A towed wreck passes to its puller's house when the wreck or the puller comes this close to the centre of that house's repair bay.
-static constexpr int DELIVERY_RANGE = CELL_LEPTON_W * 3;
+static constexpr int DELIVERY_RANGE = CELL_LEPTON_W * 4;
 
 
 struct WreckTypeData
@@ -164,7 +164,7 @@ static HouseClass * Wreck_House(void)
 /// Leaves an ownerless wreck where a destroyed vehicle stood, with the chance its type or [General] sets.
 /// A train, a trailer, a wreck, a vehicle over water or one destroyed by the firestorm leaves none, nor does
 /// one whose cell cannot take the wreck. The wreck has Ext.WreckStrength= percent of full strength
-/// (11 by default) and is removed after Ext.WreckLifetime= minutes (5 by default) unless something tows it.
+/// (5 by default) and is removed after Ext.WreckLifetime= minutes (5 by default) unless something tows it.
 /// </summary>
 void Leave_Wreck(UnitClass const * unit, WarheadTypeClass const * warhead)
 {
@@ -232,7 +232,8 @@ static BuildingClass * Repair_Bay_Near(UnitClass const * wreck, UnitClass const 
 
 /// <summary>
 /// Runs a wreck for one frame: a wreck that nothing tows is removed when its time is up, and a towed
-/// wreck brought within three cells of a repair bay of its puller's house is uncoupled and passes to that house, keeping its strength.
+/// wreck brought within four cells of a repair bay of its puller's house is uncoupled, passes to that house
+/// keeping its strength, and rolls onto the bay to be repaired.
 /// </summary>
 void Wreck_AI(UnitClass * unit)
 {
@@ -247,15 +248,24 @@ void Wreck_AI(UnitClass * unit)
 		return;
 	}
 	UnitClass * puller = Puller_Of(unit);
-	if (puller == nullptr || Repair_Bay_Near(unit, puller) == nullptr) {
+	BuildingClass * bay = puller != nullptr ? Repair_Bay_Near(unit, puller) : nullptr;
+	if (bay == nullptr) {
 		return;
 	}
 	puller->FollowingMe = nullptr;
 	unit->IsFollowing = false;
 	Clear_Trailer_Gap(unit);
+	// A towed wreck stops off its cell centre, and a vehicle driving from there passes beside the repair pad.
+	unit->Mark(MARK_UP);
+	unit->Set_Coord(Map[unit->Get_Coord()].Cell_Coord());
+	unit->Mark(MARK_DOWN);
 	Wrecks().Remove(unit);
 	unit->Captured(puller->House);
-	unit->Assign_Mission(MISSION_GUARD);
+	unit->Assign_Target(nullptr);
+	if (unit->Transmit_Message(RADIO_HELLO, bay) == RADIO_ROGER) {
+		unit->Assign_Mission(MISSION_ENTER);
+		unit->Assign_Destination(bay);
+	}
 }
 
 

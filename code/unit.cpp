@@ -130,6 +130,7 @@
 #include "fork/repair_bay.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/immobile.h"
 #include "fork/wreck.h"
 #include "house.h"
 #include "houstype.h"
@@ -513,6 +514,7 @@ void UnitClass::AI(void)
 		Drag_Trailers();
 	}
 	Wreck_AI(this);
+	Immobile_AI(this);
 
 	if (IsSinking) {
 		static Coord _sink_coords[] = {
@@ -4389,6 +4391,15 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
  *=============================================================================================*/
 ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_force) const
 {
+	// An immobile vehicle takes the action a mobile one would, narrowed to what it can do in place.
+	static bool _narrowing = false;
+	if (!_narrowing && Is_Crippled(this)) {
+		_narrowing = true;
+		ActionType const wide = What_Action(object, disallow_force);
+		_narrowing = false;
+		return(Immobile_Action(this, object, wide));
+	}
+
 	ActionType action = BASECLASS::What_Action(object, disallow_force);
 
 	/*
@@ -4572,6 +4583,14 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
  *=============================================================================================*/
 ActionType UnitClass::What_Action(Cell const & cell, bool check_fog, bool disallow_force) const
 {
+	static bool _narrowing = false;
+	if (!_narrowing && Is_Crippled(this)) {
+		_narrowing = true;
+		ActionType const wide = What_Action(cell, check_fog, disallow_force);
+		_narrowing = false;
+		return(Immobile_Action(this, &Map[cell], wide));
+	}
+
 	if (!House->Is_Player_Commanded()) {
 		return(ACTION_NONE);
 	}
@@ -5402,6 +5421,10 @@ void UnitClass::Overrun_Square(Cell const & cell, bool threaten)
  *=============================================================================================*/
 void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 {
+	if (!Immobile_Allows_Destination(this, target)) {
+		target = NULL;
+	}
+
 	// A hitch order names the trailer; the vehicle heads for the cell ahead of it.
 	if (target != NULL && (Mission == MISSION_HITCH || MissionQueue == MISSION_HITCH)) {
 		UnitClass * trailer = dynamic_cast<UnitClass *>(target);

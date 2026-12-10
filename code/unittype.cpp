@@ -60,6 +60,7 @@
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "fork/vehicle_capture.h"
+#include "fork/immobile.h"
 #include "fork/wreck.h"
 #include "globals.h"
 #include "inline.h"
@@ -386,6 +387,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		Trailer_Read_INI(this, ini);
 		Vehicle_Capture_Read_INI(this, ini);
 		Wreck_Read_INI(this, ini);
+		Immobile_Read_INI(this, ini);
 		Tiberium_Cargo_Read_INI(this, ini);
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);

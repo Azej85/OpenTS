@@ -22,6 +22,7 @@
 #include "cell.h"
 #include "dbgprint.h"
 #include "fork/cursors.h"
+#include "fork/immobile.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "house.h"
@@ -152,7 +153,7 @@ namespace
 		}
 		for (int i = 0; i < Units.Count(); i++) {
 			UnitClass * unit = Units[i];
-			if (!Is_Trailer(unit) && Hitch_Couplings(unit->Class) == 0) continue;
+			if (!Is_Trailer(unit) && Hitch_Couplings(unit->Class) == 0 && !Is_Crippled(unit)) continue;
 			UnitClass const * puller = Puller_Of(unit);
 			int reach = -1;
 			int bend = 0;
