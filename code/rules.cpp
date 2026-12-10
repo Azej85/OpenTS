@@ -103,6 +103,7 @@
 
 #include "bench.hh"
 #include "fork/immobile.h"
+#include "fork/salvage_ai.h"
 #include "fork/wreck.h"
 
 #include <algorithm>
@@ -1188,6 +1189,7 @@ bool RulesClass::General(CCINIClass const & ini)
 	if (ini.Is_Present(GENERAL)) {
 		Wreck_Read_General(ini);
 		Immobile_Read_General(ini);
+		Salvage_Read_General(ini);
 		LargeVisceroid = TGet_Class(ini, GENERAL, "LargeVisceroid", LargeVisceroid);
 		SmallVisceroid = TGet_Class(ini, GENERAL, "SmallVisceroid", SmallVisceroid);
 		TiberiumHeal = ini.Get_Float(GENERAL, "TiberiumHeal", TiberiumHeal);

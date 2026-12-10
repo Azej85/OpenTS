@@ -132,6 +132,7 @@
 #include "fork/trailer.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
+#include "fork/salvage_ai.h"
 #include "fork/wreck.h"
 #include "house.h"
 #include "houstype.h"
@@ -516,6 +517,7 @@ void UnitClass::AI(void)
 	}
 	Wreck_AI(this);
 	Immobile_AI(this);
+	Salvage_AI(this);
 
 	if (IsSinking) {
 		static Coord _sink_coords[] = {

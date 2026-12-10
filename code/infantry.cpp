@@ -93,6 +93,7 @@
 #include "_tactica.h"
 #include "aircraft.h"
 #include "fork/trailer.h"
+#include "fork/salvage_ai.h"
 #include "fork/vehicle_capture.h"
 #include "anim.h"
 #include "astar.h"
@@ -1421,6 +1422,8 @@ void InfantryClass::AI(void)
 	if (!IsActive) {
 		return;
 	}
+
+	Salvage_AI(this);
 
 	if (Mission == MISSION_GUARD) {
 		BuildingClass *building = Map[(Coord const &)PositionCoord].Cell_Building();

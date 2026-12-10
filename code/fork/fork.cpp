@@ -15,6 +15,7 @@
 #include "fork/tiberium_cargo.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
+#include "fork/salvage_ai.h"
 #include "fork/vehicle_capture.h"
 #include "fork/wreck.h"
 #include "fork/trailer.h"
@@ -22,7 +23,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 6;
+static constexpr int FORK_SAVE_VERSION = 7;
 
 
 /// <summary>
@@ -69,6 +70,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Wreck_Serialize(stream);
 	Immobile_Serialize(stream);
 	Driver_Kill_Serialize(stream);
+	Salvage_Serialize(stream);
 }
 
 
