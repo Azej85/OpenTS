@@ -253,6 +253,8 @@ class UnitClass : public FootClass
 		virtual int Do_MISSION_UNLOAD(void) override;
 		virtual int Do_MISSION_HITCH(void) override;
 		virtual int Do_MISSION_DELIVER(void) override;
+		virtual int Do_MISSION_COLLECT(void) override;
+		virtual int Do_MISSION_DROP_OFF(void) override;
 		virtual int Do_MISSION_GUARD(void) override;
 		virtual int Do_MISSION_HARVEST(void) override;
 		virtual int Do_MISSION_HUNT(void) override;

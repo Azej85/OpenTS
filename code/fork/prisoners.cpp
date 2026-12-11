@@ -1,0 +1,417 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+#include "always.h"
+
+#include "fork/prisoners.h"
+
+#include "_map.h"
+#include "building.h"
+#include "builtype.h"
+#include "ccini.h"
+#include "cell.h"
+#include "crc.h"
+#include "fork/barracks.h"
+#include "fork/fork.h"
+#include "fork/sidetable.h"
+#include "globals.h"
+#include "house.h"
+#include "infantry.h"
+#include "infatype.h"
+#include "savestream.h"
+#include "unit.h"
+#include "unittype.h"
+
+#include <algorithm>
+
+
+static constexpr int MAX_PRISONERS = 8;
+
+// A vehicle loads a pinned soldier from this distance, in leptons.
+static constexpr int LOAD_DISTANCE = CELL_LEPTON * 3 / 2;
+
+// An idle vehicle looks for pinned soldiers this far away, in leptons, once every SCAN_INTERVAL frames.
+static constexpr int SCAN_DISTANCE = CELL_LEPTON * 5;
+static constexpr int SCAN_INTERVAL = 15;
+
+
+struct PrisonerTypeData
+{
+	int Capacity = 0;
+};
+
+
+struct PrisonerState
+{
+	InfantryClass * Prisoners[MAX_PRISONERS] {};
+	int Count = 0;
+
+	// The soldier of a collect order or the barracks of a drop-off order.
+	TechnoClass * Target = nullptr;
+
+	// Where the vehicle last loaded a prisoner; it drives back there after a drop-off.
+	Cell Home = CELL_NONE;
+};
+
+
+static SideTable<PrisonerTypeData> & Types(void)
+{
+	static SideTable<PrisonerTypeData> * table = new SideTable<PrisonerTypeData>;
+	return(*table);
+}
+
+
+static SideTable<PrisonerState> & States(void)
+{
+	static SideTable<PrisonerState> * table = new SideTable<PrisonerState>;
+	return(*table);
+}
+
+
+static int Capacity(UnitClass const * unit)
+{
+	PrisonerTypeData const * data = Types().Find(unit->Class);
+	return(data != nullptr ? data->Capacity : 0);
+}
+
+
+static int Prisoner_Count(UnitClass const * unit)
+{
+	PrisonerState const * state = States().Find(unit);
+	return(state != nullptr ? state->Count : 0);
+}
+
+
+/// <summary>
+/// Reads Ext.PrisonerCapacity=, the number of pinned soldiers the vehicle carries at once.
+/// </summary>
+void Prisoners_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
+{
+	char const * const name = type->Name();
+	if (!ini.Is_Present(name, FORK_INI_KEY("PrisonerCapacity"))) {
+		return;
+	}
+	PrisonerTypeData & data = Types().Fetch(type);
+	data.Capacity = std::clamp(ini.Get_Int(name, FORK_INI_KEY("PrisonerCapacity"), data.Capacity), 0, MAX_PRISONERS);
+}
+
+
+void Prisoners_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc)
+{
+	PrisonerTypeData const * data = Types().Find(type);
+	if (data != nullptr) {
+		crc(data->Capacity);
+	}
+}
+
+
+static bool Can_Collect(UnitClass const * unit, ObjectClass const * object)
+{
+	if (object == nullptr || object->RTTI != RTTI_INFANTRY || Prisoner_Count(unit) >= Capacity(unit)) {
+		return(false);
+	}
+	InfantryClass const * soldier = (InfantryClass const *)object;
+	return(!soldier->IsInLimbo && soldier->IsActive && soldier->Strength > 0 && !soldier->Class->IsCyborg
+		&& soldier->Is_Immobilized() && !unit->House->Is_Ally(soldier));
+}
+
+
+static bool Can_Drop_Off(UnitClass const * unit, ObjectClass const * object)
+{
+	if (object == nullptr || object->RTTI != RTTI_BUILDING || Prisoner_Count(unit) == 0) {
+		return(false);
+	}
+	BuildingClass const * barracks = (BuildingClass const *)object;
+	return(!barracks->IsInLimbo && barracks->IsActive && barracks->Strength > 0 && barracks->House == unit->House
+		&& Barracks_Prisoner_Room(barracks) > 0);
+}
+
+
+/// <summary>
+/// Returns the order a click on the object gives the vehicle: MISSION_COLLECT for a pinned enemy
+/// soldier it has room for, MISSION_DROP_OFF for a barracks of its owner with room for prisoners
+/// while it carries any, and MISSION_NONE otherwise.
+/// </summary>
+MissionType Prisoner_Order(UnitClass const * unit, ObjectClass const * object)
+{
+	if (Capacity(unit) == 0) {
+		return(MISSION_NONE);
+	}
+	if (Can_Collect(unit, object)) {
+		return(MISSION_COLLECT);
+	}
+	if (Can_Drop_Off(unit, object)) {
+		return(MISSION_DROP_OFF);
+	}
+	return(MISSION_NONE);
+}
+
+
+/// <summary>
+/// Records the soldier of a collect order or the barracks of a drop-off order, and returns where
+/// the vehicle drives: next to the barracks for a drop-off, the target itself otherwise.
+/// </summary>
+AbstractClass * Prisoners_Destination(UnitClass * unit, AbstractClass * target)
+{
+	if (target == NULL || Capacity(unit) == 0) {
+		return(target);
+	}
+	ObjectClass * object = dynamic_cast<ObjectClass *>(target);
+	bool const collect = unit->Mission == MISSION_COLLECT || unit->MissionQueue == MISSION_COLLECT;
+	bool const drop_off = unit->Mission == MISSION_DROP_OFF || unit->MissionQueue == MISSION_DROP_OFF;
+	if (collect && Can_Collect(unit, object)) {
+		States().Fetch(unit).Target = (TechnoClass *)object;
+	} else if (drop_off && Can_Drop_Off(unit, object)) {
+		States().Fetch(unit).Target = (TechnoClass *)object;
+		Cell const cell = unit->Nearby_Location((TechnoClass *)object);
+		if (cell != CELL_NONE) {
+			return(&Map[cell]);
+		}
+	}
+	return(target);
+}
+
+
+static BuildingClass * Nearest_Drop_Off(UnitClass const * unit)
+{
+	BuildingClass * best = nullptr;
+	int best_distance = 0;
+	for (int index = 0; index < Buildings.Count(); index++) {
+		BuildingClass * building = Buildings[index];
+		if (Can_Drop_Off(unit, building)) {
+			int const distance = unit->Distance(building);
+			if (best == nullptr || distance < best_distance) {
+				best = building;
+				best_distance = distance;
+			}
+		}
+	}
+	return(best);
+}
+
+
+static void Order(UnitClass * unit, MissionType mission, AbstractClass * target)
+{
+	unit->Assign_Mission(mission);
+	unit->Assign_Destination(target);
+	unit->Commence();
+}
+
+
+static bool Next_To(UnitClass const * unit, BuildingClass const * building)
+{
+	Cell const cell = unit->Get_Cell();
+	Cell const origin = building->Get_Cell();
+	return(cell.X >= origin.X - 1 && cell.X <= origin.X + building->Class->Width()
+		&& cell.Y >= origin.Y - 1 && cell.Y <= origin.Y + building->Class->Height());
+}
+
+
+/// <summary>
+/// Drives to the soldier of the collect order and takes it aboard once within reach. A full vehicle
+/// then heads for the nearest barracks of its owner that has room for prisoners. The order ends,
+/// with the vehicle idle, when the soldier frees itself, dies or no longer fits.
+/// </summary>
+int UnitClass::Do_MISSION_COLLECT(void)
+{
+	int const delay = Current_Mission_Control().Normal_Delay();
+	PrisonerState & state = States().Fetch(this);
+	TechnoClass * target = state.Target;
+	if (!Can_Collect(this, target)) {
+		state.Target = nullptr;
+		Enter_Idle_Mode();
+		return(delay);
+	}
+
+	if (Distance(target) > LOAD_DISTANCE) {
+		if (NavCom == NULL && !Locomotion->Is_Moving()) {
+			Assign_Destination(target);
+		}
+		return(1);
+	}
+
+	InfantryClass * soldier = (InfantryClass *)target;
+	soldier->Remove_From_Team();
+	soldier->Limbo();
+	state.Prisoners[state.Count++] = soldier;
+	state.Target = nullptr;
+	state.Home = Get_Cell();
+	Assign_Destination(NULL);
+
+	if (state.Count >= Capacity(this)) {
+		BuildingClass * barracks = Nearest_Drop_Off(this);
+		if (barracks != nullptr) {
+			Order(this, MISSION_DROP_OFF, barracks);
+			return(1);
+		}
+	}
+	Enter_Idle_Mode();
+	return(1);
+}
+
+
+/// <summary>
+/// Drives next to the barracks of the drop-off order and hands it as many prisoners as it has room
+/// for, then drives back to where the vehicle last loaded a prisoner. The order ends, with the
+/// vehicle idle, when the barracks is lost or has no room left.
+/// </summary>
+int UnitClass::Do_MISSION_DROP_OFF(void)
+{
+	int const delay = Current_Mission_Control().Normal_Delay();
+	PrisonerState & state = States().Fetch(this);
+	BuildingClass * barracks = dynamic_cast<BuildingClass *>(state.Target);
+	if (!Can_Drop_Off(this, barracks)) {
+		state.Target = nullptr;
+		Enter_Idle_Mode();
+		return(delay);
+	}
+
+	if (!Next_To(this, barracks)) {
+		if (NavCom == NULL && !Locomotion->Is_Moving()) {
+			Assign_Destination(barracks);
+		}
+		return(1);
+	}
+
+	int kept = 0;
+	for (int index = 0; index < state.Count; index++) {
+		if (!Barracks_Take_Prisoner(barracks, state.Prisoners[index])) {
+			state.Prisoners[kept++] = state.Prisoners[index];
+		}
+	}
+	std::fill(state.Prisoners + kept, state.Prisoners + MAX_PRISONERS, nullptr);
+	state.Count = kept;
+	state.Target = nullptr;
+
+	if (state.Home != CELL_NONE) {
+		Order(this, MISSION_MOVE, &Map[state.Home]);
+	} else {
+		Enter_Idle_Mode();
+	}
+	return(1);
+}
+
+
+/// <summary>
+/// Sends an idle vehicle with room aboard to the nearest pinned enemy soldier within five cells.
+/// Every machine of a network game runs this alike, so it gives orders directly.
+/// </summary>
+void Prisoners_AI(UnitClass * unit)
+{
+	if (Capacity(unit) == 0 || unit->IsInLimbo || (Frame + unit->Fetch_ID()) % SCAN_INTERVAL != 0) {
+		return;
+	}
+	if (unit->Mission != MISSION_GUARD && unit->Mission != MISSION_GUARD_AREA) {
+		return;
+	}
+	InfantryClass * best = nullptr;
+	int best_distance = SCAN_DISTANCE + 1;
+	for (int index = 0; index < Infantry.Count(); index++) {
+		InfantryClass * soldier = Infantry[index];
+		if (Can_Collect(unit, soldier)) {
+			int const distance = unit->Distance(soldier);
+			if (distance < best_distance) {
+				best = soldier;
+				best_distance = distance;
+			}
+		}
+	}
+	if (best != nullptr) {
+		Order(unit, MISSION_COLLECT, best);
+	}
+}
+
+
+/// <summary>
+/// Puts a soldier held in limbo back on the map next to the given object, under its own owner,
+/// and deletes it when no cell nearby takes it.
+/// </summary>
+void Release_Infantry(InfantryClass * soldier, TechnoClass const * near)
+{
+	Cell const cell = soldier->Nearby_Location(near);
+	Coord coord = cell != CELL_NONE ? Map[cell].Closest_Free_Spot(Coord(cell, 0), false) : COORD_NONE;
+	ScenarioInit++;
+	bool const placed = coord != COORD_NONE && soldier->Unlimbo(coord, DIR_S);
+	ScenarioInit--;
+	if (!placed) {
+		delete soldier;
+		return;
+	}
+	soldier->Scatter(COORD_NONE, true);
+}
+
+
+/// <summary>
+/// Frees every prisoner the vehicle carries next to it. Call it while the vehicle is still on the map.
+/// </summary>
+void Prisoners_Release(UnitClass * unit)
+{
+	PrisonerState * state = States().Find(unit);
+	if (state == nullptr) {
+		return;
+	}
+	int const count = state->Count;
+	InfantryClass * prisoners[MAX_PRISONERS] {};
+	std::copy(state->Prisoners, state->Prisoners + count, prisoners);
+	std::fill(state->Prisoners, state->Prisoners + MAX_PRISONERS, nullptr);
+	state->Count = 0;
+	for (int index = 0; index < count; index++) {
+		Release_Infantry(prisoners[index], unit);
+	}
+}
+
+
+void Prisoners_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+	States().Remove(object);
+}
+
+
+void Prisoners_Detach_All(AbstractClass const * target, bool all)
+{
+	States().For_Each([target, all](AbstractClass *, PrisonerState & state) {
+		if (state.Target == target) {
+			state.Target = nullptr;
+		}
+		// Prisoners are held in limbo, so they leave the hold only when they leave the game.
+		if (!all) {
+			return;
+		}
+		int kept = 0;
+		for (int index = 0; index < state.Count; index++) {
+			if (state.Prisoners[index] != target) {
+				state.Prisoners[kept++] = state.Prisoners[index];
+			}
+		}
+		std::fill(state.Prisoners + kept, state.Prisoners + MAX_PRISONERS, nullptr);
+		state.Count = kept;
+	});
+}
+
+
+void Prisoners_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, PrisonerTypeData & data) {
+		s.Serialize(data.Capacity);
+	});
+	States().Serialize(stream, [](SaveStreamClass & s, PrisonerState & state) {
+		s.Serialize(state.Prisoners);
+		s.Serialize(state.Count);
+		s.Serialize(state.Target);
+		s.Serialize(state.Home);
+	});
+}
+
+
+void Prisoners_Post_Load(void)
+{
+	Types().Reindex();
+	States().Reindex();
+}

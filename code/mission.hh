@@ -50,6 +50,8 @@ enum MissionType {
 	MISSION_PATROL,
 	MISSION_HITCH,          // Back onto a trailer and couple it.
 	MISSION_DELIVER,        // Back a Tiberium trailer onto a refinery's pad and unload it.
+	MISSION_COLLECT,        // Drive to a soldier pinned by a web and take it aboard as a prisoner.
+	MISSION_DROP_OFF,       // Drive next to a barracks and hand it the prisoners aboard.
 
 	MISSION_COUNT,
 	MISSION_FIRST=0
@@ -75,6 +77,8 @@ constexpr bool Mission_Is_Player_Order(int mission)
 		case MISSION_UNLOAD:
 		case MISSION_HITCH:
 		case MISSION_DELIVER:
+		case MISSION_COLLECT:
+		case MISSION_DROP_OFF:
 			return(true);
 
 		default:

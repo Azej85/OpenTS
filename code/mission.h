@@ -116,6 +116,8 @@ class MissionClass : public ObjectClass
 		virtual int Do_MISSION_PATROL(void);
 		virtual int Do_MISSION_HITCH(void);
 		virtual int Do_MISSION_DELIVER(void);
+		virtual int Do_MISSION_COLLECT(void);
+		virtual int Do_MISSION_DROP_OFF(void);
 
 		virtual void Set_Mission(MissionType mission);
 		static bool Is_Recruitable_Mission(MissionType mission);

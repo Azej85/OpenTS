@@ -18,6 +18,7 @@
 #include "crc.h"
 #include "findmake.h"
 #include "fork/fork.h"
+#include "fork/prisoners.h"
 #include "fork/sidetable.h"
 #include "globals.h"
 #include "house.h"
@@ -30,6 +31,7 @@
 
 
 static constexpr int MAX_WAITING = 8;
+static constexpr int MAX_PRISONERS = 32;
 
 // Frames to wait before a soldier that could not leave tries again.
 static constexpr int RETRY_DELAY = 15;
@@ -43,6 +45,8 @@ struct BarracksTypeData
 	int SpawnZ = 0;
 	int ExitDelay = 0;
 	bool ConvertsInfantry = false;
+	int PrisonerCapacity = 0;
+	InfantryTypeClass * ConvertDefault = nullptr;
 };
 
 
@@ -62,6 +66,11 @@ struct BarracksState
 	// Frame at which the soldier inside becomes ConvertTarget; 0 while nobody is being converted.
 	int ConvertFrame = 0;
 	InfantryTypeClass * ConvertTarget = nullptr;
+
+	// Prisoners wait in limbo under their own owner; the first one becomes its new type at TankFrame.
+	InfantryClass * Prisoners[MAX_PRISONERS] {};
+	int PrisonerCount = 0;
+	int TankFrame = 0;
 };
 
 
@@ -99,7 +108,9 @@ void Barracks_Read_INI(BuildingTypeClass const * type, CCINIClass const & ini)
 	char const * const name = type->Name();
 	if (!ini.Is_Present(name, FORK_INI_KEY("SpawnPoint"))
 		&& !ini.Is_Present(name, FORK_INI_KEY("ExitDelay"))
-		&& !ini.Is_Present(name, FORK_INI_KEY("ConvertsInfantry"))) {
+		&& !ini.Is_Present(name, FORK_INI_KEY("ConvertsInfantry"))
+		&& !ini.Is_Present(name, FORK_INI_KEY("PrisonerCapacity"))
+		&& !ini.Is_Present(name, FORK_INI_KEY("ConvertDefault"))) {
 		return;
 	}
 
@@ -113,6 +124,8 @@ void Barracks_Read_INI(BuildingTypeClass const * type, CCINIClass const & ini)
 	}
 	data.ExitDelay = std::max(0, ini.Get_Int(name, FORK_INI_KEY("ExitDelay"), data.ExitDelay));
 	data.ConvertsInfantry = ini.Get_Bool(name, FORK_INI_KEY("ConvertsInfantry"), data.ConvertsInfantry);
+	data.PrisonerCapacity = std::clamp(ini.Get_Int(name, FORK_INI_KEY("PrisonerCapacity"), data.PrisonerCapacity), 0, MAX_PRISONERS);
+	data.ConvertDefault = TGet_Class(ini, name, FORK_INI_KEY("ConvertDefault"), data.ConvertDefault);
 }
 
 
@@ -128,6 +141,8 @@ void Barracks_Compute_CRC(BuildingTypeClass const * type, CRCEngine & crc)
 	crc(data->SpawnZ);
 	crc(data->ExitDelay);
 	crc(data->ConvertsInfantry);
+	crc(data->PrisonerCapacity);
+	if (data->ConvertDefault != nullptr) crc(data->ConvertDefault->Fetch_ID());
 }
 
 
@@ -304,6 +319,100 @@ int Barracks_Convert_Mission(BuildingClass * barracks)
 }
 
 
+static InfantryTypeClass * Prisoner_Target(BuildingClass const * barracks, InfantryClass const * prisoner)
+{
+	InfantryTypeClass * target = Conversion_Of(prisoner);
+	if (target == nullptr) {
+		BarracksTypeData const * data = Types().Find(barracks->Class);
+		target = data != nullptr ? data->ConvertDefault : nullptr;
+	}
+	return(target);
+}
+
+
+// Turns the first prisoner into its new type once its build time has passed, and queues it to leave.
+static void Convert_Prisoner(BuildingClass * barracks, BarracksState & state)
+{
+	if (state.PrisonerCount == 0) {
+		return;
+	}
+	InfantryClass * prisoner = state.Prisoners[0];
+	InfantryTypeClass * target = Prisoner_Target(barracks, prisoner);
+	if (state.TankFrame == 0) {
+		state.TankFrame = Frame + std::max(1, target->Time_To_Build());
+		return;
+	}
+	if (Frame < state.TankFrame || state.WaitingCount >= MAX_WAITING) {
+		return;
+	}
+	InfantryClass * converted = new InfantryClass(target, barracks->House);
+	if (converted == nullptr) {
+		return;
+	}
+	std::move(state.Prisoners + 1, state.Prisoners + state.PrisonerCount, state.Prisoners);
+	state.Prisoners[--state.PrisonerCount] = nullptr;
+	state.TankFrame = 0;
+	delete prisoner;
+	Enqueue(barracks, converted);
+}
+
+
+/// <summary>
+/// Returns how many more prisoners the barracks takes; 0 for a building without Ext.PrisonerCapacity=.
+/// </summary>
+int Barracks_Prisoner_Room(BuildingClass const * barracks)
+{
+	BarracksTypeData const * data = Types().Find(barracks->Class);
+	if (data == nullptr || data->PrisonerCapacity == 0) {
+		return(0);
+	}
+	BarracksState const * state = States().Find(barracks);
+	return(data->PrisonerCapacity - (state != nullptr ? state->PrisonerCount : 0));
+}
+
+
+/// <summary>
+/// Takes a soldier held in limbo into the barracks' prisoner hold and returns true. Returns false,
+/// and leaves the soldier with the caller, when the hold is full or the soldier has no type to
+/// become.
+/// </summary>
+bool Barracks_Take_Prisoner(BuildingClass * barracks, InfantryClass * prisoner)
+{
+	if (Barracks_Prisoner_Room(barracks) <= 0 || Prisoner_Target(barracks, prisoner) == nullptr) {
+		return(false);
+	}
+	BarracksState & state = States().Fetch(barracks);
+	state.Prisoners[state.PrisonerCount++] = prisoner;
+	return(true);
+}
+
+
+/// <summary>
+/// Puts every soldier the barracks holds back on the map next to it: prisoners under their own
+/// owner, soldiers waiting to leave and a soldier being converted under theirs. Call it while the
+/// barracks is still on the map.
+/// </summary>
+void Barracks_Release_All(BuildingClass * barracks)
+{
+	BarracksState * found = States().Find(barracks);
+	if (found != nullptr) {
+		BarracksState state = *found;
+		*found = BarracksState{};
+		for (int index = 0; index < state.PrisonerCount; index++) {
+			Release_Infantry(state.Prisoners[index], barracks);
+		}
+		for (int index = 0; index < state.WaitingCount; index++) {
+			if (state.Waiting[index]->RTTI == RTTI_INFANTRY) {
+				Release_Infantry((InfantryClass *)state.Waiting[index], barracks);
+			}
+		}
+	}
+	if (Barracks_Accepts(barracks, barracks->Cargo.Attached_Object())) {
+		Release_Infantry((InfantryClass *)barracks->Cargo.Detach_Object(), barracks);
+	}
+}
+
+
 /// <summary>
 /// Sends the first waiting soldier out once its wait has passed. A soldier that cannot leave
 /// yet tries again a little later.
@@ -311,7 +420,11 @@ int Barracks_Convert_Mission(BuildingClass * barracks)
 void Barracks_AI(BuildingClass * barracks)
 {
 	BarracksState * state = States().Find(barracks);
-	if (state == nullptr || state->WaitingCount == 0 || Frame < state->ReleaseFrame) {
+	if (state == nullptr) {
+		return;
+	}
+	Convert_Prisoner(barracks, *state);
+	if (state->WaitingCount == 0 || Frame < state->ReleaseFrame) {
 		return;
 	}
 
@@ -346,10 +459,24 @@ void Barracks_Object_Destroyed(AbstractClass const * object)
 }
 
 
-void Barracks_Detach_All(AbstractClass const * target)
+void Barracks_Detach_All(AbstractClass const * target, bool all)
 {
+	// Soldiers held in limbo leave the lists only when they leave the game.
+	if (!all) {
+		return;
+	}
 	States().For_Each([target](AbstractClass *, BarracksState & state) {
 		int kept = 0;
+		for (int index = 0; index < state.PrisonerCount; index++) {
+			if (state.Prisoners[index] != target) {
+				state.Prisoners[kept++] = state.Prisoners[index];
+			} else if (index == 0) {
+				state.TankFrame = 0;
+			}
+		}
+		std::fill(state.Prisoners + kept, state.Prisoners + MAX_PRISONERS, nullptr);
+		state.PrisonerCount = kept;
+		kept = 0;
 		for (int index = 0; index < state.WaitingCount; index++) {
 			if (state.Waiting[index] != target) {
 				state.Waiting[kept++] = state.Waiting[index];
@@ -372,6 +499,8 @@ void Barracks_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.SpawnZ);
 		s.Serialize(data.ExitDelay);
 		s.Serialize(data.ConvertsInfantry);
+		s.Serialize(data.PrisonerCapacity);
+		s.Serialize(data.ConvertDefault);
 	});
 	Convertibles().Serialize(stream, [](SaveStreamClass & s, ConvertibleTypeData & data) {
 		s.Serialize(data.ConvertsTo);
@@ -382,6 +511,9 @@ void Barracks_Serialize(SaveStreamClass & stream)
 		s.Serialize(state.ReleaseFrame);
 		s.Serialize(state.ConvertFrame);
 		s.Serialize(state.ConvertTarget);
+		s.Serialize(state.Prisoners);
+		s.Serialize(state.PrisonerCount);
+		s.Serialize(state.TankFrame);
 	});
 }
 

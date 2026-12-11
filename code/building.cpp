@@ -2100,6 +2100,8 @@ void BuildingClass::Do_Destruction(TechnoClass *last_contact, TechnoClass *sourc
 	int shakes;
 	int i;
 
+	Barracks_Release_All(this);
+
 	/*
 	**	Destroy all attached objects.
 	*/

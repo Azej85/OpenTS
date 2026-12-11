@@ -132,6 +132,8 @@ int MissionClass::Do_MISSION_RESCUE(void) {return(TICKS_PER_SECOND*30);};
 int MissionClass::Do_MISSION_PATROL(void) {return(TICKS_PER_SECOND*30);};
 int MissionClass::Do_MISSION_HITCH(void) {return(TICKS_PER_SECOND*30);};
 int MissionClass::Do_MISSION_DELIVER(void) {return(TICKS_PER_SECOND*30);};
+int MissionClass::Do_MISSION_COLLECT(void) {return(TICKS_PER_SECOND*30);};
+int MissionClass::Do_MISSION_DROP_OFF(void) {return(TICKS_PER_SECOND*30);};
 
 
 /***********************************************************************************************
@@ -275,6 +277,8 @@ void MissionClass::AI(void)
 			INVOKE(PATROL);
 			INVOKE(HITCH);
 			INVOKE(DELIVER);
+			INVOKE(COLLECT);
+			INVOKE(DROP_OFF);
 
 			case MISSION_STICKY:
 				Timer = Do_MISSION_GUARD();

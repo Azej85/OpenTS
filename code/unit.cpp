@@ -128,6 +128,7 @@
 #include "drive.h"
 #include "fog.h"
 #include "fork/repair_bay.h"
+#include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "fork/driver_kill.h"
@@ -518,6 +519,7 @@ void UnitClass::AI(void)
 	Wreck_AI(this);
 	Immobile_AI(this);
 	Salvage_AI(this);
+	Prisoners_AI(this);
 
 	if (IsSinking) {
 		static Coord _sink_coords[] = {
@@ -1450,6 +1452,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				Explode();
 			}
 			Spill_Tiberium_Cargo(this);
+			Prisoners_Release(this);
 
 			if (Class->IsTrain || Is_Trailer(this) || (FollowingMe != NULL && Is_Trailer(FollowingMe))) {
 				if (IsFollowing) {
@@ -1671,6 +1674,12 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
  *=============================================================================================*/
 bool UnitClass::Active_Click_With(ActionType action, ObjectClass * object, bool is_waypoint)
 {
+	MissionType const prisoner_order = Prisoner_Order(this, object);
+	if (prisoner_order != MISSION_NONE) {
+		Player_Assign_Mission(prisoner_order, NULL, object);
+		return(true);
+	}
+
 	if (What_Action(object, is_waypoint) == ACTION_HITCH) {
 		Player_Assign_Mission(MISSION_HITCH, NULL, object);
 		return(true);
@@ -4566,6 +4575,15 @@ ActionType UnitClass::What_Action(ObjectClass const * object, bool disallow_forc
 		action = ACTION_ENTER;
 	}
 
+	if (House->Is_Player_Commanded()) {
+		MissionType const prisoner_order = Prisoner_Order(this, object);
+		if (prisoner_order == MISSION_COLLECT) {
+			action = ACTION_CAPTURE;
+		} else if (prisoner_order == MISSION_DROP_OFF) {
+			action = ACTION_ENTER;
+		}
+	}
+
 	return(action);
 }
 
@@ -5448,6 +5466,8 @@ void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 			target = &Map[Delivery_Approach_Cell(this, refinery)];
 		}
 	}
+
+	target = Prisoners_Destination(this, target);
 
 	// A deploy order that names a trailer of this vehicle's line drops the line from there; the vehicle stays put.
 	if (Mission == MISSION_UNLOAD || MissionQueue == MISSION_UNLOAD) {

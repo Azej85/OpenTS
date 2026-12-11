@@ -12,6 +12,7 @@
 #include "fork/fork.h"
 
 #include "fork/barracks.h"
+#include "fork/prisoners.h"
 #include "fork/repair_bay.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/driver_kill.h"
@@ -24,7 +25,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 8;
+static constexpr int FORK_SAVE_VERSION = 9;
 
 
 /// <summary>
@@ -40,6 +41,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Immobile_Object_Destroyed(object);
 	Driver_Kill_Object_Destroyed(object);
 	Barracks_Object_Destroyed(object);
+	Prisoners_Object_Destroyed(object);
 }
 
 
@@ -48,10 +50,10 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 /// </summary>
 void Fork_Detach_All(AbstractClass const * target, bool all)
 {
-	(void)all;
 	Trailer_Detach_All(target);
 	Tiberium_Cargo_Detach_All(target);
-	Barracks_Detach_All(target);
+	Barracks_Detach_All(target, all);
+	Prisoners_Detach_All(target, all);
 }
 
 
@@ -75,6 +77,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Driver_Kill_Serialize(stream);
 	Salvage_Serialize(stream);
 	Barracks_Serialize(stream);
+	Prisoners_Serialize(stream);
 }
 
 
@@ -91,4 +94,5 @@ void Fork_Post_Load(void)
 	Immobile_Post_Load();
 	Driver_Kill_Post_Load();
 	Barracks_Post_Load();
+	Prisoners_Post_Load();
 }

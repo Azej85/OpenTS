@@ -57,6 +57,7 @@
 #include "convert.h"
 #include "face.h"
 #include "findmake.h"
+#include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "fork/vehicle_capture.h"
@@ -391,6 +392,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		Immobile_Read_INI(this, ini);
 		Driver_Kill_Read_INI(this, ini);
 		Tiberium_Cargo_Read_INI(this, ini);
+		Prisoners_Read_INI(this, ini);
 		IsLockTurret = !IsTurretEquipped;
 		IsTooBigToFitUnderBridge = ini.Get_Bool(Name(), "TooBigToFitUnderBridge", IsTooBigToFitUnderBridge);
 		IsTotable = ini.Get_Bool(Name(), "Totable", IsTotable);
@@ -547,6 +549,7 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsCarriesCrate);
 	Trailer_Compute_CRC(this, crc);
 	Tiberium_Cargo_Compute_CRC(this, crc);
+	Prisoners_Compute_CRC(this, crc);
 	crc(IsNonVehicle);
 	crc(IsJellyfish);
 	crc(IsLimpetDrone);
