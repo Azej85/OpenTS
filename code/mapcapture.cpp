@@ -41,6 +41,7 @@
 #include "tactical.h"
 #include "tracker.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -68,6 +69,9 @@ namespace MapCapture
 			SeatsType Seats = SeatsType::Observer;
 			AreaType Area = AreaType::Local;
 			int Frames = 0;
+
+			// Above 0, also writes <Output>_<frame>.png every this many frames.
+			int Every = 0;
 		};
 
 		CaptureType Capture;
@@ -122,6 +126,7 @@ namespace MapCapture
 			Capture.Seats = (SeatsType)seats;
 			Capture.Area = (AreaType)area;
 			Capture.Frames = ini.Get_Int(SETTINGS_SECTION, "Frames", Capture.Frames);
+			Capture.Every = std::max(0, ini.Get_Int(SETTINGS_SECTION, "Every", Capture.Every));
 
 			if (Capture.Frames < 0) {
 				Headless::Fail("[%s] Frames=%d is negative.", SETTINGS_SECTION, Capture.Frames);
@@ -353,7 +358,7 @@ namespace MapCapture
 		}
 
 
-		bool Render_And_Write(void)
+		bool Render_And_Write(std::string const & output)
 		{
 			Rect const & local = Map.LocalRect;
 
@@ -386,14 +391,14 @@ namespace MapCapture
 			DSurface const * surface = (DSurface const *)CompositeSurface;
 			unsigned short const * pixels = (unsigned short const *)surface->Get_Buffer();
 
-			RawFileClass file(Capture.Output.c_str());
+			RawFileClass file(output.c_str());
 			if (!Write_PNG_File(file, view.Width, view.Height, surface->Stride(), pixels)) {
 				file.Delete();
-				Headless::Fail("%s could not be written.", Capture.Output.c_str());
+				Headless::Fail("%s could not be written.", output.c_str());
 				return(false);
 			}
 
-			DebugString("MapCapture: wrote %s, %dx%d, from LocalSize %d,%d,%d,%d.\n", Capture.Output.c_str(),
+			DebugString("MapCapture: wrote %s, %dx%d, from LocalSize %d,%d,%d,%d.\n", output.c_str(),
 				view.Width, view.Height, local.X, local.Y, local.Width, local.Height);
 			return(true);
 		}
@@ -486,6 +491,21 @@ namespace MapCapture
 			for (int frame = 0; frame < Capture.Frames && GameActive; frame++) {
 				Fork_Test_Frame(frame);
 				Run_Logic_Frame();
+				if (Capture.Every > 0 && frame % Capture.Every == 0) {
+					LightSourceClass::Process_Lighting(0, true);
+					if (Capture.Shroud == ShroudType::None && !PlayerPtr->IsObserver) {
+						Map.Reveal_The_Map(PlayerPtr, true);
+						Session.ObiWan = 1;
+					}
+					char suffix[32];
+					std::snprintf(suffix, sizeof(suffix), "_%05d.png", frame);
+					std::string output = Capture.Output;
+					std::size_t const dot = output.rfind('.');
+					if (dot != std::string::npos) output.erase(dot);
+					if (!Render_And_Write(output + suffix)) {
+						return(false);
+					}
+				}
 			}
 
 			// The frames commit lighting changes within a wall-clock budget, so any still queued are
@@ -497,7 +517,7 @@ namespace MapCapture
 				Session.ObiWan = 1;
 			}
 
-			return(Render_And_Write());
+			return(Render_And_Write(Capture.Output));
 		}
 
 
