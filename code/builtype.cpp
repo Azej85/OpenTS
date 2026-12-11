@@ -72,6 +72,7 @@
 #include "data.h"
 #include "findmake.h"
 #include "foot.h"
+#include "fork/barracks.h"
 #include "fork/repair_bay.h"
 #include "globals.h"
 #include "house.h"
@@ -1262,6 +1263,7 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 		IsCanTogglePower = ini.Get_Bool(Name(), "TogglePower", IsCanTogglePower);
 		IsCanUnitRepair = ini.Get_Bool(Name(), "UnitRepair", IsCanUnitRepair);
 		Repair_Bay_Read_INI(this, ini);
+		Barracks_Read_INI(this, ini);
 		IsCanUnitReload = ini.Get_Bool(Name(), "UnitReload", IsCanUnitReload);
 		IsDockUnload = ini.Get_Bool(Name(), "DockUnload", IsDockUnload);
 		IsGate = ini.Get_Bool(Name(), "Gate", IsGate);
@@ -1798,6 +1800,7 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsSiloDamage);
 	crc(IsCanUnitRepair);
 	Repair_Bay_Compute_CRC(this, crc);
+	Barracks_Compute_CRC(this, crc);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
 	crc(IsDockUnload);

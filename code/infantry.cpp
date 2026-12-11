@@ -92,6 +92,7 @@
 #include "_surface.h"
 #include "_tactica.h"
 #include "aircraft.h"
+#include "fork/barracks.h"
 #include "fork/trailer.h"
 #include "fork/salvage_ai.h"
 #include "fork/vehicle_capture.h"
@@ -2765,6 +2766,21 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 			} else {
 				action = ACTION_NO_ENTER;
 			}
+		}
+	}
+
+	if (object->RTTI == RTTI_BUILDING && House->Is_Ally(object) && House->Is_Player_Commanded() && Barracks_Accepts((BuildingClass const *)object, this)) {
+		switch (((InfantryClass *)this)->Transmit_Message(RADIO_CAN_LOAD, (RadioClass *)object)) {
+			case RADIO_ROGER:
+				action = ACTION_ENTER;
+				break;
+
+			case RADIO_NEGATIVE:
+				action = ACTION_NO_ENTER;
+				break;
+
+			default:
+				break;
 		}
 	}
 

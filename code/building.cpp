@@ -137,6 +137,7 @@
 #include "event.h"
 #include "factory.h"
 #include "fog.h"
+#include "fork/barracks.h"
 #include "fork/repair_bay.h"
 #include "globals.h"
 #include "goptions.h"
@@ -413,6 +414,12 @@ RadioMessageType BuildingClass::Receive_Message(RadioClass * from, RadioMessageT
 				}
 				return(RADIO_NEGATIVE);
 			}
+			if (Barracks_Accepts(this, from)) {
+				if (!Cargo.Is_Something_Attached() && Mission != MISSION_REPAIR) {
+					return(RADIO_ROGER);
+				}
+				return(RADIO_NEGATIVE);
+			}
 			if ((Class->IsArmory || Class->IsHospital) && from->RTTI == RTTI_INFANTRY) {
 				if (Ammo != 0 && Mission != MISSION_REPAIR) {
 					return(RADIO_ROGER);
@@ -443,7 +450,7 @@ RadioMessageType BuildingClass::Receive_Message(RadioClass * from, RadioMessageT
 			if (Mission == MISSION_DECONSTRUCTION) {
 				return(RADIO_NEGATIVE);
 			}
-			if (Class->IsCanUnitRepair || Class->IsCanUnitReload || Class->IsHospital || Class->IsArmory) {
+			if (Class->IsCanUnitRepair || Class->IsCanUnitReload || Class->IsHospital || Class->IsArmory || Barracks_Accepts(this, from)) {
 				IsReadyToCommence = true;
 				Assign_Mission(MISSION_REPAIR);
 				from->Assign_Mission(MISSION_SLEEP);
@@ -499,7 +506,7 @@ RadioMessageType BuildingClass::Receive_Message(RadioClass * from, RadioMessageT
 				}
 			}
 
-			if (Class->IsHospital || Class->IsArmory) {
+			if (Class->IsHospital || Class->IsArmory || Barracks_Accepts(this, from)) {
 				if (Contact_With_Whom() != from) {
 					if (Transmit_Message(RADIO_NEED_REPAIR) != RADIO_NEGATIVE) {
 						return(RADIO_ROGER);
@@ -1617,6 +1624,7 @@ void BuildingClass::AI(void)
 	*/
 	Animation_AI();
 	Repair_Pads_AI(this);
+	Barracks_AI(this);
 
 	/*
 	**	If now is a good time to act on a new mission, then do so. This process occurs
@@ -2902,6 +2910,13 @@ int BuildingClass::Exit_Object(TechnoClass * base)
 		case RTTI_INFANTRY:
 		case RTTI_UNIT:
 
+			// A held soldier waits in a queue of its own, so a soldier walking in to be converted does not block it.
+			if (Barracks_Hold_Exit(this, base)) {
+				House->Update_Production_Mode(RTTI_INFANTRY);
+				House->BuildInfantry = INFANTRY_NONE;
+				return(2);
+			}
+
 			if (!Class->IsHospital) {
 
 				/*
@@ -3070,9 +3085,11 @@ int BuildingClass::Exit_Object(TechnoClass * base)
 					if (Class->IsNODBarracks && exitcell.X == x + 2 && exitcell.Y == y + 2) {
 						exitcoord = exitcoord + Class->ExitCoordinate;
 					}
+					Barracks_Spawn_Coord(this, exitcoord);
 
 					ScenarioInit++;
 					if (base->Unlimbo(exitcoord, dir)) {
+						Barracks_Place_At_Spawn(this, base);
 
 						// A hospital or armory also exits its infantry here without having produced them.
 						if (Class->ToBuild == RTTI_INFANTRYTYPE) {
@@ -5521,6 +5538,10 @@ int BuildingClass::Do_MISSION_HARVEST(void)
  *=============================================================================================*/
 int BuildingClass::Do_MISSION_REPAIR(void)
 {
+	if (Barracks_Accepts(this, Cargo.Attached_Object())) {
+		return(Barracks_Convert_Mission(this));
+	}
+
 	if (Class->IsConstructionYard) {
 		enum {
 			INITIAL,
