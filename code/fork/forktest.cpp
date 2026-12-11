@@ -35,6 +35,8 @@
 #include "scenario.h"
 #include "unit.h"
 #include "unittype.h"
+#include "warhead.h"
+#include "weapon.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -296,6 +298,11 @@ namespace
 					first->Unselect();
 					DebugString("FTEST f=%d hovertiberium %s on %d,%d placed=%d = action %d mouse %d\n", frame, arg(1).c_str(), (int)found.X, (int)found.Y, (int)placed, (int)action, mouse);
 				}
+			} else if (ok && what == "weapon") {
+				WeaponTypeClass const * weapon = first->PrimaryWeapon;
+				DebugString("FTEST f=%d weapon %s = %s bullet=%d warhead=%s webby=%d\n", frame, arg(1).c_str(), weapon != NULL ? (char const *)weapon->IniName : "-",
+					(int)(weapon != NULL && weapon->Bullet != NULL), weapon != NULL && weapon->WarheadPtr != NULL ? (char const *)weapon->WarheadPtr->IniName : "-",
+					(int)(weapon != NULL && weapon->WarheadPtr != NULL && weapon->WarheadPtr->IsWebby));
 			} else if (ok && what == "action") {
 				TechnoClass * other = Find(arg(2));
 				ok = other != NULL;
