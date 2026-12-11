@@ -24,3 +24,7 @@ MouseType Harvest_Mouse(void);
 // Returns the cursor for an enter action on the object given: the unload cursor when a selected harvester
 // or Tiberium trailer truck would unload there, otherwise the original enter cursor.
 MouseType Enter_Mouse(ObjectClass const * target);
+
+// Returns the cursor for a capture action on the object given: the collect-prisoner cursor when a selected
+// prisoner carrier would take the soldier aboard, otherwise the original enter cursor.
+MouseType Capture_Mouse(ObjectClass const * target);

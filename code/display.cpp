@@ -2053,6 +2053,9 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_CAPTURE:
+				Set_Default_Mouse(Capture_Mouse(object), wsmall);
+				break;
+
 			case ACTION_ENTER_TUNNEL:
 				Set_Default_Mouse(MOUSE_ENTER, wsmall);
 				break;

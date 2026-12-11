@@ -1452,7 +1452,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				Explode();
 			}
 			Spill_Tiberium_Cargo(this);
-			Prisoners_Release(this);
+			Prisoners_Release(this, source);
 
 			if (Class->IsTrain || Is_Trailer(this) || (FollowingMe != NULL && Is_Trailer(FollowingMe))) {
 				if (IsFollowing) {
@@ -1803,6 +1803,11 @@ bool UnitClass::Enter_Idle_Mode(bool initial, bool resume_waypoint)
 
 	// Nor is arriving at the cell east of a refinery the end of a delivery order.
 	if (Mission == MISSION_DELIVER && Delivery_Target(this) != NULL) {
+		return(false);
+	}
+
+	// Nor is arriving at a soldier or at a prisoner dock the end of a collect or drop-off order.
+	if (Prisoner_Order_Running(this)) {
 		return(false);
 	}
 
@@ -5970,6 +5975,7 @@ void UnitClass::Read_INI(CCINIClass const & ini)
 							unit->Enter_Idle_Mode();
 						}
 						source_units[index] = unit;
+						Prisoners_Read_Map_Cargo(unit, ini, entry);
 
 					} else {
 

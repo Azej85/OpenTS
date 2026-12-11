@@ -47,6 +47,9 @@ struct BarracksTypeData
 	bool ConvertsInfantry = false;
 	int PrisonerCapacity = 0;
 	InfantryTypeClass * ConvertDefault = nullptr;
+	bool HasDock = false;
+	int DockX = 0;
+	int DockY = 0;
 };
 
 
@@ -110,7 +113,8 @@ void Barracks_Read_INI(BuildingTypeClass const * type, CCINIClass const & ini)
 		&& !ini.Is_Present(name, FORK_INI_KEY("ExitDelay"))
 		&& !ini.Is_Present(name, FORK_INI_KEY("ConvertsInfantry"))
 		&& !ini.Is_Present(name, FORK_INI_KEY("PrisonerCapacity"))
-		&& !ini.Is_Present(name, FORK_INI_KEY("ConvertDefault"))) {
+		&& !ini.Is_Present(name, FORK_INI_KEY("ConvertDefault"))
+		&& !ini.Is_Present(name, FORK_INI_KEY("PrisonerDock"))) {
 		return;
 	}
 
@@ -126,6 +130,12 @@ void Barracks_Read_INI(BuildingTypeClass const * type, CCINIClass const & ini)
 	data.ConvertsInfantry = ini.Get_Bool(name, FORK_INI_KEY("ConvertsInfantry"), data.ConvertsInfantry);
 	data.PrisonerCapacity = std::clamp(ini.Get_Int(name, FORK_INI_KEY("PrisonerCapacity"), data.PrisonerCapacity), 0, MAX_PRISONERS);
 	data.ConvertDefault = TGet_Class(ini, name, FORK_INI_KEY("ConvertDefault"), data.ConvertDefault);
+	if (ini.Is_Present(name, FORK_INI_KEY("PrisonerDock"))) {
+		TPoint2D<int> const dock = ini.Get_Point(name, FORK_INI_KEY("PrisonerDock"), TPoint2D<int>(data.DockX, data.DockY));
+		data.DockX = dock.X;
+		data.DockY = dock.Y;
+		data.HasDock = true;
+	}
 }
 
 
@@ -143,6 +153,9 @@ void Barracks_Compute_CRC(BuildingTypeClass const * type, CRCEngine & crc)
 	crc(data->ConvertsInfantry);
 	crc(data->PrisonerCapacity);
 	if (data->ConvertDefault != nullptr) crc(data->ConvertDefault->Fetch_ID());
+	crc(data->HasDock);
+	crc(data->DockX);
+	crc(data->DockY);
 }
 
 
@@ -354,6 +367,21 @@ static void Convert_Prisoner(BuildingClass * barracks, BarracksState & state)
 	state.TankFrame = 0;
 	delete prisoner;
 	Enqueue(barracks, converted);
+}
+
+
+/// <summary>
+/// Returns the cell a prisoner carrier backs onto to hand over its prisoners, from the type's
+/// Ext.PrisonerDock= offset in cells from the building's top cell; CELL_NONE when the type has none.
+/// </summary>
+Cell Barracks_Prisoner_Dock(BuildingClass const * barracks)
+{
+	BarracksTypeData const * data = Types().Find(barracks->Class);
+	if (data == nullptr || !data->HasDock) {
+		return(CELL_NONE);
+	}
+	Cell const origin = barracks->Get_Cell();
+	return(Cell(origin.X + data->DockX, origin.Y + data->DockY));
 }
 
 

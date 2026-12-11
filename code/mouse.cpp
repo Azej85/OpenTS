@@ -748,6 +748,7 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 	{70,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_UNLOAD
 	{80,	1,		0,		-1,		HSCNR,	HSCNR},	// MOUSE_NO_HITCH_KINGPIN
 	{81,	1,		0,		-1,		HSCNR,	HSCNR},	// MOUSE_NO_HITCH_DRAWBAR
+	{82,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_COLLECT_PRISONER
 };
 
 
@@ -756,7 +757,7 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 /// the nearest original cursor when that file is absent or lacks the cursor's frames; a
 /// coupling-specific hitch cursor falls back to the universal hitch cursor first, and an
 /// unhitch cursor falls back to the deploy cursor, the harvest cursor to the attack cursor, the unload
-/// cursor to the enter cursor, and a coupling-mismatch cursor to the no-move cursor.
+/// and collect-prisoner cursors to the enter cursor, and a coupling-mismatch cursor to the no-move cursor.
 /// </summary>
 MouseType MouseClass::Available_Mouse(MouseType mouse)
 {
@@ -776,7 +777,7 @@ MouseType MouseClass::Available_Mouse(MouseType mouse)
 	if (mouse == MOUSE_HARVEST) {
 		return(MOUSE_CAN_ATTACK);
 	}
-	if (mouse == MOUSE_UNLOAD) {
+	if (mouse == MOUSE_UNLOAD || mouse == MOUSE_COLLECT_PRISONER) {
 		return(MOUSE_ENTER);
 	}
 	if (mouse == MOUSE_NO_HITCH_KINGPIN || mouse == MOUSE_NO_HITCH_DRAWBAR) {

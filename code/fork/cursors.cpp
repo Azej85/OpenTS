@@ -16,6 +16,7 @@
 #include "builtype.h"
 #include "ccini.h"
 #include "fork/fork.h"
+#include "fork/prisoners.h"
 #include "globals.h"
 #include "unit.h"
 #include "unittype.h"
@@ -55,7 +56,7 @@ MouseType Harvest_Mouse(void)
 
 /// <summary>
 /// Returns the unload cursor when a selected harvester would unload at the target refinery or a selected
-/// truck would deliver its Tiberium trailer there; any other enter action keeps the original enter cursor.
+/// truck would deliver its Tiberium trailer there or a prisoner carrier would hand over its prisoners; any other enter action keeps the original enter cursor.
 /// </summary>
 MouseType Enter_Mouse(ObjectClass const * target)
 {
@@ -69,8 +70,24 @@ MouseType Enter_Mouse(ObjectClass const * target)
 			continue;
 		}
 		UnitClass const * unit = (UnitClass const *)object;
-		if ((refinery && unit->Class->IsToHarvest) || unit->Can_Deliver_To(target)) {
+		if ((refinery && unit->Class->IsToHarvest) || unit->Can_Deliver_To(target) || Prisoner_Order(unit, target) == MISSION_DROP_OFF) {
 			return(MOUSE_UNLOAD);
+		}
+	}
+	return(MOUSE_ENTER);
+}
+
+
+/// <summary>
+/// Returns the collect-prisoner cursor when a selected prisoner carrier would take aboard the soldier
+/// under the mouse; any other capture action keeps the original enter cursor.
+/// </summary>
+MouseType Capture_Mouse(ObjectClass const * target)
+{
+	for (int index = 0; target != NULL && index < CurrentObject.Count(); index++) {
+		ObjectClass const * object = CurrentObject[index];
+		if (object != NULL && object->RTTI == RTTI_UNIT && Prisoner_Order((UnitClass const *)object, target) == MISSION_COLLECT) {
+			return(MOUSE_COLLECT_PRISONER);
 		}
 	}
 	return(MOUSE_ENTER);

@@ -23,6 +23,7 @@
 #include "dbgprint.h"
 #include "fork/cursors.h"
 #include "fork/immobile.h"
+#include "fork/prisoners.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "house.h"
@@ -168,11 +169,11 @@ namespace
 				reach = delta.Length();
 				bend = (signed char)(unit->PrimaryFacing.Current().As_Dir256() - puller->PrimaryFacing.Current().As_Dir256());
 			}
-			DebugString("FTEST f=%d %s house=%s pos=%d,%d,%d face=%d limbo=%d following=%d puller=%s pulls=%s hitchtarget=%s mission=%d str=%d reach=%d bend=%d status=%d moving=%d navcom=%d\n",
+			DebugString("FTEST f=%d %s house=%s pos=%d,%d,%d face=%d limbo=%d following=%d puller=%s pulls=%s hitchtarget=%s mission=%d str=%d reach=%d bend=%d status=%d moving=%d navcom=%d prisoners=%d\n",
 				frame, Name_Of(unit).c_str(), (char const *)unit->House->Class->IniName,
 				unit->PositionCoord.X, unit->PositionCoord.Y, unit->PositionCoord.Z, (int)unit->PrimaryFacing.Current().As_Dir256(),
 				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
-				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend, unit->Status, (int)unit->Locomotion->Is_Moving(), (int)(unit->NavCom != NULL));
+				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend, unit->Status, (int)unit->Locomotion->Is_Moving(), (int)(unit->NavCom != NULL), Prisoners_Held(unit));
 		}
 		for (int i = 0; i < Infantry.Count(); i++) {
 			InfantryClass const * soldier = Infantry[i];
@@ -265,6 +266,7 @@ namespace
 						: action == ACTION_TOTE ? (int)Tote_Mouse()
 						: action == ACTION_UNHITCH || action == ACTION_SELF ? (int)Unhitch_Mouse(other)
 						: action == ACTION_ENTER ? (int)Enter_Mouse(other)
+						: action == ACTION_CAPTURE ? (int)Capture_Mouse(other)
 						: action == ACTION_HARVEST ? (int)Harvest_Mouse() : -1;
 					first->Unselect();
 					DebugString("FTEST f=%d hover %s on %s = action %d mouse %d\n", frame, arg(1).c_str(), arg(2).c_str(), (int)action, mouse);

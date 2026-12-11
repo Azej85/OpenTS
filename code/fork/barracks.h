@@ -32,6 +32,7 @@ class TechnoClass;
  *   Ext.ExitDelay=N          game frames a soldier waits inside while PreProductionAnim plays
  *   Ext.ConvertsInfantry=yes allied infantry with Ext.ConvertsTo= may enter and leave as that type
  *   Ext.PrisonerCapacity=N   prisoners the barracks holds and converts one after another
+ *   Ext.PrisonerDock=X,Y     cell, counted from the top cell, where a prisoner carrier backs up to unload
  *   Ext.ConvertDefault=TYPE  what a prisoner becomes whose type has no Ext.ConvertsTo=
  * Infantry keys:
  *   Ext.ConvertsTo=TYPE      what a converting barracks makes of this soldier
@@ -49,6 +50,7 @@ bool Barracks_Accepts(BuildingClass const * barracks, AbstractClass const * obje
 int Barracks_Convert_Mission(BuildingClass * barracks);
 void Barracks_AI(BuildingClass * barracks);
 int Barracks_Prisoner_Room(BuildingClass const * barracks);
+Cell Barracks_Prisoner_Dock(BuildingClass const * barracks);
 bool Barracks_Take_Prisoner(BuildingClass * barracks, InfantryClass * prisoner);
 void Barracks_Release_All(BuildingClass * barracks);
 
