@@ -45,6 +45,9 @@ static constexpr int SCAN_INTERVAL = 15;
 // A carrier fills at most this many trailers behind it.
 static constexpr int MAX_CARS = 8;
 
+// A carrier waiting for an occupied prisoner dock stops this far from it, in leptons.
+static constexpr int QUEUE_DISTANCE = CELL_LEPTON * 4;
+
 
 struct PrisonerTypeData
 {
@@ -62,6 +65,9 @@ struct PrisonerState
 
 	// Where the vehicle last loaded a prisoner; it drives back there after a drop-off.
 	Cell Home = CELL_NONE;
+
+	// The frame the drop-off order was given; the earliest order at a dock unloads first.
+	long Ticket = 0;
 };
 
 
@@ -226,7 +232,11 @@ AbstractClass * Prisoners_Destination(UnitClass * unit, AbstractClass * target)
 	if (collect && Can_Collect(unit, object)) {
 		States().Fetch(unit).Target = (TechnoClass *)object;
 	} else if (drop_off && Can_Drop_Off(unit, object)) {
-		States().Fetch(unit).Target = (TechnoClass *)object;
+		PrisonerState & state = States().Fetch(unit);
+		if (state.Target != object || state.Ticket == 0) {
+			state.Ticket = Frame + 1;
+		}
+		state.Target = (TechnoClass *)object;
 		Cell const dock = Barracks_Prisoner_Dock((BuildingClass const *)object);
 		if (dock != CELL_NONE) {
 			return(&Map[dock]);
@@ -263,6 +273,29 @@ static void Order(UnitClass * unit, MissionType mission, AbstractClass * target)
 	unit->Assign_Mission(mission);
 	unit->Assign_Destination(target);
 	unit->Commence();
+}
+
+
+// Counts the carriers ordered to the same dock earlier than this one that have not finished unloading.
+static int Ahead_In_Queue(UnitClass const * unit, BuildingClass const * barracks)
+{
+	PrisonerState const * mine = States().Find(unit);
+	long const ticket = mine != nullptr ? mine->Ticket : 0;
+	int ahead = 0;
+	for (int index = 0; index < Units.Count(); index++) {
+		UnitClass const * other = Units[index];
+		if (other == unit || !other->IsActive || other->IsInLimbo || other->Mission != MISSION_DROP_OFF) {
+			continue;
+		}
+		PrisonerState const * state = States().Find(other);
+		if (state == nullptr || state->Target != barracks) {
+			continue;
+		}
+		if (state->Ticket < ticket || (state->Ticket == ticket && other->Fetch_ID() < unit->Fetch_ID())) {
+			ahead++;
+		}
+	}
+	return(ahead);
 }
 
 
@@ -338,6 +371,20 @@ int UnitClass::Do_MISSION_DROP_OFF(void)
 
 	Cell const dock = Barracks_Prisoner_Dock(barracks);
 	if (dock != CELL_NONE) {
+		// Carriers queue for an occupied dock and drive in one at a time, in the order they were sent.
+		if (state.Ticket == 0) {
+			state.Ticket = Frame + 1;
+		}
+		if (Ahead_In_Queue(this, barracks) > 0) {
+			if (Distance(&Map[dock]) <= QUEUE_DISTANCE) {
+				if (NavCom != NULL) {
+					Assign_Destination(NULL);
+				}
+			} else if (NavCom == NULL && !Locomotion->Is_Moving()) {
+				Assign_Destination(&Map[dock]);
+			}
+			return(TICKS_PER_SECOND / 2);
+		}
 		if (Get_Cell() != dock || Locomotion->Is_Moving()) {
 			if (NavCom == NULL && !Locomotion->Is_Moving()) {
 				Assign_Destination(&Map[dock]);
@@ -374,10 +421,19 @@ int UnitClass::Do_MISSION_DROP_OFF(void)
 		std::fill(held->Prisoners + kept, held->Prisoners + MAX_PRISONERS, nullptr);
 		held->Count = kept;
 	});
-	state.Target = nullptr;
+	PrisonerState & done = States().Fetch(this);
+	done.Target = nullptr;
+	done.Ticket = 0;
 
-	if (state.Home != CELL_NONE) {
-		Order(this, MISSION_MOVE, &Map[state.Home]);
+	Cell home = done.Home;
+	if (home == CELL_NONE && dock != CELL_NONE) {
+		// A carrier with nowhere to return to clears the dock for the next one in the queue.
+		Cell const middle = barracks->Center_Coord().As_Cell();
+		Cell const ahead(dock.X + 3 * ((dock.X > middle.X) - (dock.X < middle.X)), dock.Y + 3 * ((dock.Y > middle.Y) - (dock.Y < middle.Y)));
+		home = Map.Nearby_Location(ahead, Techno_Type_Class()->Speed, Map.Get_Cell_Zone(Get_Cell()));
+	}
+	if (home != CELL_NONE) {
+		Order(this, MISSION_MOVE, &Map[home]);
 	} else {
 		Enter_Idle_Mode();
 	}
@@ -570,6 +626,7 @@ void Prisoners_Serialize(SaveStreamClass & stream)
 		s.Serialize(state.Count);
 		s.Serialize(state.Target);
 		s.Serialize(state.Home);
+		s.Serialize(state.Ticket);
 	});
 }
 
