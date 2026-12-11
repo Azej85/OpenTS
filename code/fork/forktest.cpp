@@ -178,9 +178,9 @@ namespace
 			for (int j = 0; j < i; j++) {
 				if (Infantry[j]->Class == soldier->Class) number++;
 			}
-			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d mission=%d\n", frame, (char const *)soldier->Class->IniName, number,
+			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d limbo=%d mission=%d\n", frame, (char const *)soldier->Class->IniName, number,
 				(char const *)soldier->House->Class->IniName, soldier->PositionCoord.X, soldier->PositionCoord.Y, soldier->PositionCoord.Z,
-				(int)soldier->Mission);
+				soldier->IsInLimbo, (int)soldier->Mission);
 		}
 	}
 
@@ -202,7 +202,8 @@ namespace
 			ok = Queue_Exit();
 		} else if (what == "exit") {
 			BuildingClass * factory = dynamic_cast<BuildingClass *>(Find(arg(1)));
-			UnitTypeClass * type = UnitTypeClass::Find_Or_Make(arg(2).c_str());
+			InfantryType const soldier = InfantryTypeClass::From_Name(arg(2).c_str());
+			TechnoTypeClass const * type = soldier != INFANTRY_NONE ? (TechnoTypeClass const *)InfantryTypes[soldier] : UnitTypeClass::Find_Or_Make(arg(2).c_str());
 			ok = factory != NULL && type != NULL;
 			if (ok) {
 				TechnoClass * made = (TechnoClass *)type->Create_One_Of(factory->House);
