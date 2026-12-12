@@ -5470,6 +5470,11 @@ void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 		target = NULL;
 	}
 
+	// A trailer moves only behind the vehicle pulling it.
+	if (target != NULL && Is_Trailer(this) && !IsFollowing) {
+		target = NULL;
+	}
+
 	// A hitch order names the trailer; the vehicle heads for the cell ahead of it.
 	if (target != NULL && (Mission == MISSION_HITCH || MissionQueue == MISSION_HITCH)) {
 		UnitClass * trailer = dynamic_cast<UnitClass *>(target);
