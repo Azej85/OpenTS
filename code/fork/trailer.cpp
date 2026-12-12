@@ -27,6 +27,7 @@
 #include "matrix3d.h"
 #include "savestream.h"
 #include "sun.h"
+#include "techtype.h"
 #include "tactical.h"
 #include "tube.hh"
 #include "unit.h"
@@ -61,6 +62,12 @@ struct TrailerTypeData
 
 	// Mask of CouplingType values; -1 when the INI names no hitch, so the vehicle carries the one its trailer type needs.
 	int Hitches = -1;
+
+	// The only vehicle types that may couple a trailer of this type; empty lets any vehicle with the matching hitch couple it.
+	std::vector<UnitTypeClass *> TowedBy;
+
+	// The only trailer types a vehicle of this type may couple; empty lets it couple any trailer its hitches fit.
+	std::vector<UnitTypeClass *> TowsOnly;
 };
 
 
@@ -674,26 +681,41 @@ static bool Free_To_Hitch(UnitClass const * vehicle, UnitClass const * trailer)
 }
 
 
+static bool Hitch_Fits(UnitClass const * vehicle, UnitClass const * trailer)
+{
+	TrailerTypeData const & data = Trailer_Data(trailer);
+	if ((Hitch_Couplings(vehicle->Class) & data.Coupling) == 0) {
+		return(false);
+	}
+	if (!data.TowedBy.empty() && std::find(data.TowedBy.begin(), data.TowedBy.end(), vehicle->Class) == data.TowedBy.end()) {
+		return(false);
+	}
+	std::vector<UnitTypeClass *> const & only = Type_Data(vehicle->Class).TowsOnly;
+	return(only.empty() || std::find(only.begin(), only.end(), trailer->Class) != only.end());
+}
+
+
 /// <summary>
 /// Returns whether this vehicle may couple the given trailer: the vehicle carries the hitch the
 /// trailer's coupling needs (a fifth wheel for a semitrailer, a tow hook for a drawbar trailer),
-/// it pulls nothing and is not pulled, and the trailer stands free on the map. A free trailer of
-/// any house may be coupled; coupling makes it this vehicle's house's.
+/// its type is on the trailer's Ext.TowedBy= list when the trailer has one, the trailer's type is on
+/// the vehicle's Ext.TowsOnly= list when the vehicle has one, it pulls nothing and
+/// is not pulled, and the trailer stands free on the map. A free trailer of any house may be
+/// coupled; coupling makes it this vehicle's house's.
 /// </summary>
 bool UnitClass::Can_Hitch(UnitClass const * trailer) const
 {
-	return(Free_To_Hitch(this, trailer) && (Hitch_Couplings(Class) & Trailer_Data(trailer).Coupling) != 0);
+	return(Free_To_Hitch(this, trailer) && Hitch_Fits(this, trailer));
 }
 
 
 /// <summary>
 /// Returns whether this vehicle carries a hitch and would couple the given trailer if that hitch
-/// matched the trailer's coupling.
+/// matched the trailer's coupling and the Ext.TowedBy= and Ext.TowsOnly= lists allowed the pair.
 /// </summary>
 bool UnitClass::Lacks_Hitch_For(UnitClass const * trailer) const
 {
-	int const hitches = Hitch_Couplings(Class);
-	return(hitches != 0 && Free_To_Hitch(this, trailer) && (hitches & Trailer_Data(trailer).Coupling) == 0);
+	return(Hitch_Couplings(Class) != 0 && Free_To_Hitch(this, trailer) && !Hitch_Fits(this, trailer));
 }
 
 
@@ -930,16 +952,32 @@ void UnitClass::Drag_Trailers(void)
 }
 
 
+static void Read_Unit_Types(CCINIClass const & ini, char const * name, char const * key, std::vector<UnitTypeClass *> & types)
+{
+	if (!ini.Is_Present(name, key)) {
+		return;
+	}
+	TypeList<TechnoTypeClass *> const list = ini.Get_TechnoType_List(name, key, TypeList<TechnoTypeClass *>());
+	types.clear();
+	for (int index = 0; index < list.Count(); index++) {
+		if (list[index] != nullptr && list[index]->What_Am_I() == RTTI_UNITTYPE) {
+			types.push_back((UnitTypeClass *)list[index]);
+		}
+	}
+}
+
+
 /// <summary>
 /// Reads Ext.IsTrailer=, Ext.TruckTrailer=, Ext.HitchOffset=, Ext.KingpinOffset=, Ext.Coupling=, Ext.MaxBend=,
-/// Ext.FifthWheel= and Ext.TowHook=. A key the INI omits keeps the value an earlier INI gave the type.
+/// Ext.FifthWheel=, Ext.TowHook=, Ext.TowedBy= and Ext.TowsOnly=. Both lists name vehicle types; names of other kinds are ignored. A key the INI omits keeps the value an earlier INI gave the type.
 /// A trailer type loses its select, move, attack and feedback voices.
 /// </summary>
 void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 {
 	static char const * const _keys[] = {
 		FORK_INI_KEY("IsTrailer"), FORK_INI_KEY("TruckTrailer"), FORK_INI_KEY("HitchOffset"), FORK_INI_KEY("KingpinOffset"),
-		FORK_INI_KEY("Coupling"), FORK_INI_KEY("MaxBend"), FORK_INI_KEY("FifthWheel"), FORK_INI_KEY("TowHook")
+		FORK_INI_KEY("Coupling"), FORK_INI_KEY("MaxBend"), FORK_INI_KEY("FifthWheel"), FORK_INI_KEY("TowHook"),
+		FORK_INI_KEY("TowedBy"), FORK_INI_KEY("TowsOnly")
 	};
 	char const * const name = type->Name();
 	bool present = false;
@@ -982,6 +1020,8 @@ void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 		}
 		data.Hitches = hitches;
 	}
+	Read_Unit_Types(ini, name, FORK_INI_KEY("TowedBy"), data.TowedBy);
+	Read_Unit_Types(ini, name, FORK_INI_KEY("TowsOnly"), data.TowsOnly);
 }
 
 
@@ -998,6 +1038,12 @@ void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc)
 	crc(data->Coupling);
 	crc(data->Hitches);
 	crc(data->MaxBend);
+	for (UnitTypeClass const * tower : data->TowedBy) {
+		crc(tower->Fetch_ID());
+	}
+	for (UnitTypeClass const * towed : data->TowsOnly) {
+		crc(towed->Fetch_ID());
+	}
 }
 
 
@@ -1025,6 +1071,8 @@ void Trailer_Detach_All(AbstractClass const * target)
 		if (data.TrailerType == target) {
 			data.TrailerType = nullptr;
 		}
+		std::erase(data.TowedBy, target);
+		std::erase(data.TowsOnly, target);
 	});
 }
 
@@ -1039,6 +1087,16 @@ void Trailer_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.Coupling);
 		s.Serialize(data.MaxBend);
 		s.Serialize(data.Hitches);
+		for (std::vector<UnitTypeClass *> * list : {&data.TowedBy, &data.TowsOnly}) {
+			int count = (int)list->size();
+			s.Serialize(count);
+			if (s.Is_Loading() && !s.Reserve(*list, count)) {
+				return;
+			}
+			for (UnitTypeClass * & type : *list) {
+				s.Serialize(type);
+			}
+		}
 	});
 }
 
