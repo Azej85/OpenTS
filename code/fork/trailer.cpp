@@ -19,6 +19,7 @@
 #include "crc.h"
 #include "findmake.h"
 #include "fork/fork.h"
+#include "fork/footprint.h"
 #include "fork/sidetable.h"
 #include "fork/wreck.h"
 #include "globals.h"
@@ -461,14 +462,50 @@ int Coupled_Length(UnitClass const * leader)
 
 
 /// <summary>
-/// Returns the point where this vehicle's trailer is coupled: HitchOffset behind its centre.
+/// Returns the direction a vehicle pulling a trailer curves into after one cell straight on, when its path asks it to
+/// face another way: 45 degrees toward the wanted direction, so it turns along an arc instead of on the spot.
+/// It returns FACING_NONE when the vehicle pulls nothing, already faces the wanted way, lies within two cells of its
+/// destination, or cannot enter the cell straight ahead.
+/// </summary>
+FacingType Trailer_Arc_Facing(FootClass * object, FacingType wanted, Coord const & destination)
+{
+	UnitClass * unit = dynamic_cast<UnitClass *>(object);
+	if (unit == nullptr || unit->FollowingMe == nullptr || !Is_Trailer(unit->FollowingMe) || wanted < FACING_FIRST || wanted >= FACING_COUNT) {
+		return(FACING_NONE);
+	}
+	if (unit->PrimaryFacing.Is_Rotating()) {
+		return(FACING_NONE);
+	}
+	FacingType const facing = unit->PrimaryFacing.Current().As_Dir8();
+	int const turn = ((wanted - facing) + FACING_COUNT) % FACING_COUNT;
+	if (turn == 0 || destination == COORD_NONE || unit->Distance(destination) < 2 * CELL_LEPTON_W) {
+		return(FACING_NONE);
+	}
+	Cell const cell = Adjacent_Cell(unit->Get_Cell(), facing);
+	if (!Map.In_Radar(cell)) {
+		return(FACING_NONE);
+	}
+	unit->Mark(MARK_UP);
+	MoveType const move = unit->Can_Enter_Cell(&Map[cell], facing, unit->Get_Cell_Height());
+	unit->Mark(MARK_DOWN);
+	if (move != MOVE_OK) {
+		return(FACING_NONE);
+	}
+	return((FacingType)((facing + (turn <= FACING_COUNT / 2 ? 1 : FACING_COUNT - 1)) % FACING_COUNT));
+}
+
+
+/// <summary>
+/// Returns the point where this vehicle's trailer is coupled: HitchOffset behind the middle of its body as
+/// drawn, which for a vehicle with Ext.Footprint= may lie off its centre.
 /// </summary>
 Coord UnitClass::Hitch_Coord(void) const
 {
+	Coord const body = PositionCoord + Footprint_Render_Offset(this);
 	if (Type_Data(Class).HitchOffset == 0) {
-		return(PositionCoord);
+		return(body);
 	}
-	return(Move_Coord(PositionCoord, PrimaryFacing.Current().Right_180(), Type_Data(Class).HitchOffset));
+	return(Move_Coord(body, PrimaryFacing.Current().Right_180(), Type_Data(Class).HitchOffset));
 }
 
 
@@ -727,7 +764,7 @@ Coord UnitClass::Hitch_Spot(UnitClass const * trailer) const
 {
 	DirType const face = trailer->PrimaryFacing.Current();
 	Coord const kingpin = Move_Coord(trailer->PositionCoord, face, Kingpin_Distance(trailer));
-	return(Move_Coord(kingpin, face, Type_Data(Class).HitchOffset));
+	return(Move_Coord(kingpin, face, Type_Data(Class).HitchOffset) - Footprint_Render_Offset(this));
 }
 
 

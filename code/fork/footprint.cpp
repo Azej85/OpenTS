@@ -18,6 +18,7 @@
 #include "cell.h"
 #include "fork/fork.h"
 #include "fork/sidetable.h"
+#include "fork/trailer.h"
 #include "iloco.h"
 #include "inline.h"
 #include "rules.h"
@@ -112,8 +113,8 @@ void Body_Center(FacingType facing, FootprintTypeData const & data, double & x, 
 
 
 // Cells whose middles lie inside a width by length body facing the given direction, around the body
-// middle Body_Center gives for the center cell.
-std::vector<Cell> Cells_At(Cell const & center, FacingType facing, FootprintTypeData const & data)
+// middle Body_Center gives for the center cell, or around the center cell's middle for a trailer.
+std::vector<Cell> Cells_At(Cell const & center, FacingType facing, FootprintTypeData const & data, bool trailer)
 {
 	Cell const ahead = Adjacent_Cell(Cell(0, 0), facing);
 	Cell const right = Adjacent_Cell(Cell(0, 0), (FacingType)((facing + 2) & 7));
@@ -121,7 +122,9 @@ std::vector<Cell> Cells_At(Cell const & center, FacingType facing, FootprintType
 	double const right_length = std::sqrt((double)(right.X * right.X + right.Y * right.Y));
 	double body_x = 0.0;
 	double body_y = 0.0;
-	Body_Center(facing, data, body_x, body_y);
+	if (!trailer) {
+		Body_Center(facing, data, body_x, body_y);
+	}
 	int const reach = (std::max(data.Width, data.Length) + 2) / 2 + 1;
 	std::vector<Cell> cells;
 	for (int dy = -reach; dy <= reach; dy++) {
@@ -205,7 +208,7 @@ MoveType Footprint_Can_Enter_Cell(FootClass const * object, CellClass const * ce
 	}
 
 	MoveType result = MOVE_OK;
-	for (Cell const & body : Cells_At(cell->CellID, facing, *data)) {
+	for (Cell const & body : Cells_At(cell->CellID, facing, *data, Is_Trailer(unit))) {
 		if (body == cell->CellID) {
 			continue;
 		}
@@ -234,18 +237,29 @@ MoveType Footprint_Can_Enter_Cell(FootClass const * object, CellClass const * ce
 /// Returns how far, in leptons, the vehicle is drawn from its center so its body covers the cells it holds.
 /// A vehicle with both sides even is always drawn half a cell right and down the map axes, and one with
 /// both sides odd on its center, so it turns on one spot. One with a single even side is drawn half a cell
-/// off along a map axis and on its center on a diagonal. A vehicle without Ext.Footprint= is not moved.
+/// off along a map axis and on its center on a diagonal. A trailer, whose centre its hitch places, and a
+/// vehicle without Ext.Footprint= are not moved.
 /// </summary>
 Coord Footprint_Render_Offset(UnitClass const * unit)
 {
 	FootprintTypeData const * data = Data_Of(unit);
-	if (data == nullptr) {
+	if (data == nullptr || Is_Trailer(unit)) {
 		return(Coord(0, 0, 0));
 	}
 	double x = 0.0;
 	double y = 0.0;
 	Body_Center(unit->PrimaryFacing.Current().As_Dir8(), *data, x, y);
 	return(Coord((int)(x * CELL_LEPTON_W), (int)(y * CELL_LEPTON_W), 0));
+}
+
+
+/// <summary>
+/// Returns whether a shape vehicle with Ext.Footprint= draws its shadow before its body, so a shadow that lies
+/// under the body darkens only the ground around it.
+/// </summary>
+bool Footprint_Shadow_Below(UnitClass const * unit)
+{
+	return(Data_Of(unit) != nullptr);
 }
 
 
@@ -264,7 +278,7 @@ void Footprint_AI(UnitClass * unit)
 		return;
 	}
 
-	std::vector<Cell> cells = Cells_At(unit->Get_Cell(), unit->PrimaryFacing.Current().As_Dir8(), *data);
+	std::vector<Cell> cells = Cells_At(unit->Get_Cell(), unit->PrimaryFacing.Current().As_Dir8(), *data, Is_Trailer(unit));
 	bool const moving = unit->Locomotion != nullptr && unit->Locomotion->Is_Moving();
 	auto found = Held_By_Unit().find(unit);
 	if (found != Held_By_Unit().end() && found->second == cells) {

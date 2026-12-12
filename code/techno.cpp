@@ -163,6 +163,7 @@
 #include "draw.h"
 #include "dsurface.h"
 #include "fog.h"
+#include "fork/footprint.h"
 #include "fork/selection_box.h"
 #include "fork/trailer.h"
 #include "globals.h"
@@ -6125,6 +6126,10 @@ void TechnoClass::Techno_Draw_Object(ShapeSet const * shapefile, int shapenum, P
 
 		switch (visual) {
 			case VISUAL_NORMAL:
+				if (shadow && RTTI == RTTI_UNIT && Footprint_Shadow_Below((UnitClass const *)this)) {
+					Draw_Shape(*LogicalSurface, *converter, shapefile, shapenum + shapefile->Get_Count() / 2, drawpoint, rect, ShapeFlags_Type(flags|SHAPE_DARKEN|SHAPE_CENTER|SHAPE_WIN_REL), NULL, -4 - TacticalMap->Z_Lepton_To_Pixel(Height));
+					shadow = false;
+				}
 				Draw_Shape(*LogicalSurface, *converter, shapefile, shapenum, drawpoint, rect, ShapeFlags_Type(flags|SHAPE_CENTER|SHAPE_WIN_REL), NULL, zadjust - 2, zgrad, brightness, zshape, zoff);
 				if (shadow) {
 					zadjust = -2 - TacticalMap->Z_Lepton_To_Pixel(Height);

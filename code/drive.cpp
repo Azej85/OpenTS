@@ -63,6 +63,7 @@
 #include "cell.h"
 #include "detmath.h"
 #include "foot.h"
+#include "fork/trailer.h"
 #include "globals.h"
 #include "house.h"
 #include "infantry.h"
@@ -1524,6 +1525,20 @@ bool DriveLocomotionClass::Start_Of_Move(bool & stop_processing, bool retry, boo
 		return(false);
 	}
 
+	// A vehicle pulling a trailer drives straight on into a 45-degree curve instead of turning on the spot, then plans again.
+	bool arc_step = false;
+	if (LinkedTo->Is_Ready_To_Move()) {
+		FacingType const arc = Trailer_Arc_Facing(LinkedTo, facing, DestinationCoord);
+		if (arc != FACING_NONE) {
+			facing = LinkedTo->PrimaryFacing.Current().As_Dir8();
+			std::fill(std::begin(LinkedTo->Path), std::end(LinkedTo->Path), FACING_NONE);
+			LinkedTo->Path[0] = facing;
+			LinkedTo->Path[1] = arc;
+			LinkedTo->PathDelay = 0;
+			arc_step = true;
+		}
+	}
+
 	/*
 	**	Determine the coordinate of the next cell to move into.
 	*/
@@ -1773,7 +1788,7 @@ bool DriveLocomotionClass::Start_Of_Move(bool & stop_processing, bool retry, boo
 		*/
 		FacingType nextface = LinkedTo->Path[1];
 		if (nextface == FACING_NONE) {
-			if (LinkedTo->Distance(DestinationCoord) > 2 * CELL_LEPTON) {
+			if (!arc_step && LinkedTo->Distance(DestinationCoord) > 2 * CELL_LEPTON) {
 
 				/*
 				 * The end of the path was reached but the destination is still far away.

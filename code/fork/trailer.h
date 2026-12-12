@@ -10,11 +10,14 @@
 
 #pragma once
 
+#include "facing.hh"
 #include "mouse.hh"
 
 class AbstractClass;
+class FootClass;
 class ObjectClass;
 class CCINIClass;
+class Coord;
 class CRCEngine;
 class Matrix3D;
 class SaveStreamClass;
@@ -52,6 +55,7 @@ MouseType Unhitch_Mouse(ObjectClass const * object);
 bool Is_Trailer_Of(UnitClass const * unit, UnitClass const * leader);
 bool Is_Parked_Trailer_For(ObjectClass const * object, UnitClass const * mover);
 int Coupled_Length(UnitClass const * leader);
+FacingType Trailer_Arc_Facing(FootClass * object, FacingType wanted, Coord const & destination);
 
 // Turns a trailer's draw matrix from its 32-step drawn facing to its exact facing; other units are left as they are.
 void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix);

@@ -29,7 +29,7 @@ class UnitTypeClass;
  * it, turned with its facing: along the map axes a width by length block, on the diagonals the cells the
  * body crosses. A vehicle with both sides even is drawn half a cell off its center at every facing, over
  * the block it holds, so it turns on one spot; one with a single even side moves half a cell along the
- * map axes. Other ground units do not enter those cells. The vehicle itself still steers by its
+ * map axes. A trailer is drawn on its centre, where its hitch places it. Other ground units do not enter those cells. The vehicle itself still steers by its
  * center cell, and it only moves into a cell when the cells its body would hold there are free of
  * buildings, impassable ground, other units and other large vehicles.
  */
@@ -39,6 +39,7 @@ void Footprint_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
 MoveType Footprint_Can_Enter_Cell(FootClass const * object, CellClass const * cell, FacingType facing);
 void Footprint_AI(UnitClass * unit);
 Coord Footprint_Render_Offset(UnitClass const * unit);
+bool Footprint_Shadow_Below(UnitClass const * unit);
 bool Footprint_Holds_Cell(UnitClass const * unit, CellClass const * cell);
 
 void Footprint_Object_Destroyed(AbstractClass const * object);
