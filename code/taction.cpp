@@ -82,6 +82,7 @@
 #include "suprtype.h"
 #include "swizzle.h"
 #include "tactical.h"
+#include "fork/trigger_anim.h"
 #include "tag.h"
 #include "tagtype.h"
 #include "team.h"
@@ -448,7 +449,7 @@ void TActionClass::Read_INI(void)
 	switch (code)
 	{
 		case PARAM_CODE_OTHER:
-			Data.Value = val;
+			Data.Value = (Action_Needs(Action) == NEED_ANIM_AND_LOCATION) ? Trigger_Anim_Read(text, val) : val;
 			break;
 
 		case PARAM_CODE_TEAM:
@@ -1902,6 +1903,7 @@ bool TActionClass::TAction_PLAY_ANIM(HouseClass * , ObjectClass * , TriggerClass
 	if ( Map[waypoint].IsUnderBridge || Map[waypoint].WasUnderBridge ) {
 		coord.Z += BRIDGE_LEPTON_HEIGHT;
 	}
+	Trigger_Anim_Played(Data.Anim, EffectLocation);
 	AnimClass * anim = new AnimClass(AnimTypes[Data.Anim], coord);
 	anim->IsInert = true;
 	return(true);
