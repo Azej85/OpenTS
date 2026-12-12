@@ -133,6 +133,7 @@
 #include "fork/trailer.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
+#include "fork/footprint.h"
 #include "fork/salvage_ai.h"
 #include "fork/wreck.h"
 #include "house.h"
@@ -518,6 +519,7 @@ void UnitClass::AI(void)
 	}
 	Wreck_AI(this);
 	Immobile_AI(this);
+	Footprint_AI(this);
 	Salvage_AI(this);
 	Prisoners_AI(this);
 
@@ -2494,6 +2496,15 @@ void UnitClass::Per_Cell_Process(PCPType why)
 
 
 /// <summary>
+/// Returns the point the vehicle is drawn at: its center, moved for a vehicle larger than one cell.
+/// </summary>
+Coord UnitClass::Render_Coord(void) const
+{
+	return(Center_Coord() + Footprint_Render_Offset(this));
+}
+
+
+/// <summary>
 /// Determines if this unit should be rendered, and marks it for redraw if so.
 /// A vehicle still being disgorged by a building is held back until the building's door
 /// says it may be seen, so that it does not appear before it has been let out.
@@ -3947,6 +3958,11 @@ int UnitClass::Do_MISSION_HUNT(void)
  *=============================================================================================*/
 MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, int cell_height, CellClass const *cellptr2, bool use_locomotor_enter_check) const
 {
+	MoveType const footprint = Footprint_Can_Enter_Cell(this, cellptr, dir);
+	if (footprint != MOVE_OK) {
+		return(footprint);
+	}
+
 	bool bridge = cellptr->IsUnderBridge && (cell_height == -1 || abs(cell_height - cellptr->Height) > 1);
 	unsigned char flags = cellptr->Flag.Composite;
 	bool vehicle = cellptr->Flag.Occupy.Vehicle;

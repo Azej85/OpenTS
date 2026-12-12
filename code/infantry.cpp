@@ -93,9 +93,11 @@
 #include "_tactica.h"
 #include "aircraft.h"
 #include "fork/barracks.h"
+#include "fork/footprint.h"
 #include "fork/trailer.h"
 #include "fork/salvage_ai.h"
 #include "fork/vehicle_capture.h"
+#include "fork/selection_box.h"
 #include "anim.h"
 #include "astar.h"
 #include "bench.h"
@@ -1553,6 +1555,11 @@ MoveType InfantryClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir
 {
 	if (IsInLimbo && Locomotion != NULL && Locomotion->In_Which_Layer() == LAYER_AIR) {
 		return(MOVE_OK);
+	}
+
+	MoveType const footprint = Footprint_Can_Enter_Cell(this, cellptr, dir);
+	if (footprint != MOVE_OK) {
+		return(footprint);
 	}
 
 	/*
@@ -3792,7 +3799,7 @@ void const * InfantryClass::Get_Image_Data(void) const
 		return(Rule->WebbedInfantry->Get_Image_Data());
 	}
 
-	if (!IsOwnedByPlayer && Class->IsDisguised) {
+	if (Class->IsDisguised && (!IsOwnedByPlayer || Selection_Box_Show_Disguise_To_Owner())) {
 		if (auto disguise = Disguise_Type()) {
 			return(disguise->ImageData);
 		}

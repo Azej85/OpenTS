@@ -2723,7 +2723,9 @@ void Tactical::Update_Visible_Cells(void)
 void Tactical::Draw_Render_Hooks(ObjectClass * object, Rect const & cliprect)
 {
 	Point2D pixel;
-	if (TacticalMap->Coord_To_Pixel(object->Center_Coord(), pixel)) {
+	// A vehicle drawn off its center keeps its brackets and health bar on its body.
+	Coord const coord = object->RTTI == RTTI_UNIT ? object->Render_Coord() : object->Center_Coord();
+	if (TacticalMap->Coord_To_Pixel(coord, pixel)) {
 		object->Draw_Pre_Render(pixel, cliprect);
 		object->Draw_Post_Render(pixel, cliprect);
 	}
@@ -2839,7 +2841,9 @@ void Tactical::Draw_Objects(bool forced)
 				}
 
 				Point2D pixel;
-				if (TacticalMap->Coord_To_Pixel(obj->Center_Coord(), pixel)) {
+				// A vehicle drawn off its center keeps its brackets and health bar on its body.
+				Coord const coord = rtti == RTTI_UNIT ? obj->Render_Coord() : obj->Center_Coord();
+				if (TacticalMap->Coord_To_Pixel(coord, pixel)) {
 					obj->Draw_Pre_Render(pixel, TacticalRect);
 					obj->Render(TacticalRect, forced, false);
 					obj->Draw_Post_Render(pixel, TacticalRect);

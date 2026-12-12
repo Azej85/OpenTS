@@ -152,6 +152,7 @@ class UnitClass : public FootClass
 		virtual void Detach(AbstractClass const * target, bool all = true) override;
 		virtual RTTIType Fetch_RTTI(void) const override;
 		virtual void Compute_CRC(CRCEngine &) const override;
+		virtual Coord Render_Coord(void) const override;
 
 		bool Goto_Clear_Spot(void);
 		bool Try_To_Deploy(void);

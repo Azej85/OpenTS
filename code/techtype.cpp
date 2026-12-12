@@ -27,6 +27,7 @@
 #include "classids.h"
 #include "combat.h"
 #include "findmake.h"
+#include "fork/selection_box.h"
 #include "globals.h"
 #include "infatype.h"
 #include "mixfile.h"
@@ -738,6 +739,8 @@ bool TechnoTypeClass::Read_INI(CCINIClass const & ini)
 		} else if (IsTurretEquipped) {
 			Fetch_Aux_Voxel_Image();
 		}
+
+		Selection_Box_Read_Class(this, ini);
 
 		if (Voxel.VoxLib != NULL && !Voxel.VoxLib->Load_Failed()) {
 			VoxelCenterY = Voxel.VoxLib->Get_Layer_Info(0, 0).YSize * 0.5f + 0.5;

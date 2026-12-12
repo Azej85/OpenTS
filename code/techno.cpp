@@ -163,6 +163,7 @@
 #include "draw.h"
 #include "dsurface.h"
 #include "fog.h"
+#include "fork/selection_box.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "goptions.h"
@@ -1289,10 +1290,13 @@ void TechnoClass::Draw_Post_Render(Point2D const & point, Rect const & cliprect)
 				color = BLACK;
 			}
 
-			Coord dim = TClass->Lepton_Dimensions();
+			Coord dim = Selection_Box_Dimensions(this);
 			int x = dim.X / 2;
 			int y = dim.Y / 2;
 			color = NormalDrawer->Convert_Pixel(color);
+			if (!LimpetType.Any() && HeightAGL >= -4) {
+				color = Selection_Box_Bracket_Color(this, color);
+			}
 			Coord center = Center_Coord();
 
 			if (RTTI != RTTI_INFANTRY) {
@@ -1472,7 +1476,7 @@ Point2D TechnoClass::Pip_Origin(Point2D const & point) const
 	UnitClass const * unit = (RTTI == RTTI_UNIT) ? dynamic_cast<UnitClass const *>(this) : NULL;
 
 	if (RTTI == RTTI_BUILDING || (unit != NULL && unit->Class->IsCoreDefender)) {
-		Point3D dim = TClass->Lepton_Dimensions();
+		Point3D dim = Selection_Box_Dimensions(this);
 		Coord corner = dim - Point3D(dim.X / 2, dim.Y / 2, dim.Z / 2);
 		corner.X = -corner.X;
 		corner.Z = 0;
@@ -1491,6 +1495,10 @@ Point2D TechnoClass::Pip_Origin(Point2D const & point) const
 /// </summary>
 void TechnoClass::Draw_Health_Bar(Point2D const & xpoint, Rect const & cliprect) const
 {
+	if (Selection_Box_Draw_Frame(this, xpoint, cliprect)) {
+		return;
+	}
+
 	UnitClass const * unit = (RTTI == RTTI_UNIT) ? dynamic_cast<UnitClass const *>(this) : NULL;
 
 	if (RTTI == RTTI_BUILDING || (unit != NULL && unit->Class->IsCoreDefender)) {
@@ -1500,7 +1508,7 @@ void TechnoClass::Draw_Health_Bar(Point2D const & xpoint, Rect const & cliprect)
 		 */
 		HeightAGL;
 
-		Point3D dim = TClass->Lepton_Dimensions();
+		Point3D dim = Selection_Box_Dimensions(this);
 
 		Point3D half(dim.X / 2, dim.Y / 2, dim.Z / 2);
 
@@ -1580,14 +1588,15 @@ void TechnoClass::Draw_Health_Bar(Point2D const & xpoint, Rect const & cliprect)
 		int health_bar_count;
 
 		if (RTTI == RTTI_INFANTRY) {
-			if (IsSelected) {
+			if (IsSelected && !Selection_Box_Draw_Select_Shape(this, powerup ? 6 : 2, xpoint, cliprect)) {
 				Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet const *)ObjectTypeClass::SelectShapes, powerup ? 6 : 2, xpoint, cliprect, ShapeFlags_Type(SHAPE_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER));
 			}
 			offset = UIControls.InfantryHealthBarPos;
 			health_bar_count = 8;
 		} else {
-			if (IsSelected) {
-				Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet const *)ObjectTypeClass::SelectShapes, (LimpetType.Any() ? 8 : 0) + (powerup ? 4 : 0) + 3, xpoint, cliprect, ShapeFlags_Type(SHAPE_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER));
+			int const select_shape = (LimpetType.Any() ? 8 : 0) + (powerup ? 4 : 0) + 3;
+			if (IsSelected && !Selection_Box_Draw_Select_Shape(this, select_shape, xpoint, cliprect)) {
+				Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet const *)ObjectTypeClass::SelectShapes, select_shape, xpoint, cliprect, ShapeFlags_Type(SHAPE_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER));
 			}
 			offset = UIControls.UnitHealthBarPos;
 			health_bar_count = 17;
@@ -1616,6 +1625,7 @@ void TechnoClass::Draw_Health_Bar(Point2D const & xpoint, Rect const & cliprect)
 			point.X += 2 * index;
 			Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet const *)ObjectTypeClass::PipShapes, shapenum, point, cliprect, ShapeFlags_Type(SHAPE_WIN_REL|SHAPE_CENTER));
 		}
+		Selection_Box_Draw_Role_Icon(this, xpoint.X + offset.X + 2 * health_bar_count, xpoint.Y + offset.Y, cliprect);
 	}
 }
 
@@ -6269,6 +6279,12 @@ void TechnoClass::Techno_Draw_Voxel_Shadow(VoxelDataStruct const & voxeldata, in
 		return;
 	}
 
+	// A ShadowIndex= past the model's last section draws no shadow instead of reading outside the model.
+	if (layer_index < 0 || (unsigned)layer_index >= voxeldata.VoxLib->Get_Layer_Count()
+			|| voxeldata.MotLib == NULL || layer_index >= voxeldata.MotLib->Get_Layer_Count()) {
+		return;
+	}
+
 	if (key != -1) {
 		StaticBufferClass::Entry * entry = (*cache)[key];
 		if (entry != NULL) {
@@ -7571,7 +7587,7 @@ void TechnoClass::Draw_Insignia(Point2D const & bottomleft, Point2D const & cent
 	ShapeSet const * pips1 = (ShapeSet const *)Class_Of()->PipShapes;
 
 	// A weapon that averages negative damage is what marks the object out as a healer.
-	if (RTTI == RTTI_INFANTRY && Combat_Damage() < 0) {
+	if (RTTI == RTTI_INFANTRY && Combat_Damage() < 0 && !Selection_Box_Has_Role_Icon(this)) {
 		Point2D xy = bottomleft + Point2D(-5, 0);
 		Draw_Shape(*LogicalSurface, *NormalDrawer, pips1, PIP_MEDIC, xy+Point2D(0,-8), rect, ShapeFlags_Type(SHAPE_CENTER|SHAPE_WIN_REL));
 	}

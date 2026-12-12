@@ -22,6 +22,7 @@
 #include "cell.h"
 #include "dbgprint.h"
 #include "fork/cursors.h"
+#include "fork/footprint.h"
 #include "fork/immobile.h"
 #include "fork/prisoners.h"
 #include "fork/trailer.h"
@@ -245,6 +246,26 @@ namespace
 					first->Assign_Mission(MISSION_MOVE);
 					first->Assign_Destination(cargo);
 				}
+			} else if (ok && what == "select") {
+				ok = first->Select();
+			} else if (ok && what == "cells") {
+				ok = unit != NULL;
+				if (ok) {
+					std::string held;
+					Cell const center = unit->Get_Cell();
+					for (int dy = -6; dy <= 6; dy++) {
+						for (int dx = -6; dx <= 6; dx++) {
+							Cell const cell((short)(center.X + dx), (short)(center.Y + dy));
+							if (Map.In_Radar(cell) && Footprint_Holds_Cell(unit, &Map[cell])) {
+								held += std::to_string(cell.X) + "," + std::to_string(cell.Y) + " ";
+							}
+						}
+					}
+					DebugString("FTEST f=%d cells %s at %d,%d facing %d: %s\n", frame, arg(1).c_str(), center.X, center.Y,
+						(int)unit->PrimaryFacing.Current().As_Dir8(), held.c_str());
+				}
+			} else if (ok && what == "limpet") {
+				first->LimpetType.Set(first->House);
 			} else if (ok && what == "click") {
 				ObjectClass * other = arg(2).empty() ? first : Find(arg(2));
 				ok = other != NULL;

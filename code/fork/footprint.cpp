@@ -1,0 +1,293 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+
+#include "always.h"
+
+#include "fork/footprint.h"
+
+#include "_map.h"
+#include "_rules.h"
+#include "ccini.h"
+#include "cell.h"
+#include "fork/fork.h"
+#include "fork/sidetable.h"
+#include "iloco.h"
+#include "inline.h"
+#include "rules.h"
+#include "savestream.h"
+#include "unit.h"
+#include "unittype.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <vector>
+
+
+namespace {
+
+struct FootprintTypeData
+{
+	int Width = 1;
+	int Length = 1;
+};
+
+
+struct HeldCell
+{
+	AbstractClass const * Owner = nullptr;
+	bool IsOwnerMoving = false;
+};
+
+
+SideTable<FootprintTypeData> & Types(void)
+{
+	static SideTable<FootprintTypeData> * table = new SideTable<FootprintTypeData>;
+	return(*table);
+}
+
+
+// The cells each large vehicle holds now, and the vehicle holding each such cell. Both are rebuilt from
+// the vehicles' positions, so they are not saved.
+std::unordered_map<AbstractClass const *, std::vector<Cell>> & Held_By_Unit(void)
+{
+	static std::unordered_map<AbstractClass const *, std::vector<Cell>> * table = new std::unordered_map<AbstractClass const *, std::vector<Cell>>;
+	return(*table);
+}
+
+
+std::unordered_map<int, HeldCell> & Held_Cells(void)
+{
+	static std::unordered_map<int, HeldCell> * table = new std::unordered_map<int, HeldCell>;
+	return(*table);
+}
+
+
+int Cell_Key(Cell const & cell)
+{
+	return(((int)(unsigned short)cell.X << 16) | (unsigned short)cell.Y);
+}
+
+
+FootprintTypeData const * Data_Of(UnitClass const * unit)
+{
+	FootprintTypeData const * data = Types().Find(unit->Class);
+	if (data == nullptr || (data->Width <= 1 && data->Length <= 1)) {
+		return(nullptr);
+	}
+	return(data);
+}
+
+
+// Cells a width by length body centred on the center cell covers when it faces the given direction.
+// An even side along a map axis takes the cells behind and to the right of the center, so the block
+// keeps its exact size; on a diagonal the cells whose centres lie inside the turned body are taken.
+std::vector<Cell> Cells_At(Cell const & center, FacingType facing, FootprintTypeData const & data)
+{
+	Cell const ahead = Adjacent_Cell(Cell(0, 0), facing);
+	Cell const right = Adjacent_Cell(Cell(0, 0), (FacingType)((facing + 2) & 7));
+	double const ahead_length = std::sqrt((double)(ahead.X * ahead.X + ahead.Y * ahead.Y));
+	double const right_length = std::sqrt((double)(right.X * right.X + right.Y * right.Y));
+	bool const diagonal = ahead.X != 0 && ahead.Y != 0;
+	double const offset_ahead = (!diagonal && data.Length % 2 == 0) ? -0.5 : 0.0;
+	double const offset_right = (!diagonal && data.Width % 2 == 0) ? 0.5 : 0.0;
+	int const reach = (std::max(data.Width, data.Length) + 2) / 2 + 1;
+
+	std::vector<Cell> cells;
+	for (int dy = -reach; dy <= reach; dy++) {
+		for (int dx = -reach; dx <= reach; dx++) {
+			double const along = (dx * ahead.X + dy * ahead.Y) / ahead_length;
+			double const across = (dx * right.X + dy * right.Y) / right_length;
+			if (std::abs(along - offset_ahead) < data.Length / 2.0 && std::abs(across - offset_right) < data.Width / 2.0) {
+				cells.push_back(Cell((short)(center.X + dx), (short)(center.Y + dy)));
+			}
+		}
+	}
+	return(cells);
+}
+
+
+void Release(AbstractClass const * unit)
+{
+	auto found = Held_By_Unit().find(unit);
+	if (found == Held_By_Unit().end()) {
+		return;
+	}
+	for (Cell const & cell : found->second) {
+		auto held = Held_Cells().find(Cell_Key(cell));
+		if (held != Held_Cells().end() && held->second.Owner == unit) {
+			Held_Cells().erase(held);
+		}
+	}
+	Held_By_Unit().erase(found);
+}
+
+}
+
+
+/// <summary>
+/// Reads Ext.Footprint=width,length for a vehicle type, each clamped to 1 to 8 cells. A key the INI omits
+/// keeps the size an earlier INI gave the type.
+/// </summary>
+void Footprint_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
+{
+	char const * const name = type->Name();
+	if (ini.Is_Present(name, FORK_INI_KEY("Footprint"))) {
+		Point2D const size = ini.Get_Point(name, FORK_INI_KEY("Footprint"), Point2D(1, 1));
+		FootprintTypeData & data = Types().Fetch(type);
+		data.Width = std::clamp(size.X, 1, 8);
+		data.Length = std::clamp(size.Y, 1, 8);
+	}
+}
+
+
+/// <summary>
+/// Returns whether the vehicle's body holds the cell now. A vehicle without Ext.Footprint= holds none.
+/// </summary>
+bool Footprint_Holds_Cell(UnitClass const * unit, CellClass const * cell)
+{
+	auto held = Held_Cells().find(Cell_Key(cell->CellID));
+	return(held != Held_Cells().end() && held->second.Owner == unit);
+}
+
+
+/// <summary>
+/// Returns MOVE_OK when the footprint rules let the object enter the cell facing the given way, otherwise
+/// the reason it may not. A cell another large vehicle holds is MOVE_TEMP while that vehicle moves and
+/// MOVE_NO while it stands. A large vehicle also needs every cell its body would hold there to be free.
+/// </summary>
+MoveType Footprint_Can_Enter_Cell(FootClass const * object, CellClass const * cell, FacingType facing)
+{
+	auto held = Held_Cells().find(Cell_Key(cell->CellID));
+	if (held != Held_Cells().end() && held->second.Owner != object) {
+		return(held->second.IsOwnerMoving ? MOVE_TEMP : MOVE_NO);
+	}
+
+	if (object->RTTI != RTTI_UNIT || facing < FACING_FIRST || facing >= FACING_COUNT) {
+		return(MOVE_OK);
+	}
+	UnitClass const * unit = (UnitClass const *)object;
+	FootprintTypeData const * data = Data_Of(unit);
+	if (data == nullptr) {
+		return(MOVE_OK);
+	}
+
+	MoveType result = MOVE_OK;
+	for (Cell const & body : Cells_At(cell->CellID, facing, *data)) {
+		if (body == cell->CellID) {
+			continue;
+		}
+		if (!Map.In_Radar(body)) {
+			return(MOVE_NO);
+		}
+		CellClass const & other = Map[body];
+		if (other.Cell_Building() != nullptr || other.Flag.Occupy.Monolith || Rule->Ground[other.Land_Type()].Cost[unit->Class->Speed] == 0) {
+			return(MOVE_NO);
+		}
+		auto other_held = Held_Cells().find(Cell_Key(body));
+		if (other_held != Held_Cells().end() && other_held->second.Owner != unit) {
+			return(other_held->second.IsOwnerMoving ? MOVE_TEMP : MOVE_NO);
+		}
+		for (ObjectClass const * occupier = other.Cell_Occupier(); occupier != nullptr; occupier = occupier->Next) {
+			if (occupier != unit && occupier->Is_Techno()) {
+				result = MOVE_TEMP;
+			}
+		}
+	}
+	return(result);
+}
+
+
+/// <summary>
+/// Returns how far, in leptons, the vehicle is drawn from its center so its body covers the cells it holds:
+/// half a cell back for an even length and half a cell right for an even width while it faces along a map
+/// axis, and nothing on a diagonal or for a vehicle without Ext.Footprint=.
+/// </summary>
+Coord Footprint_Render_Offset(UnitClass const * unit)
+{
+	FootprintTypeData const * data = Data_Of(unit);
+	if (data == nullptr) {
+		return(Coord(0, 0, 0));
+	}
+	FacingType const facing = unit->PrimaryFacing.Current().As_Dir8();
+	Cell const ahead = Adjacent_Cell(Cell(0, 0), facing);
+	Cell const right = Adjacent_Cell(Cell(0, 0), (FacingType)((facing + 2) & 7));
+	if (ahead.X != 0 && ahead.Y != 0) {
+		return(Coord(0, 0, 0));
+	}
+	int const back = data->Length % 2 == 0 ? CELL_LEPTON_W / 2 : 0;
+	int const side = data->Width % 2 == 0 ? CELL_LEPTON_W / 2 : 0;
+	return(Coord(-ahead.X * back + right.X * side, -ahead.Y * back + right.Y * side, 0));
+}
+
+
+/// <summary>
+/// Moves the cells a large vehicle holds to where its body is now. A vehicle in limbo or off the ground
+/// holds none.
+/// </summary>
+void Footprint_AI(UnitClass * unit)
+{
+	FootprintTypeData const * data = Data_Of(unit);
+	if (data == nullptr) {
+		return;
+	}
+	if (unit->IsInLimbo || unit->In_Which_Layer() != LAYER_GROUND) {
+		Release(unit);
+		return;
+	}
+
+	std::vector<Cell> cells = Cells_At(unit->Get_Cell(), unit->PrimaryFacing.Current().As_Dir8(), *data);
+	bool const moving = unit->Locomotion != nullptr && unit->Locomotion->Is_Moving();
+	auto found = Held_By_Unit().find(unit);
+	if (found != Held_By_Unit().end() && found->second == cells) {
+		for (Cell const & cell : cells) {
+			auto held = Held_Cells().find(Cell_Key(cell));
+			if (held != Held_Cells().end() && held->second.Owner == unit) {
+				held->second.IsOwnerMoving = moving;
+			}
+		}
+		return;
+	}
+
+	Release(unit);
+	for (Cell const & cell : cells) {
+		auto held = Held_Cells().find(Cell_Key(cell));
+		if (held == Held_Cells().end()) {
+			Held_Cells()[Cell_Key(cell)] = HeldCell{unit, moving};
+		}
+	}
+	Held_By_Unit()[unit] = std::move(cells);
+}
+
+
+void Footprint_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+	Release(object);
+}
+
+
+void Footprint_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, FootprintTypeData & data) {
+		s.Serialize(data.Width);
+		s.Serialize(data.Length);
+	});
+	if (stream.Is_Loading()) {
+		Held_By_Unit().clear();
+		Held_Cells().clear();
+	}
+}
+
+
+void Footprint_Post_Load(void)
+{
+	Types().Reindex();
+}
