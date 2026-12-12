@@ -432,6 +432,12 @@ SurfaceRegion VoxelDrawSystem::Render(void)
 	region.Bounds.X = VOXEL_BITMAP_WIDTH / 2 - width / 2 - 4;
 	region.Bounds.Y = VOXEL_BITMAP_HEIGHT / 2 - height / 2 - 4;
 
+	// A model wider or taller than the drawing buffer is cut to it; callers read and cache only this area.
+	Rect const clipped = Intersect(region.Bounds, Rect(0, 0, VOXEL_BITMAP_WIDTH, VOXEL_BITMAP_HEIGHT));
+	region.Point.X += clipped.X - region.Bounds.X;
+	region.Point.Y += clipped.Y - region.Bounds.Y;
+	region.Bounds = clipped;
+
 	return(region);
 }
 
