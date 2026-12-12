@@ -27,8 +27,9 @@ class UnitTypeClass;
  * Vehicles larger than one cell.
  * Ext.Footprint=width,length on a vehicle type makes a vehicle on the ground hold that many cells around
  * it, turned with its facing: along the map axes a width by length block, on the diagonals the cells the
- * body crosses. Along the map axes a vehicle with an even side is drawn half a cell off its center, over
- * the block it holds. Other ground units do not enter those cells. The vehicle itself still steers by its
+ * body crosses. A vehicle with both sides even is drawn half a cell off its center at every facing, over
+ * the block it holds, so it turns on one spot; one with a single even side moves half a cell along the
+ * map axes. Other ground units do not enter those cells. The vehicle itself still steers by its
  * center cell, and it only moves into a cell when the cells its body would hold there are free of
  * buildings, impassable ground, other units and other large vehicles.
  */

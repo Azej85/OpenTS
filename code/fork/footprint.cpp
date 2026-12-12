@@ -86,26 +86,51 @@ FootprintTypeData const * Data_Of(UnitClass const * unit)
 }
 
 
-// Cells a width by length body centred on the center cell covers when it faces the given direction.
-// An even side along a map axis takes the cells behind and to the right of the center, so the block
-// keeps its exact size; on a diagonal the cells whose centres lie inside the turned body are taken.
+// Where, in cells from the center cell's middle, the middle of the body lies when it faces the given
+// direction. With both sides even it is always the same cell corner and with both sides odd the cell's
+// middle, so the body turns on one spot. With one side even it moves half a cell along a map axis, so the
+// block keeps its exact size, and stays on the middle on a diagonal.
+void Body_Center(FacingType facing, FootprintTypeData const & data, double & x, double & y)
+{
+	bool const even_width = data.Width % 2 == 0;
+	bool const even_length = data.Length % 2 == 0;
+	if (even_width == even_length) {
+		x = y = even_width ? 0.5 : 0.0;
+		return;
+	}
+	Cell const ahead = Adjacent_Cell(Cell(0, 0), facing);
+	Cell const right = Adjacent_Cell(Cell(0, 0), (FacingType)((facing + 2) & 7));
+	x = y = 0.0;
+	if (ahead.X != 0 && ahead.Y != 0) {
+		return;
+	}
+	double const back = even_length ? 0.5 : 0.0;
+	double const side = even_width ? 0.5 : 0.0;
+	x = -ahead.X * back + right.X * side;
+	y = -ahead.Y * back + right.Y * side;
+}
+
+
+// Cells whose middles lie inside a width by length body facing the given direction, around the body
+// middle Body_Center gives for the center cell.
 std::vector<Cell> Cells_At(Cell const & center, FacingType facing, FootprintTypeData const & data)
 {
 	Cell const ahead = Adjacent_Cell(Cell(0, 0), facing);
 	Cell const right = Adjacent_Cell(Cell(0, 0), (FacingType)((facing + 2) & 7));
 	double const ahead_length = std::sqrt((double)(ahead.X * ahead.X + ahead.Y * ahead.Y));
 	double const right_length = std::sqrt((double)(right.X * right.X + right.Y * right.Y));
-	bool const diagonal = ahead.X != 0 && ahead.Y != 0;
-	double const offset_ahead = (!diagonal && data.Length % 2 == 0) ? -0.5 : 0.0;
-	double const offset_right = (!diagonal && data.Width % 2 == 0) ? 0.5 : 0.0;
+	double body_x = 0.0;
+	double body_y = 0.0;
+	Body_Center(facing, data, body_x, body_y);
 	int const reach = (std::max(data.Width, data.Length) + 2) / 2 + 1;
-
 	std::vector<Cell> cells;
 	for (int dy = -reach; dy <= reach; dy++) {
 		for (int dx = -reach; dx <= reach; dx++) {
-			double const along = (dx * ahead.X + dy * ahead.Y) / ahead_length;
-			double const across = (dx * right.X + dy * right.Y) / right_length;
-			if (std::abs(along - offset_ahead) < data.Length / 2.0 && std::abs(across - offset_right) < data.Width / 2.0) {
+			double const x = dx - body_x;
+			double const y = dy - body_y;
+			double const along = (x * ahead.X + y * ahead.Y) / ahead_length;
+			double const across = (x * right.X + y * right.Y) / right_length;
+			if (std::abs(along) < data.Length / 2.0 - 0.001 && std::abs(across) < data.Width / 2.0 - 0.001) {
 				cells.push_back(Cell((short)(center.X + dx), (short)(center.Y + dy)));
 			}
 		}
@@ -206,9 +231,10 @@ MoveType Footprint_Can_Enter_Cell(FootClass const * object, CellClass const * ce
 
 
 /// <summary>
-/// Returns how far, in leptons, the vehicle is drawn from its center so its body covers the cells it holds:
-/// half a cell back for an even length and half a cell right for an even width while it faces along a map
-/// axis, and nothing on a diagonal or for a vehicle without Ext.Footprint=.
+/// Returns how far, in leptons, the vehicle is drawn from its center so its body covers the cells it holds.
+/// A vehicle with both sides even is always drawn half a cell right and down the map axes, and one with
+/// both sides odd on its center, so it turns on one spot. One with a single even side is drawn half a cell
+/// off along a map axis and on its center on a diagonal. A vehicle without Ext.Footprint= is not moved.
 /// </summary>
 Coord Footprint_Render_Offset(UnitClass const * unit)
 {
@@ -216,15 +242,10 @@ Coord Footprint_Render_Offset(UnitClass const * unit)
 	if (data == nullptr) {
 		return(Coord(0, 0, 0));
 	}
-	FacingType const facing = unit->PrimaryFacing.Current().As_Dir8();
-	Cell const ahead = Adjacent_Cell(Cell(0, 0), facing);
-	Cell const right = Adjacent_Cell(Cell(0, 0), (FacingType)((facing + 2) & 7));
-	if (ahead.X != 0 && ahead.Y != 0) {
-		return(Coord(0, 0, 0));
-	}
-	int const back = data->Length % 2 == 0 ? CELL_LEPTON_W / 2 : 0;
-	int const side = data->Width % 2 == 0 ? CELL_LEPTON_W / 2 : 0;
-	return(Coord(-ahead.X * back + right.X * side, -ahead.Y * back + right.Y * side, 0));
+	double x = 0.0;
+	double y = 0.0;
+	Body_Center(unit->PrimaryFacing.Current().As_Dir8(), *data, x, y);
+	return(Coord((int)(x * CELL_LEPTON_W), (int)(y * CELL_LEPTON_W), 0));
 }
 
 

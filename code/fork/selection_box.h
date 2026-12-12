@@ -26,8 +26,9 @@ class UnitTypeClass;
  * Ext.SelectionCells=N on a core defender vehicle type draws its building-style selection brackets and
  * pip bar over N by N cells. The unit's hit volume keeps its normal size.
  * Ext.SelectionStyle=Frame on a vehicle type that is not a core defender draws white corner brackets
- * around the shape the vehicle currently shows and a health bar as wide as that shape. A voxel vehicle
- * gets the screen area its model's sections cover at its current facing. Ext.SelectionFrameSize=width,height
+ * and a health bar around the area its shapes cover at all its facings, so the frame keeps one size as the
+ * vehicle turns. A voxel vehicle gets the area its model's sections cover at all 32 facings on flat ground.
+ * Ext.SelectionFrameSize=width,height
  * in pixels replaces that area with a fixed one, centered on the ground point moved by
  * Ext.SelectionFrameOffset=x,y pixels (negative y is up).
  * Ext.SelectionClass= on any unit, infantry or aircraft type colours its selection brackets by role:

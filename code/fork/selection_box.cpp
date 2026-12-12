@@ -25,7 +25,6 @@
 #include "fork/sidetable.h"
 #include "_voxel.h"
 #include "globals.h"
-#include "iloco.h"
 #include "motlib.h"
 #include "voxel.h"
 #include "voxlib.h"
@@ -44,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <unordered_map>
 
 
 enum SelectionClassType
@@ -459,31 +459,35 @@ Point3D Selection_Box_Dimensions(TechnoClass const * techno)
 
 
 // Returns the screen rectangle, relative to the draw point, that the bounding boxes of a voxel vehicle's
-// sections cover at its current facing, or RECT_NONE when the vehicle has no voxel model.
-static Rect Voxel_Rect(UnitClass const * unit)
+// sections cover at any of 32 facings on flat ground, or RECT_NONE when the vehicle has no voxel model.
+static Rect Voxel_Rect(UnitTypeClass const * type)
 {
-	VoxelDataStruct const & voxel = unit->Class->Voxel;
-	if (voxel.VoxLib == NULL || voxel.VoxLib->Load_Failed() || unit->Locomotion == NULL) {
+	VoxelDataStruct const & voxel = type->Voxel;
+	if (voxel.VoxLib == NULL || voxel.VoxLib->Load_Failed()) {
 		return(RECT_NONE);
 	}
-	Matrix3D const view = Get_Isometric_View_Matrix() * unit->Locomotion->Draw_Matrix(NULL);
 	float min_x = 10000.0f;
 	float min_y = 10000.0f;
 	float max_x = -10000.0f;
 	float max_y = -10000.0f;
-	for (unsigned layer = 0; layer < voxel.VoxLib->Get_Layer_Count(); layer++) {
-		Matrix3D transform = view;
-		if (voxel.MotLib != NULL && (int)layer < voxel.MotLib->Get_Layer_Count()) {
-			transform = view * voxel.MotLib->Get_Layer_Matrix(layer, 0);
-		}
-		transform = VoxelCameraMatrix * transform;
-		VoxelLibrary::LayerInfoStruct const & info = voxel.VoxLib->Get_Layer_Info(layer, 0);
-		for (Vector3 const & corner : info.BoxCorner) {
-			Vector3 const screen = transform * corner;
-			min_x = std::min(min_x, screen.X);
-			max_x = std::max(max_x, screen.X);
-			min_y = std::min(min_y, -screen.Y);
-			max_y = std::max(max_y, -screen.Y);
+	for (int facing = 0; facing < 32; facing++) {
+		Matrix3D turn(true);
+		turn.Rotate_Z((float)facing * 6.2831853f / 32.0f);
+		Matrix3D const view = Get_Isometric_View_Matrix() * turn;
+		for (unsigned layer = 0; layer < voxel.VoxLib->Get_Layer_Count(); layer++) {
+			Matrix3D transform = view;
+			if (voxel.MotLib != NULL && (int)layer < voxel.MotLib->Get_Layer_Count()) {
+				transform = view * voxel.MotLib->Get_Layer_Matrix(layer, 0);
+			}
+			transform = VoxelCameraMatrix * transform;
+			VoxelLibrary::LayerInfoStruct const & info = voxel.VoxLib->Get_Layer_Info(layer, 0);
+			for (Vector3 const & corner : info.BoxCorner) {
+				Vector3 const screen = transform * corner;
+				min_x = std::min(min_x, screen.X);
+				max_x = std::max(max_x, screen.X);
+				min_y = std::min(min_y, -screen.Y);
+				max_y = std::max(max_y, -screen.Y);
+			}
 		}
 	}
 	if (max_x < min_x || max_y < min_y) {
@@ -493,29 +497,51 @@ static Rect Voxel_Rect(UnitClass const * unit)
 }
 
 
-// Returns the screen rectangle, relative to the draw point, of the shape the vehicle currently shows.
-static Rect Frame_Rect(UnitClass const * unit, SelectionBoxTypeData const & data)
+// Returns the union of the shape rectangles a shape vehicle shows across all its facings, relative to the
+// draw point, or RECT_NONE when it has no shapes.
+static Rect Shape_Rect(UnitTypeClass const * type, ShapeSet const * shapes)
 {
-	UnitTypeClass const * type = unit->Class;
-	ShapeSet const * shapes = type->IsVoxel ? nullptr : (ShapeSet const *)unit->Get_Image_Data();
-	if (shapes != nullptr && type->Facings > 0) {
-		int const facing = Shape_Facing_Index(unit->PrimaryFacing.Current(), type->Facings);
+	Rect all = RECT_NONE;
+	for (int facing = 0; facing < type->Facings; facing++) {
 		int const frame = type->StandingFrames > 0 ? type->StartStandFrame + facing * type->StandingFrames
 			: type->StartWalkFrame + facing * type->WalkFrames;
 		Rect rect = shapes->Get_Rect(frame);
-		if (rect.Is_Valid()) {
-			rect.X -= shapes->Get_Width() / 2;
-			rect.Y -= shapes->Get_Height() / 2;
-			return(rect);
+		if (!rect.Is_Valid()) {
+			continue;
 		}
+		rect.X -= shapes->Get_Width() / 2;
+		rect.Y -= shapes->Get_Height() / 2;
+		all = all.Is_Valid() ? Union(all, rect) : rect;
 	}
+	return(all);
+}
+
+
+// Returns the screen rectangle, relative to the draw point, the frame keeps for the vehicle type: the
+// same at every facing, so it does not change size as the vehicle turns.
+static Rect Frame_Rect(UnitClass const * unit, SelectionBoxTypeData const & data)
+{
 	if (data.FrameSize.X > 0 && data.FrameSize.Y > 0) {
 		return(Rect(data.FrameOffset.X - data.FrameSize.X / 2, data.FrameOffset.Y - data.FrameSize.Y / 2, data.FrameSize.X, data.FrameSize.Y));
 	}
-	if (type->IsVoxel) {
-		return(Voxel_Rect(unit));
+	static std::unordered_map<UnitTypeClass const *, Rect> * cache = new std::unordered_map<UnitTypeClass const *, Rect>;
+	UnitTypeClass const * type = unit->Class;
+	auto found = cache->find(type);
+	if (found != cache->end()) {
+		return(found->second);
 	}
-	return(RECT_NONE);
+	Rect rect = RECT_NONE;
+	if (type->IsVoxel) {
+		rect = Voxel_Rect(type);
+	} else {
+		ShapeSet const * shapes = (ShapeSet const *)unit->Get_Image_Data();
+		if (shapes == nullptr) {
+			return(RECT_NONE);
+		}
+		rect = Shape_Rect(type, shapes);
+	}
+	(*cache)[type] = rect;
+	return(rect);
 }
 
 
