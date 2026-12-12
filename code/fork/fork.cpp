@@ -17,6 +17,7 @@
 #include "fork/tiberium_cargo.h"
 #include "fork/driver_kill.h"
 #include "fork/footprint.h"
+#include "fork/hint.h"
 #include "fork/immobile.h"
 #include "fork/salvage_ai.h"
 #include "fork/selection_box.h"
@@ -27,7 +28,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 17;
+static constexpr int FORK_SAVE_VERSION = 18;
 
 
 /// <summary>
@@ -46,6 +47,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Driver_Kill_Object_Destroyed(object);
 	Barracks_Object_Destroyed(object);
 	Prisoners_Object_Destroyed(object);
+	Hint_Object_Destroyed(object);
 }
 
 
@@ -84,6 +86,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Salvage_Serialize(stream);
 	Barracks_Serialize(stream);
 	Prisoners_Serialize(stream);
+	Hint_Serialize(stream);
 }
 
 
@@ -103,4 +106,5 @@ void Fork_Post_Load(void)
 	Driver_Kill_Post_Load();
 	Barracks_Post_Load();
 	Prisoners_Post_Load();
+	Hint_Post_Load();
 }

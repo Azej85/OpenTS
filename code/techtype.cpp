@@ -27,6 +27,7 @@
 #include "classids.h"
 #include "combat.h"
 #include "findmake.h"
+#include "fork/hint.h"
 #include "fork/selection_box.h"
 #include "globals.h"
 #include "infatype.h"
@@ -741,6 +742,7 @@ bool TechnoTypeClass::Read_INI(CCINIClass const & ini)
 		}
 
 		Selection_Box_Read_Class(this, ini);
+		Hint_Read_INI(this, ini);
 
 		if (Voxel.VoxLib != NULL && !Voxel.VoxLib->Load_Failed()) {
 			VoxelCenterY = Voxel.VoxLib->Get_Layer_Info(0, 0).YSize * 0.5f + 0.5;

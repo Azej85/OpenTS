@@ -117,6 +117,7 @@
 #include "effects.h"
 #include "foot.h"
 #include "fork/cursors.h"
+#include "fork/hint.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "goptions.h"
@@ -3656,6 +3657,10 @@ char const * DisplayClass::Help_Text(int id)
 	*/
 	if (!Map[coord].IsMapped[PlayerPtr] && MainWindow) {
 		return(Fetch_String(TXT_SHADOW));
+	}
+
+	if (char const * hint = Hint_Text(object)) {
+		return(hint);
 	}
 
 	TechnoClass * techno = Dynamic_Cast<TechnoClass *>(object);
