@@ -71,8 +71,8 @@ enum DropPhase {
 };
 
 // Frame counts and lepton distances of each phase.
-constexpr int APPROACH_FRAMES = 48;
-constexpr int DESCEND_FRAMES = 40;
+constexpr int APPROACH_FRAMES = 64;
+constexpr int DESCEND_FRAMES = 60;
 constexpr int GROUND_FRAMES = 40;
 constexpr int RELEASE_FRAME = 8;
 constexpr int RISE_FRAMES = 80;
@@ -86,8 +86,9 @@ constexpr int EXIT_SPEED = 20;
 constexpr int DUST_HEIGHT = 450;
 constexpr int DUST_EVERY = 10;
 // Share of the departure (0 to 1000) flown straight ahead before the turn and the climb start.
-constexpr int DEPART_STRAIGHT = 350;
-constexpr int DEPART_START_PITCH = 6000;
+constexpr int DEPART_STRAIGHT = 280;
+// Nose-down tilt while the carrier gathers speed flying straight ahead after the hover.
+constexpr int DEPART_FORWARD_PITCH = 9000;
 // How far the engines swing back down, 0 to 1000, at the middle of the departure turn.
 constexpr int TURN_ENGINE = 300;
 // Until the vehicle is set down, ground units within this many cells of the landing cell are moved away.
@@ -97,14 +98,21 @@ constexpr int CLEAR_EVERY = 8;
 // the departure.
 constexpr int TARGET_DEPART_FRAMES = 20;
 // Hover sway in thousandths of a degree, and its periods in frames.
-constexpr int SWAY_ROLL = 1500;
-constexpr int SWAY_PITCH = 1000;
-constexpr int SWAY_ROLL_FRAMES = 37;
-constexpr int SWAY_PITCH_FRAMES = 53;
+constexpr int SWAY_ROLL = 2500;
+constexpr int SWAY_PITCH = 1500;
 constexpr int SWAY_FADE_FRAMES = 30;
+// How far gusts push the carrier off its course near the ground, in leptons.
+constexpr int DRIFT_SIDE = 48;
+constexpr int DRIFT_ALONG = 24;
 
 // Tilts in thousandths of a degree, and when the engines start to turn down during the approach (0 to 1000).
 constexpr int ENGINE_TURN_START = 400;
+// The approach dives nose down until FLARE_START, then pulls the nose up to brake, fully up by FLARE_END.
+constexpr int DIVE_PITCH = 16000;
+constexpr int FLARE_START = 450;
+constexpr int FLARE_END = 850;
+// Share of the final descent (0 to 1000) spent levelling out before the carrier starts to sink.
+constexpr int LEVEL_END = 350;
 constexpr int BRAKE_PITCH = 18000;
 constexpr int NOSE_UP = 20000;
 constexpr int TURN_ROLL = 15000;
@@ -244,33 +252,6 @@ void Clear_Landing(AircraftClass const * aircraft, DropFlight const & flight)
 	}
 }
 
-// Strength of the hover sway, 0 to 1000: it builds up as the carrier slows over the landing cell and fades out as it
-// flies off.
-int Sway_Strength(DropFlight const & flight)
-{
-	switch (flight.Phase) {
-		case PHASE_DESCEND:
-			return(std::clamp(flight.Timer * 1000 / SWAY_FADE_FRAMES, 0, 1000));
-		case PHASE_GROUND:
-		case PHASE_RISE:
-		case PHASE_HOVER:
-			return(1000);
-		case PHASE_DEPART:
-			return(1000 - std::clamp(flight.Timer * 1000 / SWAY_FADE_FRAMES, 0, 1000));
-		default:
-			return(0);
-	}
-}
-
-// Roll and pitch the carrier is drawn with, in thousandths of a degree: those its flight sets plus the hover sway.
-void Draw_Tilt(DropFlight const & flight, double & roll, double & pitch)
-{
-	double const sway = Sway_Strength(flight) / 1000.0;
-	double const time = (double)Frame;
-	roll = flight.Roll + sway * SWAY_ROLL * DetMath::sin(time * 2.0 * M_PI / SWAY_ROLL_FRAMES);
-	pitch = flight.Pitch + sway * SWAY_PITCH * DetMath::sin(time * 2.0 * M_PI / SWAY_PITCH_FRAMES + 1.0);
-}
-
 // Progress from 0 to 1000 across the part of a phase between from and to, also 0 to 1000.
 int Part(int u, int from, int to)
 {
@@ -293,6 +274,72 @@ int Smooth(int u)
 {
 	return((int)((std::int64_t)u * u * (3000 - 2 * u) / 1000000));
 }
+
+// Gusts across and along the carrier at a game frame, each -1 to 1; mixed periods keep them from repeating evenly.
+void Gust(int frame, double & side, double & along)
+{
+	double const time = (double)frame * 2.0 * M_PI;
+	side = (DetMath::sin(time / 47.0) + 0.55 * DetMath::sin(time / 19.0 + 1.3) + 0.25 * DetMath::sin(time / 7.0 + 0.4)) / 1.8;
+	along = (DetMath::sin(time / 61.0 + 2.1) + 0.5 * DetMath::sin(time / 23.0 + 0.7)) / 1.5;
+}
+
+// How strongly gusts push and sway the carrier, 0 to 1000: not at all while it stands on the ground, so the vehicle
+// is set down level on the landing cell.
+int Drift_Strength(int phase, int timer)
+{
+	switch (phase) {
+		case PHASE_APPROACH:
+			return(Part(Progress(timer, APPROACH_FRAMES), 600, 1000));
+		case PHASE_DESCEND:
+			return(1000 - Smooth(Part(Progress(timer, DESCEND_FRAMES), 500, 1000)));
+		case PHASE_RISE:
+			return(Smooth(Progress(timer, RISE_FRAMES)));
+		case PHASE_HOVER:
+			return(1000);
+		case PHASE_DEPART:
+			return(1000 - std::clamp(timer * 1000 / SWAY_FADE_FRAMES, 0, 1000));
+		default:
+			return(0);
+	}
+}
+
+// Roll and pitch the carrier is drawn with, in thousandths of a degree: those its flight sets plus the sway,
+// as strong as the gusts' push on its position, which leans the carrier against the gusts that push it.
+void Draw_Tilt(DropFlight const & flight, double & roll, double & pitch)
+{
+	double const sway = Drift_Strength(flight.Phase, flight.Timer) / 1000.0;
+	double side = 0;
+	double along = 0;
+	Gust(Frame, side, along);
+	roll = flight.Roll - sway * SWAY_ROLL * side;
+	pitch = flight.Pitch - sway * SWAY_PITCH * along;
+}
+
+// The gust offset of the carrier's position in leptons at a game frame, across and along its facing.
+void Drift(AircraftClass const * aircraft, DropFlight const & flight, int frame, int timer, int & x, int & y)
+{
+	double side = 0;
+	double along = 0;
+	Gust(frame, side, along);
+	double const strength = Drift_Strength(flight.Phase, timer) / 1000.0;
+	double const left = strength * DRIFT_SIDE * side;
+	double const ahead = strength * DRIFT_ALONG * along;
+	double const facing = aircraft->SecondaryFacing.Current().As_Radian();
+	double const cs = DetMath::cos(facing);
+	double const sn = DetMath::sin(facing);
+	x = (int)std::lround(cs * ahead - sn * left);
+	y = -(int)std::lround(sn * ahead + cs * left);
+}
+
+// Places the carrier over a point, pushed off it by the gusts of the current frame.
+void Set_Drifting_Position(AircraftClass * aircraft, DropFlight const & flight, int x, int y)
+{
+	int dx = 0;
+	int dy = 0;
+	Drift(aircraft, flight, Frame, flight.Timer, dx, dy);
+	Set_Position(aircraft, x + dx, y + dy, flight.Height);
+}
+
 
 
 }
@@ -475,7 +522,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 	++flight->Timer;
 	switch (flight->Phase) {
 		case PHASE_APPROACH: {
-			// Comes down from orbit fast and brakes hard, nose up, turning the engines down as it slows.
+			// Dives from orbit nose down, then pulls the nose up and brakes hard while still sinking, turning the engines
+			// down as it slows.
 			int const u = Progress(flight->Timer, APPROACH_FRAMES);
 			int const v = 1000 - u;
 			int const along = (int)((std::int64_t)flight->Approach * v * v / 1000 * v / 1000000);
@@ -483,8 +531,9 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			flight->Height = stop + (int)((std::int64_t)(flight->Top - stop) * v * v / 1000000);
 			Set_Facing(aircraft, DIR_S);
 			flight->Engine = std::clamp((u - ENGINE_TURN_START) * 1000 / (900 - ENGINE_TURN_START), 0, 1000);
-			flight->Pitch = u > ENGINE_TURN_START ? -BRAKE_PITCH * Arch((u - ENGINE_TURN_START) * 1000 / (1000 - ENGINE_TURN_START)) / 1000 : 0;
-			Set_Position(aircraft, flight->TargetX, flight->TargetY - along, flight->Height);
+			int const flare = Smooth(Part(u, FLARE_START, FLARE_END));
+			flight->Pitch = (DIVE_PITCH * (1000 - flare) - BRAKE_PITCH * flare) / 1000;
+			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY - along);
 			if (u >= 1000) {
 				flight->Phase = PHASE_DESCEND;
 				flight->Timer = 0;
@@ -493,15 +542,15 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 		}
 
 		case PHASE_DESCEND: {
-			// Only once it has stopped does it sink straight down until the vehicle stands on the ground.
+			// Only once it has stopped does it level out, and only then sink slowly until the vehicle stands on the ground.
 			int const u = Progress(flight->Timer, DESCEND_FRAMES);
 			flight->Engine = 1000;
-			flight->Pitch = 0;
+			flight->Pitch = -BRAKE_PITCH * (1000 - Smooth(Part(u, 0, LEVEL_END))) / 1000;
 			if (flight->Timer == 1 && flight->LandSound != (int)VOC_NONE) {
 				Sound_Effect((VocType)flight->LandSound, aircraft->PositionCoord);
 			}
 			flight->Height = flight->Hang + BRAKE_ABOVE * (1000 - Smooth(u)) / 1000;
-			Set_Position(aircraft, flight->TargetX, flight->TargetY, flight->Height);
+			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY);
 			Raise_Dust(aircraft, *flight);
 			if (u >= 1000) {
 				flight->Phase = PHASE_GROUND;
@@ -540,7 +589,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 		case PHASE_RISE: {
 			int const u = Progress(flight->Timer, RISE_FRAMES);
 			flight->Height = flight->Hang + RISE_HEIGHT * Smooth(u) / 1000;
-			Set_Position(aircraft, flight->TargetX, flight->TargetY, flight->Height);
+			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY);
 			Raise_Dust(aircraft, *flight);
 			if (u >= 1000) {
 				flight->Phase = PHASE_HOVER;
@@ -550,6 +599,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 		}
 
 		case PHASE_HOVER:
+			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY);
 			Raise_Dust(aircraft, *flight);
 			if (flight->Timer >= HOVER_FRAMES) {
 				flight->Phase = PHASE_DEPART;
@@ -558,9 +608,9 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			break;
 
 		case PHASE_DEPART: {
-			// Back to its base: first gathers speed flying straight ahead, nose barely raised, with its engines swinging
-			// back along the hull; then climbs in a long banked turn over the left of the screen, from south through
-			// west to north, the way it came in.
+			// Back to its base: first tips its nose down and gathers speed flying straight ahead over the vehicle, with its
+			// engines swinging back along the hull; then raises the nose and climbs in a long banked turn to its right,
+			// from south through west to north, the way it came in.
 			int const u = Progress(flight->Timer, DEPART_FRAMES);
 			if (flight->Timer == 1 && flight->LeaveSound != (int)VOC_NONE) {
 				Sound_Effect((VocType)flight->LeaveSound, aircraft->PositionCoord);
@@ -571,7 +621,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			double const dy = -DetMath::cos(heading);
 			Set_Facing(aircraft, Direction(Coord(0, 0, 0), Coord((int)(dx * 1000.0), (int)(dy * 1000.0), 0)));
 			int const nose = Smooth(Progress(flight->Timer, DEPART_NOSE_FRAMES));
-			flight->Pitch = -(DEPART_START_PITCH * nose + (NOSE_UP - DEPART_START_PITCH) * Smooth(turn)) / 1000;
+			int const climb = Smooth(turn);
+			flight->Pitch = (int)(((std::int64_t)DEPART_FORWARD_PITCH * nose * (1000 - climb) / 1000 - (std::int64_t)NOSE_UP * climb) / 1000);
 			flight->Engine = 1000 - nose + TURN_ENGINE * Arch(turn) / 1000;
 			flight->Roll = TURN_ROLL * Arch(turn) / 1000;
 			int const speed = DEPART_SPEED * Smooth(Part(u, 0, 600)) / 1000;
@@ -581,10 +632,17 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			int const high = std::max(base, flight->Top * 3 / 4);
 			// A tenth of the climb is spread over the whole departure, the rest follows the turn.
 			int const ahead = (high - base) / 10;
-			int const climb = turn * turn / 1000;
-			flight->Height = base + ahead * u / 1000 + (int)((std::int64_t)(high - base - ahead) * climb / 1000);
+			int const rise = turn * turn / 1000;
+			flight->Height = base + ahead * u / 1000 + (int)((std::int64_t)(high - base - ahead) * rise / 1000);
+			// The gusts' push fades out, so only its change since the last frame moves the carrier.
+			int nowX = 0;
+			int nowY = 0;
+			int lastX = 0;
+			int lastY = 0;
+			Drift(aircraft, *flight, Frame, flight->Timer, nowX, nowY);
+			Drift(aircraft, *flight, Frame - 1, flight->Timer - 1, lastX, lastY);
 			Coord const at = aircraft->PositionCoord;
-			Set_Position(aircraft, at.X + flight->StepX, at.Y + flight->StepY, flight->Height);
+			Set_Position(aircraft, at.X + flight->StepX + nowX - lastX, at.Y + flight->StepY + nowY - lastY, flight->Height);
 			Raise_Dust(aircraft, *flight);
 			if (u >= 1000 || !Map.In_Radar(aircraft->PositionCoord)) {
 				flight->Phase = PHASE_EXIT;
