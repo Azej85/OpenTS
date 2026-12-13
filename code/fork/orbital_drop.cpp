@@ -84,20 +84,26 @@ constexpr int DEPART_SPEED = 120;
 constexpr int EXIT_SPEED = 20;
 constexpr int DUST_HEIGHT = 450;
 constexpr int DUST_EVERY = 10;
-// Departure steps in frames from the end of the hover: the engines swing forward, the nose dips, the carrier sets off
-// slipping sideways to its right and turns right on the spot while it climbs.
+// Departure steps in frames from the end of the hover: the engines swing forward, the nose dips and the carrier
+// creeps straight ahead past the vehicle; then it banks right, slips sideways to its right, turns right and climbs
+// away, speeding up.
 constexpr int DEPART_ENGINE_END = 15;
 constexpr int DEPART_NOSE_START = 10;
 constexpr int DEPART_NOSE_END = 28;
-constexpr int DEPART_MOVE_START = 22;
-constexpr int DEPART_SPEED_END = 160;
-constexpr int DEPART_TURN_START = 26;
-constexpr int DEPART_TURN_END = 100;
-constexpr int DEPART_SLIP_END = 90;
-constexpr int DEPART_CLIMB_START = 60;
-constexpr int DEPART_CLIMB_END = 130;
-constexpr int DEPART_LEVEL_START = 40;
-constexpr int DEPART_LEVEL_END = 130;
+constexpr int DEPART_MOVE_START = 20;
+constexpr int DEPART_CRUISE_END = 45;
+constexpr int DEPART_ACCEL_START = 70;
+constexpr int DEPART_SPEED_END = 180;
+constexpr int DEPART_BANK_START = 55;
+constexpr int DEPART_TURN_START = 62;
+constexpr int DEPART_TURN_END = 135;
+constexpr int DEPART_SLIP_END = 115;
+constexpr int DEPART_CLIMB_START = 85;
+constexpr int DEPART_CLIMB_END = 150;
+constexpr int DEPART_LEVEL_START = 60;
+constexpr int DEPART_LEVEL_END = 150;
+// Speed in leptons per frame while the carrier creeps ahead past the vehicle.
+constexpr int DEPART_CRUISE_SPEED = 30;
 // Engine position, 0 (level flight) to 1000 (pointing down), once swung forward before the carrier moves.
 constexpr int DEPART_ENGINE = 600;
 // Nose-down tilt as the carrier sets off, and its sideways speed to the right in leptons per frame.
@@ -629,8 +635,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			break;
 
 		case PHASE_DEPART: {
-			// Back to its base: swings its engines forward, dips its nose and sets off slipping sideways to its right, turning
-			// right on the spot from south through west to north while it climbs, the way it came in.
+			// Back to its base: swings its engines forward, dips its nose and creeps ahead past the vehicle, then banks and
+			// slips to its right, turning right from south through west to north while it climbs, the way it came in.
 			int const t = flight->Timer;
 			int const u = Progress(t, DEPART_FRAMES);
 			if (t == 1 && flight->LeaveSound != (int)VOC_NONE) {
@@ -647,15 +653,16 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			int const nose = Smooth(Span(t, DEPART_NOSE_START, DEPART_NOSE_END));
 			int const climb = Smooth(Span(t, DEPART_CLIMB_START, DEPART_CLIMB_END));
 			flight->Pitch = (int)(((std::int64_t)DEPART_FORWARD_PITCH * nose * (1000 - climb) / 1000 - (std::int64_t)NOSE_UP * climb) / 1000);
-			flight->Roll = TURN_ROLL * Arch(Span(t, DEPART_TURN_START, DEPART_TURN_END)) / 1000;
-			int const speed = DEPART_SPEED * Smooth(Span(t, DEPART_MOVE_START, DEPART_SPEED_END)) / 1000;
-			int const slip = DEPART_SLIP_SPEED * Arch(Span(t, DEPART_MOVE_START, DEPART_SLIP_END)) / 1000;
+			flight->Roll = TURN_ROLL * Arch(Span(t, DEPART_BANK_START, DEPART_TURN_END)) / 1000;
+			int const speed = (DEPART_CRUISE_SPEED * Smooth(Span(t, DEPART_MOVE_START, DEPART_CRUISE_END))
+				+ (DEPART_SPEED - DEPART_CRUISE_SPEED) * Smooth(Span(t, DEPART_ACCEL_START, DEPART_SPEED_END))) / 1000;
+			int const slip = DEPART_SLIP_SPEED * Arch(Span(t, DEPART_BANK_START, DEPART_SLIP_END)) / 1000;
 			// The carrier's right is the heading turned a quarter clockwise.
 			flight->StepX = (int)(dx * speed + DetMath::cos(heading) * slip);
 			flight->StepY = (int)(dy * speed + DetMath::sin(heading) * slip);
 			int const base = flight->Hang + RISE_HEIGHT;
 			int const high = std::max(base, flight->Top * 3 / 4);
-			int const rise = Span(t, DEPART_TURN_START, DEPART_FRAMES);
+			int const rise = Span(t, DEPART_BANK_START, DEPART_FRAMES);
 			flight->Height = base + (int)((std::int64_t)(high - base) * rise * rise / 1000000);
 			// The gusts' push fades out, so only its change since the last frame moves the carrier.
 			int nowX = 0;
