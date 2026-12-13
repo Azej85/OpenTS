@@ -164,6 +164,7 @@
 #include "dsurface.h"
 #include "fog.h"
 #include "fork/undeploy_click.h"
+#include "fork/voxel_depth.h"
 #include "fork/hover_idle.h"
 #include "fork/footprint.h"
 #include "fork/orbital_drop.h"
@@ -6348,8 +6349,8 @@ SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & vo
 	MotionLibrary * motlib = voxeldata.MotLib;
 
 	// Separate models only sort voxel by voxel through the depth buffer, and so do the sections of a model whose
-	// sections move against each other (fork: orbital drop carrier), each one lit by its own transform.
-	bool const sort_layers = Orbital_Drop_Sorts_Layers(this);
+	// sections move against each other (fork: orbital drop carrier, Ext.VoxelDepthSort), each one lit by its own transform.
+	bool const sort_layers = Orbital_Drop_Sorts_Layers(this) || Voxel_Depth_Sorted(this);
 	if (part_count > 0 || sort_layers) {
 		VoxelDrawSystem::Enable_ZBuffer();
 	}

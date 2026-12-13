@@ -20,6 +20,7 @@
 #include "fork/hint.h"
 #include "fork/hover_idle.h"
 #include "fork/undeploy_click.h"
+#include "fork/voxel_depth.h"
 #include "fork/orbital_drop.h"
 #include "fork/immobile.h"
 #include "fork/salvage_ai.h"
@@ -31,7 +32,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 20;
+static constexpr int FORK_SAVE_VERSION = 21;
 
 
 /// <summary>
@@ -53,6 +54,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Hint_Object_Destroyed(object);
 	Orbital_Drop_Object_Destroyed(object);
 	Hover_Idle_Object_Destroyed(object);
+	Voxel_Depth_Object_Destroyed(object);
 }
 
 
@@ -95,6 +97,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Orbital_Drop_Serialize(stream);
 	Hover_Idle_Serialize(stream);
 	Undeploy_Click_Serialize(stream);
+	Voxel_Depth_Serialize(stream);
 }
 
 
@@ -117,4 +120,5 @@ void Fork_Post_Load(void)
 	Hint_Post_Load();
 	Orbital_Drop_Post_Load();
 	Hover_Idle_Post_Load();
+	Voxel_Depth_Post_Load();
 }
