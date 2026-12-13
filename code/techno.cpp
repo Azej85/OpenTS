@@ -163,7 +163,10 @@
 #include "draw.h"
 #include "dsurface.h"
 #include "fog.h"
+#include "fork/undeploy_click.h"
+#include "fork/hover_idle.h"
 #include "fork/footprint.h"
+#include "fork/orbital_drop.h"
 #include "fork/selection_box.h"
 #include "fork/trailer.h"
 #include "globals.h"
@@ -2048,7 +2051,7 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	/*
 	**	An object in limbo can never be a valid target.
 	*/
-	if (object == NULL || object->IsInLimbo || object->Strength == 0) {
+	if (object == NULL || object->IsInLimbo || object->Strength == 0 || !Orbital_Drop_Targetable(object)) {
 		BEnd(BENCH_EVAL_OBJECT);
 		return(false);
 	}
@@ -3529,6 +3532,10 @@ FireErrorType TechnoClass::Can_Fire(AbstractClass * target, int which) const
 		return(FIRE_ILLEGAL);
 	}
 
+	if (!Orbital_Drop_Targetable(target)) {
+		return(FIRE_ILLEGAL);
+	}
+
 	TechnoClass const * techno = Dynamic_Cast<TechnoClass const *>((AbstractClass const *)target);
 	CellClass * cellptr = &Map[target->Center_Coord()];
 	WeaponTypeClass const * weapon;
@@ -4617,6 +4624,9 @@ bool TechnoClass::Can_Attack_Now(void) const
 /// <returns>bool; Can the object deploy now?</returns>
 bool TechnoClass::Can_Deploy_Now(void) const
 {
+	if (Hover_Idle_Can_Toggle(this) || Undeploy_Click_Allowed(this)) {
+		return(true);
+	}
 	UnitClass const * unit = dynamic_cast<UnitClass const *>(this);
 	bool blocked = false;
 
@@ -6337,8 +6347,10 @@ SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & vo
 	VoxelLibrary * voxlib = voxeldata.VoxLib;
 	MotionLibrary * motlib = voxeldata.MotLib;
 
-	// Separate models only sort voxel by voxel through the depth buffer.
-	if (part_count > 0) {
+	// Separate models only sort voxel by voxel through the depth buffer, and so do the sections of a model whose
+	// sections move against each other (fork: orbital drop carrier), each one lit by its own transform.
+	bool const sort_layers = Orbital_Drop_Sorts_Layers(this);
+	if (part_count > 0 || sort_layers) {
 		VoxelDrawSystem::Enable_ZBuffer();
 	}
 
@@ -6349,6 +6361,9 @@ SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & vo
 		if (motlib != NULL) {
 			Matrix3D mtx3 = motlib->Get_Layer_Matrix(layer, frame);
 			mtx = mtx2 * mtx3;
+		}
+		if (sort_layers) {
+			VoxelDrawSystem::Precalculate_Light(voxlib, layer, 0, mtx, VoxelLightSource);
 		}
 		VoxelDrawSystem::Prep_For_Object(voxlib, layer, 0, VoxelCameraMatrix * mtx);
 	}
@@ -6368,7 +6383,7 @@ SurfaceRegion TechnoClass::Techno_Render_Voxel_Object(VoxelDataStruct const & vo
 
 	SurfaceRegion region = VoxelDrawSystem::Render();
 
-	if (part_count > 0) {
+	if (part_count > 0 || sort_layers) {
 		VoxelDrawSystem::Disable_ZBuffer();
 	}
 	Rect cliprect = xcliprect;

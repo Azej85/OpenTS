@@ -334,6 +334,12 @@ bool IonStormClass::Is_Ion_Storm_Active(void)
 }
 
 
+int IonStormClass::Warning_Left(void)
+{
+	return(IsActive ? 0 : Deferment);
+}
+
+
 /// <summary>
 /// Strikes the specified cell with a bolt of lightning.
 /// This routine handles the whole spectacle -- the thunderclap, the explosion animation,

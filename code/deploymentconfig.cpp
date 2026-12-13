@@ -45,6 +45,7 @@ void DeploymentConfigClass::Read_INI(INIClass const & ini)
 	MultiplayerRulesExpansionFile = ini.Get_String("Files", "MultiplayerRulesExpansion", MultiplayerRulesExpansionFile.c_str());
 	TutorialFile = ini.Get_String("Files", "Tutorial", TutorialFile.c_str());
 	UIFile = ini.Get_String("Files", "UI", UIFile.c_str());
+	ModRulesFile = ini.Get_String("Files", "ModRules", ModRulesFile.c_str());
 	SettingsFile = ini.Get_String("Files", "Settings", SettingsFile.c_str());
 	SchemePaletteFile = ini.Get_String("Palettes", "Scheme", SchemePaletteFile.c_str());
 	GamePaletteFile = ini.Get_String("Palettes", "Game", GamePaletteFile.c_str());

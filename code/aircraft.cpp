@@ -135,6 +135,8 @@
 #include "unittype.h"
 #include "waypoint.h"
 #include "weapon.h"
+#include "fork/hover_idle.h"
+#include "fork/orbital_drop.h"
 
 #include <algorithm>
 
@@ -366,8 +368,16 @@ void AircraftClass::Draw_It(Point2D const & xpoint, Rect const & cliprect) const
 	Point2D point = xpoint;
 	point += Locomotion->Draw_Point();
 
-	if (Cargo.Is_Something_Attached() && Class->IsCarryall) {
-		Cargo.Attached_Object()->Draw_It(point, cliprect);
+	Matrix3D hover_tilt(true);
+	int hover_key = 0;
+	Point2D hover_drift(0, 0);
+	Hover_Idle_Draw(this, hover_tilt, hover_key, hover_drift);
+	point += hover_drift;
+
+	Point2D cargo_point = point;
+	if (Cargo.Is_Something_Attached() && (Class->IsCarryall || Orbital_Drop_Cargo_Point(this, cargo_point))) {
+		Cargo.Attached_Object()->Draw_It(cargo_point, cliprect);
+		Orbital_Drop_Cargo_Drawn();
 	}
 
 	if (Class->IsVoxel && Class->Voxel.VoxLib != NULL) {
@@ -377,6 +387,7 @@ void AircraftClass::Draw_It(Point2D const & xpoint, Rect const & cliprect) const
 		Point2D shadow;
 		TacticalMap->Coord_To_Pixel(coord, shadow);
 		shadow += Locomotion->Shadow_Point();
+		shadow.X += hover_drift.X;
 
 		int key = 0;
 		int height = HeightAGL;
@@ -435,7 +446,14 @@ void AircraftClass::Draw_It(Point2D const & xpoint, Rect const & cliprect) const
 		*/
 		key = -1;
 		matrix = Locomotion->Draw_Matrix(&key);
-		Draw_Voxel(Class->Voxel, 0, key, &Class->VoxelIndex, cliprect, point, Get_Isometric_View_Matrix() * matrix, newbrightness, SHAPE_NORMAL);
+		if (hover_key == -1) {
+			matrix = matrix * hover_tilt;
+			key = -1;
+		}
+		int voxel_frame = 0;
+		Orbital_Drop_Draw_Matrix(this, matrix, key, voxel_frame);
+		Draw_Voxel(Class->Voxel, voxel_frame, key, &Class->VoxelIndex, cliprect, point, Get_Isometric_View_Matrix() * matrix, newbrightness, SHAPE_NORMAL);
+		Orbital_Drop_Draw_Lights(this, point, matrix, voxel_frame, cliprect);
 	}
 
 	/*
@@ -563,6 +581,11 @@ int AircraftClass::Do_MISSION_HUNT(void)
  *=============================================================================================*/
 void AircraftClass::AI(void)
 {
+	if (Orbital_Drop_AI(this)) {
+		return;
+	}
+	Hover_Idle_AI(this);
+
 	if (Mission == MISSION_SLEEP && HeightAGL > 0) {
 		Assign_Mission(MISSION_GUARD);
 	}
@@ -1151,6 +1174,11 @@ ResultType AircraftClass::Take_Damage(int & damage, int distance, WarheadTypeCla
 {
 	ResultType res = RESULT_NONE;
 
+	if (!forced && !Orbital_Drop_Targetable(this)) {
+		damage = 0;
+		return(res);
+	}
+
 	/*
 	**	Apply the damage to the aircraft.
 	*/
@@ -1715,6 +1743,9 @@ bool AircraftClass::Enter_Idle_Mode(bool initial, bool resume_waypoint)
 	}
 
 	bool result = BASECLASS::Enter_Idle_Mode(initial, resume_waypoint);
+	if (Hover_Idle_Enter_Idle_Mode(this)) {
+		return(result);
+	}
 
 	MissionType mission = (House->Is_Human_Player() || Team || !Is_Weapon_Equipped()) ? MISSION_GUARD : MISSION_GUARD_AREA;
 
@@ -1903,6 +1934,9 @@ bool AircraftClass::Active_Click_With(ActionType action, ObjectClass * object, b
 			return(true);
 
 		case ACTION_SELF:
+			if (Hover_Idle_Click_Self(this)) {
+				return(true);
+			}
 			Player_Assign_Mission(MISSION_UNLOAD, NULL, NULL);
 			return(true);
 
@@ -2013,7 +2047,7 @@ ActionType AircraftClass::What_Action(ObjectClass const * target, bool disallow_
 
 	if (action == ACTION_SELF) {
 		if (!Cargo.How_Many()) {
-		action = ACTION_NONE;
+		action = Hover_Idle_Can_Toggle(this) ? ACTION_SELF : ACTION_NONE;
 		} else if (Map[(Coord const &)PositionCoord].Cell_Building() != NULL) {
 			action = ACTION_NO_DEPLOY;
 		}
@@ -3311,7 +3345,7 @@ void AircraftClass::Scatter(Coord const & , bool, bool )
  *=============================================================================================*/
 int AircraftClass::Do_MISSION_GUARD(void)
 {
-	if (HeightAGL == Class->Flight_Level()) {
+	if (HeightAGL == Class->Flight_Level() && !Hover_Idle_Skips_Guard_Reset(this)) {
 
 		/*
 		**	If part of a team, then do nothing, since the team

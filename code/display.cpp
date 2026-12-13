@@ -116,6 +116,7 @@
 #include "dsurface.h"
 #include "effects.h"
 #include "foot.h"
+#include "fork/undeploy_click.h"
 #include "fork/cursors.h"
 #include "fork/hint.h"
 #include "fork/trailer.h"
@@ -2075,7 +2076,7 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_SELF:
-				Set_Default_Mouse(Unhitch_Mouse(object), wsmall);
+				Set_Default_Mouse(Self_Click_Mouse(object), wsmall);
 				break;
 
 			case ACTION_REPAIR:

@@ -26,6 +26,7 @@
 #include "savestream.h"
 
 #include "layer.hh"
+#include "fork/hover_idle.h"
 
 #include <algorithm>
 
@@ -346,7 +347,13 @@ void JumpjetLocomotionClass::Process_Hover(void)
 		Coord position = LinkedTo->PositionCoord;
 		if (Point2D(headto) == Point2D(position)) {
 			if (LinkedTo->TarCom == NULL) {
-				CurrentState = DESCENDING;
+				if (Hover_Idle_Stays_Airborne(LinkedTo)) {
+					IsMoving = false;
+					HeadToCoord = COORD_NONE;
+					LinkedTo->Assign_Destination(NULL);
+				} else {
+					CurrentState = DESCENDING;
+				}
 			}
 		} else {
 			Facing.Set_Desired(DirType().Direction(LinkedTo->PositionCoord, HeadToCoord));
@@ -377,7 +384,7 @@ void JumpjetLocomotionClass::Process_Cruise(void)
 		LinkedTo->IsDown = false;
 		LinkedTo->Set_Coord(position);
 		LinkedTo->IsDown = down;
-		if (LinkedTo->TarCom == NULL) {
+		if (LinkedTo->TarCom == NULL && !Hover_Idle_Stays_Airborne(LinkedTo)) {
 			FlightLevel = 0;
 			CurrentState = DESCENDING;
 		} else {
@@ -385,7 +392,7 @@ void JumpjetLocomotionClass::Process_Cruise(void)
 		}
 	} else if (distance < CELL_LEPTON) {
 		TargetSpeed = Rule->JumpjetSpeed * 0.3;
-		if (LinkedTo->TarCom == NULL) {
+		if (LinkedTo->TarCom == NULL && !Hover_Idle_Stays_Airborne(LinkedTo)) {
 			FlightLevel = Rule->JumpjetCruiseHeight * 0.75;
 		}
 	} else if (distance < CELL_LEPTON * 2) {

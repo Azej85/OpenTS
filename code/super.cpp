@@ -74,6 +74,7 @@
 #include "vector.h"
 #include "vox.h"
 #include "weapon.h"
+#include "fork/orbital_drop.h"
 
 #include <algorithm>
 
@@ -621,7 +622,7 @@ char const * SuperClass::State_String(void) const
 /// <returns>bool; Is the super weapon ready to be used?</returns>
 bool SuperClass::Can_Place(void) const
 {
-	if (!IsSuspended) {
+	if (!IsSuspended && Orbital_Drop_Allowed(this)) {
 		if (Class->UseChargeDrain) {
 			return(ChargeDrainState != CHARGING ? true : false);
 		}
@@ -646,7 +647,9 @@ void SuperClass::Place(Cell const & cell, bool player)
 {
 	switch (Class->Type) {
 		case SUPER_DROP_PODS:
-			Drop_Pods(cell);
+			if (!Orbital_Drop_Place(this, cell)) {
+				Drop_Pods(cell);
+			}
 			if (player) {
 				Map.IsTargettingMode = SUPER_NONE;
 			}

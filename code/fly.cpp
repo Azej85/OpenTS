@@ -70,6 +70,7 @@
 #include "weapon.h"
 
 #include "layer.hh"
+#include "fork/hover_idle.h"
 
 #include <algorithm>
 
@@ -752,7 +753,14 @@ void FlyLocomotionClass::Movement_AI(void)
 
 	if (!IsElevating && LinkedTo->Strength > 0 && !IsLanding && !IsTakingOff) {
 		if (DestinationCoord.As_Cell() == LinkedTo->Get_Cell() && TargetSpeed == 0.0 && (!LinkedTo->TarCom || !LinkedTo->Ammo)) {
-			Land();
+			if (Hover_Idle_Stays_Airborne(LinkedTo)) {
+				IsMoving = false;
+				CurrentSpeed = 0.0;
+				DestinationCoord = COORD_NONE;
+				LinkedTo->Assign_Destination(NULL);
+			} else {
+				Land();
+			}
 		}
 	}
 

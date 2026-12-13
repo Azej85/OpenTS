@@ -102,6 +102,8 @@
 #include "weapon.h"
 
 #include "bench.hh"
+#include "fork/undeploy_click.h"
+#include "fork/hover_idle.h"
 #include "fork/immobile.h"
 #include "fork/salvage_ai.h"
 #include "fork/selection_box.h"
@@ -1190,6 +1192,8 @@ bool RulesClass::General(CCINIClass const & ini)
 	if (ini.Is_Present(GENERAL)) {
 		Wreck_Read_General(ini);
 		Immobile_Read_General(ini);
+		Hover_Idle_Read_General(ini);
+		Undeploy_Click_Read_General(ini);
 		Selection_Box_Read_General(ini);
 		Salvage_Read_General(ini);
 		LargeVisceroid = TGet_Class(ini, GENERAL, "LargeVisceroid", LargeVisceroid);

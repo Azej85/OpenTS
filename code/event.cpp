@@ -81,6 +81,8 @@
 #include "house.hh"
 #include "ramp.hh"
 #include "special.hh"
+#include "fork/undeploy_click.h"
+#include "fork/hover_idle.h"
 
 #include <array>
 #include <bitset>
@@ -1302,6 +1304,10 @@ void EventClass::Execute_DEPLOY(void)
 {
 	TechnoClass * techno = Data.Target.Whom.As_Techno();
 	if (techno == NULL || !techno->IsActive || techno->IsInLimbo || techno->IsTethered || techno->StunDuration != 0) {
+		return;
+	}
+
+	if (Hover_Idle_Toggle(techno) || Undeploy_Click_Execute(techno)) {
 		return;
 	}
 

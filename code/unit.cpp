@@ -127,6 +127,7 @@
 #include "draw.h"
 #include "drive.h"
 #include "fog.h"
+#include "fork/orbital_drop.h"
 #include "fork/repair_bay.h"
 #include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
@@ -2734,6 +2735,11 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 	}
 
 	main_matrix = Locomotion->Draw_Matrix(&key);
+	Matrix3D cargo_tilt;
+	if (Orbital_Drop_Cargo_Tilt(this, cargo_tilt)) {
+		main_matrix = cargo_tilt * main_matrix;
+		key = -1;
+	}
 
 	if (key != -1) {
 		key = frame | (key << 5);

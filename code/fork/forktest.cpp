@@ -9,6 +9,7 @@
 
 #include "always.h"
 
+#include "fork/hover_idle.h"
 #include "fork/forktest.h"
 
 #include "_map.h"
@@ -26,15 +27,19 @@
 #include "fork/immobile.h"
 #include "fork/prisoners.h"
 #include "fork/trailer.h"
+#include "fork/undeploy_click.h"
 #include "globals.h"
 #include "house.h"
 #include "houstype.h"
 #include "infantry.h"
 #include "infatype.h"
+#include "ion.h"
 #include "queue.h"
 #include "rules.h"
 #include "saveload.h"
 #include "scenario.h"
+#include "super.h"
+#include "suprtype.h"
 #include "unit.h"
 #include "unittype.h"
 #include "warhead.h"
@@ -158,6 +163,12 @@ namespace
 		if (PlayerPtr != NULL) {
 			DebugString("FTEST f=%d credits %s=%d\n", frame, (char const *)PlayerPtr->Class->IniName, PlayerPtr->Credits);
 		}
+		for (int i = 0; LogAllUnits && i < Aircraft.Count(); i++) {
+			AircraftClass const * aircraft = Aircraft[i];
+			DebugString("FTEST f=%d air %s pos=%d,%d,%d height=%d limbo=%d cargo=%d str=%d rocking=%d\n", frame, (char const *)aircraft->Class->IniName,
+				aircraft->PositionCoord.X, aircraft->PositionCoord.Y, aircraft->PositionCoord.Z, aircraft->HeightAGL, aircraft->IsInLimbo,
+				(int)aircraft->Cargo.Is_Something_Attached(), aircraft->Strength, (int)aircraft->IsRocking);
+		}
 		for (int i = 0; i < Units.Count(); i++) {
 			UnitClass * unit = Units[i];
 			if (!Is_Trailer(unit) && Hitch_Couplings(unit->Class) == 0 && !Is_Crippled(unit) && !LogAllUnits) continue;
@@ -182,9 +193,9 @@ namespace
 			for (int j = 0; j < i; j++) {
 				if (Infantry[j]->Class == soldier->Class) number++;
 			}
-			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d limbo=%d mission=%d\n", frame, (char const *)soldier->Class->IniName, number,
+			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d height=%d limbo=%d mission=%d str=%d\n", frame, (char const *)soldier->Class->IniName, number,
 				(char const *)soldier->House->Class->IniName, soldier->PositionCoord.X, soldier->PositionCoord.Y, soldier->PositionCoord.Z,
-				soldier->IsInLimbo, (int)soldier->Mission);
+				soldier->HeightAGL, soldier->IsInLimbo, (int)soldier->Mission, soldier->Strength);
 		}
 	}
 
@@ -213,6 +224,19 @@ namespace
 				TechnoClass * made = (TechnoClass *)type->Create_One_Of(factory->House);
 				ok = made != NULL && factory->Exit_Object(made) != 0;
 			}
+		} else if (what == "ion") {
+		IonStormClass::Ion_Storm_Begin(TICKS_PER_SECOND * std::atoi(arg(1).c_str()), TICKS_PER_SECOND * std::atoi(arg(2).c_str()));
+	} else if (what == "super") {
+			SuperClass * found = NULL;
+			for (int i = 0; PlayerPtr != NULL && i < PlayerPtr->SuperWeapon.Count(); i++) {
+				if (strcmpi(PlayerPtr->SuperWeapon[i]->Class->IniName, arg(1).c_str()) == 0) {
+					found = PlayerPtr->SuperWeapon[i];
+				}
+			}
+			ok = found != NULL;
+			if (ok) {
+				found->Place(Cell(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str())), false);
+			}
 		} else {
 			TechnoClass * first = Find(arg(1));
 			UnitClass * unit = dynamic_cast<UnitClass *>(first);
@@ -236,6 +260,8 @@ namespace
 				}
 			} else if (ok && what == "deploy") {
 				first->Assign_Mission(MISSION_UNLOAD);
+			} else if (ok && what == "toggle") {
+				ok = Hover_Idle_Toggle(first);
 			} else if (ok && what == "kill") {
 				int damage = first->Strength * 4;
 				first->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true);
@@ -285,7 +311,8 @@ namespace
 					int const mouse = action == ACTION_HITCH ? (int)Hitch_Mouse(other)
 						: action == ACTION_NO_HITCH ? (int)No_Hitch_Mouse(other)
 						: action == ACTION_TOTE ? (int)Tote_Mouse()
-						: action == ACTION_UNHITCH || action == ACTION_SELF ? (int)Unhitch_Mouse(other)
+						: action == ACTION_SELF ? (int)Self_Click_Mouse(other)
+						: action == ACTION_UNHITCH ? (int)Unhitch_Mouse(other)
 						: action == ACTION_ENTER ? (int)Enter_Mouse(other)
 						: action == ACTION_CAPTURE ? (int)Capture_Mouse(other)
 						: action == ACTION_HARVEST ? (int)Harvest_Mouse() : -1;

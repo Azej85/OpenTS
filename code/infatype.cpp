@@ -60,6 +60,7 @@
 #include "savestream.h"
 #include "sun.h"
 #include "tracker.h"
+#include "fork/hover_idle.h"
 #include "fork/barracks.h"
 #include "fork/vehicle_capture.h"
 
@@ -366,6 +367,7 @@ bool InfantryTypeClass::Read_INI(CCINIClass const & ini)
 		IsThief = ini.Get_Bool(Name(), "Thief", IsThief);
 		IsVehicleThief = ini.Get_Bool(Name(), "VehicleThief", IsVehicleThief);
 		Vehicle_Capture_Read_INI(this, ini);
+		Hover_Idle_Read_INI(this, ini);
 		Barracks_Read_INI(this, ini);
 		IsDoggie = ini.Get_Bool(Name(), "Doggie", IsDoggie);
 		IsJumpJet = ini.Get_Bool(Name(), "JumpJet", IsJumpJet);

@@ -18,6 +18,9 @@
 #include "fork/driver_kill.h"
 #include "fork/footprint.h"
 #include "fork/hint.h"
+#include "fork/hover_idle.h"
+#include "fork/undeploy_click.h"
+#include "fork/orbital_drop.h"
 #include "fork/immobile.h"
 #include "fork/salvage_ai.h"
 #include "fork/selection_box.h"
@@ -28,7 +31,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 18;
+static constexpr int FORK_SAVE_VERSION = 20;
 
 
 /// <summary>
@@ -48,6 +51,8 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Barracks_Object_Destroyed(object);
 	Prisoners_Object_Destroyed(object);
 	Hint_Object_Destroyed(object);
+	Orbital_Drop_Object_Destroyed(object);
+	Hover_Idle_Object_Destroyed(object);
 }
 
 
@@ -87,6 +92,9 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Barracks_Serialize(stream);
 	Prisoners_Serialize(stream);
 	Hint_Serialize(stream);
+	Orbital_Drop_Serialize(stream);
+	Hover_Idle_Serialize(stream);
+	Undeploy_Click_Serialize(stream);
 }
 
 
@@ -107,4 +115,6 @@ void Fork_Post_Load(void)
 	Barracks_Post_Load();
 	Prisoners_Post_Load();
 	Hint_Post_Load();
+	Orbital_Drop_Post_Load();
+	Hover_Idle_Post_Load();
 }

@@ -46,6 +46,8 @@ class DeploymentConfigClass
 		std::string MultiplayerRulesExpansionFile = "MPLAYERFS.INI";
 		std::string TutorialFile = "TUTORIAL.INI";
 		std::string UIFile = "UI.INI";
+		// A mod's rules laid over the rules at the start of every scenario; empty reads none.
+		std::string ModRulesFile;
 
 		// The file a player's own settings are read from and written back to.
 		std::string SettingsFile = "SUN.INI";

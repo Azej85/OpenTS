@@ -25,6 +25,7 @@
 #include "super.h"
 #include "swizzle.h"
 #include "weapon.h"
+#include "fork/orbital_drop.h"
 
 
 /// <summary>
@@ -209,6 +210,7 @@ bool SuperWeaponTypeClass::Read_INI(CCINIClass const & ini)
 		VoxSuspend = ini.Get_VoxType(IniName, "SuspendVoice", VoxSuspend);
 
 		Action = ini.Get_ActionType(IniName, "Action", Action);
+		Orbital_Drop_Read_INI(this, ini);
 		IsPowered = ini.Get_Bool(IniName, "IsPowered", IsPowered);
 
 		char buffer[40];

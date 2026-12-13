@@ -137,6 +137,7 @@
 #include "event.h"
 #include "factory.h"
 #include "fog.h"
+#include "fork/undeploy_click.h"
 #include "fork/barracks.h"
 #include "fork/repair_bay.h"
 #include "globals.h"
@@ -2633,6 +2634,9 @@ bool BuildingClass::Active_Click_With(ActionType action, ObjectClass * object, b
 	}
 
 	if (action == ACTION_SELF) {
+		if (Undeploy_Click_Self(this)) {
+			return(true);
+		}
 		if (Class->Is_Factory()) {
 			OutList.push_back(EventClass(Owner(), EventClass::PRIMARY, TargetClass(this)));
 			return(true);
@@ -3997,7 +4001,7 @@ ActionType BuildingClass::What_Action(ObjectClass const * object, bool disallow_
 			}
 
 		} else {
-			action = ACTION_NONE;
+			action = Undeploy_Click_Allowed(this) ? ACTION_SELF : ACTION_NONE;
 		}
 	}
 

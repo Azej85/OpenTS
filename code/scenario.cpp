@@ -100,6 +100,7 @@
 #include "empulse.h"
 #include "enviro.h"
 #include "fork/fork.h"
+#include "fork/mod_rules.h"
 #include "getcpu.h"
 #include "globals.h"
 #include "goptions.h"
@@ -1931,6 +1932,8 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 	/*
 	**
 	*/
+	Mod_Rules_Apply();
+
 	DebugString("Calling Rule->Addition() with scenario overrides\n");
 	Rule->Addition(ini);
 	DebugString("Finished Rule->Addition() with scenario overrides\n");

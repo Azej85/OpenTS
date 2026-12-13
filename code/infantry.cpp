@@ -92,6 +92,7 @@
 #include "_surface.h"
 #include "_tactica.h"
 #include "aircraft.h"
+#include "fork/hover_idle.h"
 #include "fork/barracks.h"
 #include "fork/footprint.h"
 #include "fork/trailer.h"
@@ -1400,6 +1401,8 @@ void InfantryClass::AI(void)
 		Update_Radar_Position();
 		return;
 	}
+
+	Hover_Idle_AI(this);
 
 	/*
 	**	Act on new orders if the unit is at a good position to do so.
@@ -2829,7 +2832,7 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 	/*
 	**	There is no self-select action available for infantry types.
 	*/
-	if (action == ACTION_SELF) {
+	if (action == ACTION_SELF && !Hover_Idle_Can_Toggle(this)) {
 		action = ACTION_NONE;
 	}
 
@@ -2921,6 +2924,9 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 bool InfantryClass::Active_Click_With(ActionType action, ObjectClass * object, bool is_waypoint)
 {
 	action = What_Action(object, is_waypoint);
+	if (action == ACTION_SELF && Hover_Idle_Click_Self(this)) {
+		return(true);
+	}
 
 	switch (action) {
 		case ACTION_GREPAIR:
@@ -4280,6 +4286,11 @@ bool InfantryClass::Should_JumpJet_Fly(Cell const & from, Cell const & to)
 
 	if (IonStormClass::Is_Ion_Storm_Active()) {
 		return(false);
+	}
+
+	bool mode_fly = false;
+	if (Hover_Idle_JumpJet_Fly(this, mode_fly)) {
+		return(mode_fly);
 	}
 
 	if (HeightAGL > 0) {
