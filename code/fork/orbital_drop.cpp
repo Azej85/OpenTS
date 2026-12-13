@@ -73,18 +73,16 @@ enum DropPhase {
 // Frame counts and lepton distances of each phase.
 constexpr int APPROACH_FRAMES = 48;
 constexpr int DESCEND_FRAMES = 40;
-constexpr int GROUND_FRAMES = 22;
+constexpr int GROUND_FRAMES = 40;
 constexpr int RELEASE_FRAME = 8;
-constexpr int RISE_FRAMES = 15;
-constexpr int HOVER_FRAMES = 15;
+constexpr int RISE_FRAMES = 80;
+constexpr int HOVER_FRAMES = 60;
 constexpr int DEPART_FRAMES = 240;
 constexpr int BRAKE_ABOVE = 700;
 constexpr int RISE_HEIGHT = 190;
 constexpr int DEPART_NOSE_FRAMES = 50;
 constexpr int DEPART_SPEED = 120;
 constexpr int EXIT_SPEED = 20;
-constexpr int BOUNCE_HEIGHT = 70;
-constexpr int BOUNCE_FRAMES = 12;
 constexpr int DUST_HEIGHT = 450;
 constexpr int DUST_EVERY = 10;
 // Share of the departure (0 to 1000) flown straight ahead before the turn and the climb start.
@@ -532,11 +530,6 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 					cargo->Commence();
 				}
 			}
-			if (flight->Timer > RELEASE_FRAME) {
-				// Rid of the vehicle's weight, the carrier jumps up a little before it settles.
-				flight->Height = flight->Hang + BOUNCE_HEIGHT * Arch(Progress(flight->Timer - RELEASE_FRAME, BOUNCE_FRAMES)) / 1000;
-				Set_Position(aircraft, flight->TargetX, flight->TargetY, flight->Height);
-			}
 			Raise_Dust(aircraft, *flight);
 			if (flight->Timer >= GROUND_FRAMES) {
 				flight->Phase = PHASE_RISE;
@@ -741,9 +734,11 @@ bool Orbital_Drop_Targetable(AbstractClass const * object)
 
 
 /// <summary>
-/// Draws the blinking position lights of an orbital drop carrier on top of its voxel: red and green at the outer
-/// ends of the front engines, white strobes on the rear engines, a red beacon on top and a white light on the tail.
-/// The point and matrix are those the voxel was drawn with. Does nothing for any other aircraft.
+/// Draws the blinking position lights of an orbital drop carrier on top of its voxel: red and green on the outer
+/// sides of the front engines near their front ends, white strobes near the rear ends of the rear engines, a red
+/// beacon on top of the hull and a white light on its tail. Engine lights turn with their engines, and a light on a
+/// side facing away from the viewer is not drawn. The point and matrix are those the voxel was drawn with. Does
+/// nothing for any other aircraft.
 /// </summary>
 void Orbital_Drop_Draw_Lights(AircraftClass const * aircraft, Point2D const & point, Matrix3D const & matrix, int frame, Rect const & cliprect)
 {
@@ -753,9 +748,16 @@ void Orbital_Drop_Draw_Lights(AircraftClass const * aircraft, Point2D const & po
 		return;
 	}
 
-	Matrix3D const view = Get_Isometric_View_Matrix() * matrix;
-	auto put = [&](Vector3 const & at, int red, int green, int blue) {
-		Vector3 const screen = view * at;
+	Matrix3D const iso = Get_Isometric_View_Matrix();
+	Matrix3D const view = iso * matrix;
+	Vector3 const origin(0, 0, 0);
+	float const toward = (iso * Vector3(0, 0, 1)).Z - (iso * origin).Z;
+	auto put = [&](Matrix3D const & place, Vector3 const & local, Vector3 const & normal, int red, int green, int blue) {
+		Matrix3D const full = view * place;
+		if (((full * normal).Z - (full * origin).Z) * toward <= 0.05f) {
+			return;
+		}
+		Vector3 const screen = view * (place * local);
 		int const x = point.X + (int)std::lround(screen.X);
 		int const y = point.Y - (int)std::lround(screen.Y);
 		int const glow = DSurface::Build_Hicolor_Pixel(red / 2, green / 2, blue / 2);
@@ -774,26 +776,31 @@ void Orbital_Drop_Draw_Lights(AircraftClass const * aircraft, Point2D const & po
 	for (int layer = 0; layer < layers; layer++) {
 		VoxelLibrary::LayerInfoStruct const & info = voxel.VoxLib->Get_Layer_Info(layer, 0);
 		Matrix3D const & place = voxel.MotLib->Get_Layer_Matrix(layer, hva_frame);
-		Vector3 const center = place * voxel.VoxLib->Get_Bounding_Box_Center(layer, 0);
-		Vector3 low = place * info.BoxCorner[0];
+		Vector3 const center = voxel.VoxLib->Get_Bounding_Box_Center(layer, 0);
+		Vector3 low = info.BoxCorner[0];
 		Vector3 high = low;
 		for (int corner = 1; corner < VOXEL_BOUNDS_COUNT; corner++) {
-			Vector3 const at = place * info.BoxCorner[corner];
+			Vector3 const at = info.BoxCorner[corner];
 			low = Vector3(std::min(low.X, at.X), std::min(low.Y, at.Y), std::min(low.Z, at.Z));
 			high = Vector3(std::max(high.X, at.X), std::max(high.Y, at.Y), std::max(high.Z, at.Z));
 		}
+		float const height = high.Z - low.Z;
 		if (layer == 0) {
-			if (beacon) put(Vector3(center.X, center.Y, high.Z), 255, 40, 30);
-			if (steady) put(Vector3(low.X, center.Y, center.Z), 255, 255, 255);
+			if (beacon) put(place, Vector3(center.X, center.Y, low.Z + height * 0.92f), Vector3(0, 0, 1), 255, 40, 30);
+			if (steady) put(place, Vector3(low.X, center.Y, low.Z + height * 0.33f), Vector3(-1, 0, 0), 255, 255, 255);
 			continue;
 		}
-		// Voxel Y points to the carrier's left, X to its nose.
-		bool const left = center.Y > 0;
-		Vector3 const tip(center.X, left ? high.Y : low.Y, center.Z);
-		if (center.X >= 0) {
-			if (steady) put(tip, left ? 255 : 40, left ? 40 : 255, left ? 30 : 60);
+		// Engine positions are taken in the engine's own frame, where X runs along the engine as in level flight, so
+		// the lights stay on the same spot of the engine as it turns. Voxel Y points to the carrier's left.
+		bool const left = (place * center).Y > 0;
+		bool const front = (place * center).X >= 0;
+		float const length = high.X - low.X;
+		Vector3 const side(front ? high.X - length * 0.12f : low.X + length * 0.12f, left ? high.Y : low.Y, center.Z);
+		Vector3 const out(0, left ? 1.0f : -1.0f, 0);
+		if (front) {
+			if (steady) put(place, side, out, left ? 255 : 40, left ? 40 : 255, left ? 30 : 60);
 		} else if (strobe) {
-			put(tip, 255, 255, 255);
+			put(place, side, out, 255, 255, 255);
 		}
 	}
 }
