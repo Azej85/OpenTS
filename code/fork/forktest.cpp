@@ -276,7 +276,7 @@ namespace
 			} else if (ok && what == "deploy") {
 				first->Assign_Mission(MISSION_UNLOAD);
 			} else if (ok && what == "toggle") {
-				ok = Hover_Idle_Toggle(first);
+				ok = Hover_Idle_Toggle(first) || Orbital_Drop_Deploy(first);
 			} else if (ok && what == "kill") {
 				int damage = first->Strength * 4;
 				first->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true);

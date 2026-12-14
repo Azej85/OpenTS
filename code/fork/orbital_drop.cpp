@@ -96,7 +96,9 @@ enum DropPhase {
 	PHASE_HOVER,
 	PHASE_DEPART,
 	PHASE_EXIT,
-	PHASE_TURN
+	PHASE_TURN,
+	// A transfer flight hovering over its destination until the player orders it on.
+	PHASE_HOLD
 };
 
 // Frame counts and lepton distances of each phase.
@@ -243,7 +245,16 @@ struct DropFlight {
 	// The vehicle type the carrier becomes once landed, or -1 when it leaves again.
 	int Stay = -1;
 	bool Arrived = false;
+	// A transfer flight with Hold ends hovering over its destination instead of landing there.
+	bool Hold = false;
+	bool UnloadOnLand = false;
 };
+
+// True for a transfer flight on its way to hover, or hovering; its target is then no landing site.
+bool Heads_For_Hover(DropFlight const & flight)
+{
+	return(flight.Hold && flight.Arrived);
+}
 
 SideTable<DropTypeData> & Types(void)
 {
@@ -581,6 +592,7 @@ int Drift_Strength(int phase, int timer)
 			return(Smooth(Progress(timer, RISE_FRAMES)));
 		case PHASE_HOVER:
 		case PHASE_TURN:
+		case PHASE_HOLD:
 			return(1000);
 		case PHASE_DEPART:
 			return(1000 - std::clamp(timer * 1000 / SWAY_FADE_FRAMES, 0, 1000));
@@ -693,8 +705,11 @@ bool Become_Standing(AircraftClass * aircraft, DropFlight const & flight)
 }
 
 
+void Start_Approach(AircraftClass * aircraft, DropFlight & flight);
+
 // Sends a transfer flight that has risen from its old site toward its destination: it turns there, then flies
-// in and lands as a drop does. Without room at the destination it lands back on its old site.
+// in and lands as a drop does, or hovers over the destination with Hold. Without room at the destination it lands
+// back on its old site.
 void Start_Transfer_Leg(AircraftClass * aircraft, DropFlight & flight)
 {
 	flight.Arrived = true;
@@ -707,11 +722,50 @@ void Start_Transfer_Leg(AircraftClass * aircraft, DropFlight & flight)
 	int heading = (int)std::lround(RAD_TO_DEG(DetMath::atan2(dx, -dy)));
 	heading = ((heading + 22 + 360) / 45 * 45) % 360;
 	flight.Heading = heading;
-	if (!Choose_Site(flight, dest, SPEED_TRACK)) {
+	if (flight.Hold) {
+		Coord const over = dest.As_Coord();
+		flight.TargetX = over.X;
+		flight.TargetY = over.Y;
+	} else if (!Choose_Site(flight, dest, SPEED_TRACK)) {
 		flight.Heading = flight.TurnFrom;
 		flight.TargetX = flight.StartX;
 		flight.TargetY = flight.StartY;
 	}
+	Start_Approach(aircraft, flight);
+}
+
+
+// Sends a hovering transfer flight down onto the nearest room for its body below it, keeping its heading. Returns
+// false, changing nothing, when no site within SITE_SEARCH cells has room.
+bool Start_Landing(AircraftClass * aircraft, DropFlight & flight)
+{
+	DropFlight landing = flight;
+	if (!Choose_Site(landing, aircraft->PositionCoord.As_Cell(), SPEED_TRACK)) {
+		return(false);
+	}
+	flight = landing;
+	flight.Hold = false;
+	flight.StartX = aircraft->PositionCoord.X;
+	flight.StartY = aircraft->PositionCoord.Y;
+	flight.TurnFrom = flight.Heading;
+	Start_Approach(aircraft, flight);
+	return(true);
+}
+
+
+// Sends a hovering transfer flight to another cell, to hover there.
+void Start_Hold_Leg(AircraftClass * aircraft, DropFlight & flight, Cell const & dest)
+{
+	flight.DestX = dest.X;
+	flight.DestY = dest.Y;
+	flight.Hold = true;
+	Start_Transfer_Leg(aircraft, flight);
+}
+
+
+// Starts the turn toward the flight's heading and target from where the carrier hovers; the approach follows it.
+void Start_Approach(AircraftClass * aircraft, DropFlight & flight)
+{
 	// The approach runs back along the landing heading from the target, so it starts from where the carrier hovers
 	// only when that point lies on the line; the turn ends there.
 	double const radians = DEG_TO_RAD(flight.Heading);
@@ -1125,14 +1179,14 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 	}
 
 	// A carrier with Ext.DropFootprint= keeps ground units out of its landing site until it has risen from it.
-	if (flight->Width * flight->Length > 1 && flight->Phase <= PHASE_RISE) {
+	if (flight->Width * flight->Length > 1 && flight->Phase <= PHASE_RISE && !Heads_For_Hover(*flight)) {
 		Footprint_Hold_Area(aircraft, Landing_Area(*flight));
 	} else {
 		Footprint_Release_Area(aircraft);
 	}
 
 	FootClass * cargo = aircraft->Cargo.Attached_Object();
-	if (cargo != nullptr || (flight->Stay >= 0 && flight->Phase <= PHASE_DESCEND)) {
+	if ((cargo != nullptr || (flight->Stay >= 0 && flight->Phase <= PHASE_DESCEND)) && !Heads_For_Hover(*flight)) {
 		Clear_Landing(aircraft, *flight);
 	}
 	if (cargo != nullptr) {
@@ -1160,7 +1214,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			double const radians = DEG_TO_RAD(heading);
 			Set_Drifting_Position(aircraft, *flight, flight->TargetX - (int)(DetMath::sin(radians) * along), flight->TargetY + (int)(DetMath::cos(radians) * along));
 			if (u >= 1000) {
-				flight->Phase = PHASE_DESCEND;
+				flight->Phase = Heads_For_Hover(*flight) ? PHASE_HOLD : PHASE_DESCEND;
 				flight->Timer = 0;
 			}
 			break;
@@ -1192,7 +1246,11 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 				// nearest free cells.
 				Dir256 const facing = aircraft->PrimaryFacing.Current().As_Dir256();
 				if (flight->From == FROM_TRANSFER) {
-					// A transfer flight keeps its passengers aboard; the player unloads them.
+					// A transfer flight keeps its passengers aboard unless it landed to unload them.
+					if (flight->UnloadOnLand) {
+						Unload_Sideways(aircraft->Cargo, *flight);
+						flight->UnloadOnLand = false;
+					}
 				} else if (flight->Inside) {
 					Unload_Sideways(aircraft->Cargo, *flight);
 				}
@@ -1243,7 +1301,12 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 				flight->Phase = PHASE_DEPART;
 				flight->Timer = 0;
 				if (flight->From == FROM_TRANSFER && !flight->Arrived) {
-					Start_Transfer_Leg(aircraft, *flight);
+					if (flight->Hold && flight->DestX == flight->SiteX && flight->DestY == flight->SiteY) {
+						flight->Arrived = true;
+						flight->Phase = PHASE_HOLD;
+					} else {
+						Start_Transfer_Leg(aircraft, *flight);
+					}
 				}
 			}
 			break;
@@ -1269,6 +1332,33 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			if (u >= 1000) {
 				flight->Phase = PHASE_APPROACH;
 				flight->Timer = 0;
+			}
+			break;
+		}
+
+		case PHASE_HOLD: {
+			// Hovers over its target, its nose levelling out, until the player orders it on: a move flies on to hover
+			// over the new cell, an unload lands nearby and sets the passengers down. Orders given on the way are
+			// carried out here.
+			flight->Engine = 1000;
+			flight->Pitch = flight->Pitch * 9 / 10;
+			flight->Roll = flight->Roll * 9 / 10;
+			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY);
+			if (aircraft->Mission == MISSION_UNLOAD || aircraft->MissionQueue == MISSION_UNLOAD) {
+				aircraft->Assign_Mission(MISSION_GUARD);
+				aircraft->Commence();
+				flight->UnloadOnLand = aircraft->Cargo.How_Many() > 0;
+				if (!Start_Landing(aircraft, *flight)) {
+					flight->UnloadOnLand = false;
+				}
+			} else if ((aircraft->Mission == MISSION_MOVE || aircraft->MissionQueue == MISSION_MOVE) && aircraft->NavCom != nullptr) {
+				Cell const dest = aircraft->NavCom->Center_Coord().As_Cell();
+				aircraft->Assign_Destination(nullptr);
+				aircraft->Assign_Mission(MISSION_GUARD);
+				aircraft->Commence();
+				if (dest != Coord(flight->TargetX, flight->TargetY, 0).As_Cell()) {
+					Start_Hold_Leg(aircraft, *flight, dest);
+				}
 			}
 			break;
 		}
@@ -1397,8 +1487,10 @@ void Orbital_Drop_Read_Aircraft_INI(AircraftTypeClass const * type, CCINIClass c
 
 /// <summary>
 /// Reads Ext.DropFlyAs=<aircraft> for a vehicle type: a vehicle of the type standing on the ground takes off as that
-/// aircraft when ordered to move, flies with its passengers to the cell and lands there as itself again. Its
-/// Ext.Footprint= sets the room it needs to land. Without Ext.DropFlyAs= the vehicle moves as usual.
+/// aircraft when ordered to move or to deploy, and hovers with its passengers over the cell, or where it stood. The
+/// player can select the hovering aircraft and order it to move on, to deploy, which lands it on the nearest room
+/// for its body as the vehicle again, or to unload, which lands it and sets the passengers down. Its Ext.Footprint=
+/// sets the room it needs to land. Without Ext.DropFlyAs= the vehicle moves as usual.
 /// </summary>
 void Orbital_Drop_Read_Unit_INI(UnitTypeClass const * type, CCINIClass const & ini)
 {
@@ -1422,11 +1514,84 @@ void Orbital_Drop_Read_Unit_INI(UnitTypeClass const * type, CCINIClass const & i
 }
 
 
+// The shape of the flight a standing vehicle with Ext.DropFlyAs= takes off on: its heading, size and middle.
+DropFlight Stand_Flight(UnitClass const * unit, StandTypeData const & stand)
+{
+	DropFlight shape;
+	shape.From = FROM_TRANSFER;
+	shape.Heading = unit->PrimaryFacing.Current().As_Dir8() * 45;
+	shape.Width = stand.Width;
+	shape.Length = stand.Length;
+	Coord const offset = Footprint_Render_Offset(unit);
+	shape.TargetX = unit->PositionCoord.X + offset.X;
+	shape.TargetY = unit->PositionCoord.Y + offset.Y;
+	return(shape);
+}
+
+
+// Replaces a standing vehicle with Ext.DropFlyAs= by its aircraft, which takes off with the passengers and hovers
+// over the destination cell; a destination on the vehicle's own cell makes it hover where it stood. Returns false,
+// changing nothing, when the aircraft cannot be made or placed.
+bool Take_Off(UnitClass * unit, StandTypeData const & stand, Cell const & dest)
+{
+	AircraftType const aircraft_type = AircraftTypeClass::From_Name(stand.Aircraft.c_str());
+	if (aircraft_type == AIRCRAFT_NONE) {
+		return(false);
+	}
+	AircraftClass * aircraft = (AircraftClass *)AircraftTypes[aircraft_type]->Create_One_Of(unit->House);
+	if (aircraft == nullptr) {
+		return(false);
+	}
+	DropFlight const shape = Stand_Flight(unit, stand);
+	aircraft->IsALoaner = true;
+	if (!aircraft->Unlimbo(Coord(shape.TargetX, shape.TargetY, unit->PositionCoord.Z), unit->PrimaryFacing.Current().As_Dir256())) {
+		aircraft->Delete_Me();
+		return(false);
+	}
+	// The player keeps command of the carrier: it can be selected and ordered while it hovers. Placing it gives it a
+	// move order to its own cell, which would fly it back once it hovers.
+	aircraft->IsALoaner = false;
+	aircraft->Assign_Destination(nullptr);
+	aircraft->Assign_Mission(MISSION_GUARD);
+	aircraft->Commence();
+	FootClass * passenger = nullptr;
+	while ((passenger = unit->Cargo.Detach_Object()) != nullptr) {
+		aircraft->Cargo.Attach(passenger);
+	}
+	bool const selected = unit->IsSelected;
+
+	Cell const here = unit->Get_Cell();
+	DropFlight & flight = Flights().Fetch(aircraft);
+	flight = shape;
+	flight.Inside = true;
+	flight.Hold = true;
+	flight.SiteX = here.X;
+	flight.SiteY = here.Y;
+	flight.DestX = dest.X;
+	flight.DestY = dest.Y;
+	flight.Stay = (int)unit->Class->Fetch_Heap_ID();
+	flight.Hang = 0;
+	flight.Height = 0;
+	flight.Top = 0;
+	flight.Engine = 1000;
+	flight.Phase = PHASE_GROUND;
+	flight.Timer = GROUND_FRAMES - 10;
+	Face_Heading(aircraft, flight.Heading);
+	Set_Position(aircraft, shape.TargetX, shape.TargetY, 0);
+	unit->Limbo();
+	unit->Delete_Me();
+	if (selected) {
+		aircraft->Select();
+	}
+	return(true);
+}
+
+
 /// <summary>
 /// Runs a standing vehicle with Ext.DropFlyAs= and returns true when it has handled the vehicle this frame. Ordered
 /// to unload, the vehicle sets every passenger down out of both of its sides at once. Ordered to move at least
-/// TRANSFER_MIN cells, it takes off with its passengers as its aircraft and is deleted. Returns false for any other
-/// vehicle or order, which then runs as usual.
+/// TRANSFER_MIN cells, it takes off with its passengers as its aircraft and hovers over the cell. Returns false for
+/// any other vehicle or order, which then runs as usual.
 /// </summary>
 bool Orbital_Drop_Unit_AI(UnitClass * unit)
 {
@@ -1434,19 +1599,10 @@ bool Orbital_Drop_Unit_AI(UnitClass * unit)
 	if (stand == nullptr || unit->IsInLimbo) {
 		return(false);
 	}
-	DropFlight shape;
-	shape.From = FROM_TRANSFER;
-	shape.Heading = unit->PrimaryFacing.Current().As_Dir8() * 45;
-	shape.Width = stand->Width;
-	shape.Length = stand->Length;
-	Coord const offset = Footprint_Render_Offset(unit);
-	Coord const middle(unit->PositionCoord.X + offset.X, unit->PositionCoord.Y + offset.Y, unit->PositionCoord.Z);
-	shape.TargetX = middle.X;
-	shape.TargetY = middle.Y;
 
 	if (unit->Mission == MISSION_UNLOAD || unit->MissionQueue == MISSION_UNLOAD) {
 		if (unit->Cargo.How_Many() > 0) {
-			Unload_Sideways(unit->Cargo, shape);
+			Unload_Sideways(unit->Cargo, Stand_Flight(unit, *stand));
 		}
 		unit->Assign_Mission(MISSION_GUARD);
 		unit->Commence();
@@ -1460,45 +1616,51 @@ bool Orbital_Drop_Unit_AI(UnitClass * unit)
 	Cell const here = unit->Get_Cell();
 	unit->Assign_Destination(nullptr);
 	unit->Assign_Mission(MISSION_GUARD);
-	if (std::max(std::abs(dest.X - here.X), std::abs(dest.Y - here.Y)) < TRANSFER_MIN) {
-		return(true);
+	if (std::max(std::abs(dest.X - here.X), std::abs(dest.Y - here.Y)) >= TRANSFER_MIN) {
+		Take_Off(unit, *stand, dest);
 	}
-	AircraftType const aircraft_type = AircraftTypeClass::From_Name(stand->Aircraft.c_str());
-	if (aircraft_type == AIRCRAFT_NONE) {
-		return(true);
-	}
-	AircraftClass * aircraft = (AircraftClass *)AircraftTypes[aircraft_type]->Create_One_Of(unit->House);
-	if (aircraft == nullptr) {
-		return(true);
-	}
-	aircraft->IsALoaner = true;
-	if (!aircraft->Unlimbo(middle, unit->PrimaryFacing.Current().As_Dir256())) {
-		aircraft->Delete_Me();
-		return(true);
-	}
-	FootClass * passenger = nullptr;
-	while ((passenger = unit->Cargo.Detach_Object()) != nullptr) {
-		aircraft->Cargo.Attach(passenger);
-	}
+	return(true);
+}
 
-	DropFlight & flight = Flights().Fetch(aircraft);
-	flight = shape;
-	flight.Inside = true;
-	flight.SiteX = here.X;
-	flight.SiteY = here.Y;
-	flight.DestX = dest.X;
-	flight.DestY = dest.Y;
-	flight.Stay = (int)unit->Class->Fetch_Heap_ID();
-	flight.Hang = 0;
-	flight.Height = 0;
-	flight.Top = 0;
-	flight.Engine = 1000;
-	flight.Phase = PHASE_GROUND;
-	flight.Timer = GROUND_FRAMES - 10;
-	Face_Heading(aircraft, flight.Heading);
-	Set_Position(aircraft, middle.X, middle.Y, 0);
-	unit->Limbo();
-	unit->Delete_Me();
+
+/// <summary>
+/// Returns true when the deploy command switches the object between flight and standing: a standing vehicle with
+/// Ext.DropFlyAs= and its aircraft hovering over a transfer destination. Returns false for every other object.
+/// </summary>
+bool Orbital_Drop_Can_Deploy(TechnoClass const * techno)
+{
+	if (techno->RTTI == RTTI_UNIT) {
+		return(!techno->IsInLimbo && Stands().Find(((UnitClass const *)techno)->Class) != nullptr);
+	}
+	DropFlight const * flight = Flights().Find(techno);
+	return(flight != nullptr && flight->Phase == PHASE_HOLD);
+}
+
+
+/// <summary>
+/// Carries out the deploy command for an object Orbital_Drop_Can_Deploy accepts and returns true: the standing vehicle
+/// takes off as its aircraft and hovers where it stood, and the hovering aircraft lands on the nearest room for its
+/// body, with its passengers aboard. Nothing happens when no room is near. Returns true without effect for a transfer
+/// flight that is not hovering, and false for every other object.
+/// </summary>
+bool Orbital_Drop_Deploy(TechnoClass * techno)
+{
+	if (techno->RTTI == RTTI_UNIT) {
+		StandTypeData const * stand = Stands().Find(((UnitClass *)techno)->Class);
+		if (stand == nullptr || techno->IsInLimbo) {
+			return(false);
+		}
+		UnitClass * unit = (UnitClass *)techno;
+		Take_Off(unit, *stand, unit->Get_Cell());
+		return(true);
+	}
+	DropFlight * flight = Flights().Find(techno);
+	if (flight == nullptr || flight->From != FROM_TRANSFER) {
+		return(false);
+	}
+	if (flight->Phase == PHASE_HOLD) {
+		Start_Landing((AircraftClass *)techno, *flight);
+	}
 	return(true);
 }
 
@@ -1618,6 +1780,7 @@ bool Orbital_Drop_Targetable(AbstractClass const * object)
 		case PHASE_GROUND:
 		case PHASE_RISE:
 		case PHASE_HOVER:
+		case PHASE_HOLD:
 			return(true);
 		case PHASE_DEPART:
 			return(flight->Timer <= TARGET_DEPART_FRAMES);
@@ -1787,6 +1950,8 @@ void Orbital_Drop_Serialize(SaveStreamClass & stream)
 		s.Serialize(flight.DestY);
 		s.Serialize(flight.Stay);
 		s.Serialize(flight.Arrived);
+		s.Serialize(flight.Hold);
+		s.Serialize(flight.UnloadOnLand);
 	});
 	Leaving().Serialize(stream, [](SaveStreamClass & s, int & left) {
 		s.Serialize(left);

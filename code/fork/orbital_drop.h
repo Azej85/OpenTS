@@ -93,6 +93,8 @@ bool Orbital_Drop_Is_Leaving(AbstractClass const * object);
 void Orbital_Drop_Read_Unit_INI(UnitTypeClass const * type, CCINIClass const & ini);
 void Orbital_Drop_Read_Aircraft_INI(AircraftTypeClass const * type, CCINIClass const & ini);
 bool Orbital_Drop_Unit_AI(UnitClass * unit);
+bool Orbital_Drop_Can_Deploy(TechnoClass const * techno);
+bool Orbital_Drop_Deploy(TechnoClass * techno);
 
 void Orbital_Drop_Object_Destroyed(AbstractClass const * object);
 void Orbital_Drop_Serialize(SaveStreamClass & stream);

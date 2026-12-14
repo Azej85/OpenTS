@@ -83,6 +83,7 @@
 #include "special.hh"
 #include "fork/undeploy_click.h"
 #include "fork/hover_idle.h"
+#include "fork/orbital_drop.h"
 
 #include <array>
 #include <bitset>
@@ -1307,7 +1308,7 @@ void EventClass::Execute_DEPLOY(void)
 		return;
 	}
 
-	if (Hover_Idle_Toggle(techno) || Undeploy_Click_Execute(techno)) {
+	if (Orbital_Drop_Deploy(techno) || Hover_Idle_Toggle(techno) || Undeploy_Click_Execute(techno)) {
 		return;
 	}
 

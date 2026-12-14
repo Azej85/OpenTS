@@ -4625,7 +4625,7 @@ bool TechnoClass::Can_Attack_Now(void) const
 /// <returns>bool; Can the object deploy now?</returns>
 bool TechnoClass::Can_Deploy_Now(void) const
 {
-	if (Hover_Idle_Can_Toggle(this) || Undeploy_Click_Allowed(this)) {
+	if (Orbital_Drop_Can_Deploy(this) || Hover_Idle_Can_Toggle(this) || Undeploy_Click_Allowed(this)) {
 		return(true);
 	}
 	UnitClass const * unit = dynamic_cast<UnitClass const *>(this);
