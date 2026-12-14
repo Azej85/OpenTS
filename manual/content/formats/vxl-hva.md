@@ -107,6 +107,8 @@ Give every lit layer the same selector as the first layer, because all of them a
 
 Keep the first layer's selector at 4 or below. The game does not check it, and a larger value reads past the end of the engine's normal tables whenever the model is drawn.
 
+The game draws a voxel object, with its turret and barrel, in a voxel drawing area of 256 by 256 pixels. Keep the drawn object within that area: a larger object is cut to it.
+
 ## What the motion file holds
 
 The loader reads a `.HVA` as a header holding an internal name, the number of frames and the number of layers. A table of layer names follows, sixteen bytes each and one per layer, and it is skipped. Then, frame by frame, one transform of twelve floating point values is read for each layer.
