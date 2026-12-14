@@ -58,6 +58,17 @@ struct DropTypeData {
 	VocType LeaveSound = VOC_NONE;
 	std::string Marker;
 	std::string Dust;
+	int From = 0;
+	int Count = 1;
+	bool Inside = false;
+};
+
+// Where the carrier comes from and leaves to: out of orbit from the north, or along the ground from the left or the
+// right edge of the screen.
+enum DropFrom {
+	FROM_ORBIT,
+	FROM_LEFT,
+	FROM_RIGHT
 };
 
 enum DropPhase {
@@ -136,6 +147,28 @@ constexpr int SINK_START = 420;
 constexpr int BRAKE_PITCH = 18000;
 constexpr int NOSE_UP = 20000;
 constexpr int TURN_ROLL = 15000;
+// A carrier from the right swings in from the top right of the screen, turning this many degrees to its right onto
+// its landing heading by ARC_END of the approach, banked to the right.
+constexpr int ARC_TURN = 35;
+constexpr int ARC_END = 750;
+constexpr int ARC_ROLL = 12000;
+// It also leaves in a wider turn, with half the sideways slip.
+constexpr int RIGHT_TURN_EXTRA = 45;
+// A carrier from the left turns on the spot to its right before it flies off, in frames from the end of the hover.
+constexpr int SPIN_START = 4;
+constexpr int SPIN_END = 60;
+constexpr int SPIN_ROLL = 4000;
+constexpr int SPIN_ENGINE_START = 50;
+constexpr int SPIN_ENGINE_END = 66;
+constexpr int SPIN_NOSE_START = 56;
+constexpr int SPIN_NOSE_END = 74;
+constexpr int SPIN_MOVE_START = 62;
+constexpr int SPIN_SPEED_END = 200;
+constexpr int SPIN_LEVEL_START = 80;
+constexpr int SPIN_LEVEL_END = 170;
+constexpr int SPIN_CLIMB_START = 115;
+constexpr int SPIN_CLIMB_END = 180;
+constexpr int SPIN_RISE_START = 50;
 
 // Set only while a carrier draws its cargo; a draw never outlives the frame, so neither is saved.
 static Matrix3D CargoTilt(true);
@@ -160,6 +193,8 @@ struct DropFlight {
 	int Marker = -1;
 	int LandSound = -1;
 	int LeaveSound = -1;
+	int From = FROM_ORBIT;
+	bool Inside = false;
 };
 
 SideTable<DropTypeData> & Types(void)
@@ -301,6 +336,36 @@ int Smooth(int u)
 	return((int)((std::int64_t)u * u * (3000 - 2 * u) / 1000000));
 }
 
+// The heading the carrier lands on, in degrees clockwise from north: south out of orbit, toward the right of the
+// screen when it comes from the left and toward the left when it comes from the right.
+int Landing_Heading(int from)
+{
+	switch (from) {
+		case FROM_LEFT:
+			return(45);
+		case FROM_RIGHT:
+			return(225);
+		default:
+			return(180);
+	}
+}
+
+void Face_Heading(AircraftClass * aircraft, double degrees)
+{
+	double const heading = DEG_TO_RAD(degrees);
+	Set_Facing(aircraft, Direction(Coord(0, 0, 0), Coord((int)(DetMath::sin(heading) * 1000.0), (int)(-DetMath::cos(heading) * 1000.0), 0)));
+}
+
+// Heading during the approach, in degrees: a carrier from the right is still turning onto its landing heading.
+double Approach_Heading(DropFlight const & flight, int u)
+{
+	double heading = Landing_Heading(flight.From);
+	if (flight.From == FROM_RIGHT) {
+		heading -= ARC_TURN * (1000 - Smooth(Part(u, 0, ARC_END))) / 1000.0;
+	}
+	return(heading);
+}
+
 // Gusts across and along the carrier at a game frame, each -1 to 1; mixed periods keep them from repeating evenly.
 void Gust(int frame, double & side, double & along)
 {
@@ -398,6 +463,15 @@ void Orbital_Drop_Read_INI(SuperWeaponTypeClass const * type, CCINIClass const &
 	data.Marker = text;
 	ini.Get_String(name, FORK_INI_KEY("DropDust"), data.Dust.c_str(), text, sizeof(text));
 	data.Dust = text;
+	static char const * const FROM_NAMES[] = {"Orbit", "Left", "Right"};
+	ini.Get_String(name, FORK_INI_KEY("DropFrom"), FROM_NAMES[data.From], text, sizeof(text));
+	for (int from = FROM_ORBIT; from <= FROM_RIGHT; from++) {
+		if (stricmp(text, FROM_NAMES[from]) == 0) {
+			data.From = from;
+		}
+	}
+	data.Count = std::clamp(ini.Get_Int(name, FORK_INI_KEY("DropCount"), data.Count), 1, 8);
+	data.Inside = ini.Get_Bool(name, FORK_INI_KEY("DropInside"), data.Inside);
 	if (data.Unit.empty()) {
 		Types().Remove(type);
 	} else {
@@ -457,42 +531,55 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 		return(true);
 	}
 
-	UnitClass * unit = (UnitClass *)unit_class->Create_One_Of(super->House);
 	AircraftClass * carrier = (AircraftClass *)AircraftTypes[carrier_type]->Create_One_Of(super->House);
-	if (unit == nullptr || carrier == nullptr) {
-		if (unit != nullptr) unit->Delete_Me();
-		if (carrier != nullptr) carrier->Delete_Me();
+	if (carrier == nullptr) {
+		return(true);
+	}
+	for (int index = 0; index < data->Count; index++) {
+		UnitClass * unit = (UnitClass *)unit_class->Create_One_Of(super->House);
+		if (unit != nullptr) {
+			carrier->Cargo.Attach(unit);
+		}
+	}
+	if (!carrier->Cargo.Is_Something_Attached()) {
+		carrier->Delete_Me();
 		return(true);
 	}
 
 	carrier->IsALoaner = true;
-	carrier->Cargo.Attach(unit);
 	Coord const landing = target.As_Coord();
 	if (!carrier->Unlimbo(landing, DIR_S)) {
 		carrier->Delete_Me();
 		return(true);
 	}
 
-	// The carrier comes in from the north, the top-right of the screen; a start beyond the map edge is
-	// moved closer one cell at a time.
+	DropFlight & flight = Flights().Fetch(carrier);
+	flight.From = data->From;
+	flight.Inside = data->Inside;
+
+	// The carrier comes in along its approach heading; a start beyond the map edge is moved closer one cell at a time.
+	double const start_heading = DEG_TO_RAD(Approach_Heading(flight, 0));
+	double const back_x = -DetMath::sin(start_heading);
+	double const back_y = DetMath::cos(start_heading);
 	int approach = data->Approach;
 	while (approach > 0) {
 		Coord start = landing;
-		start.Y -= approach;
+		start.X += (int)(back_x * approach);
+		start.Y += (int)(back_y * approach);
 		if (Map.In_Radar(start)) {
 			break;
 		}
 		approach -= 256;
 	}
 
-	DropFlight & flight = Flights().Fetch(carrier);
 	flight.Hang = data->Hang;
 	flight.Top = data->Height;
 	flight.Height = data->Height;
 	flight.Approach = std::max(0, approach);
 	flight.TargetX = landing.X;
 	flight.TargetY = landing.Y;
-	Set_Position(carrier, landing.X, landing.Y - flight.Approach, flight.Height);
+	Face_Heading(carrier, Approach_Heading(flight, 0));
+	Set_Position(carrier, landing.X + (int)(back_x * flight.Approach), landing.Y + (int)(back_y * flight.Approach), flight.Height);
 	AnimType const dust = AnimTypeClass::From_Name(data->Dust.c_str());
 	flight.Dust = dust != ANIM_NONE ? (int)dust : -1;
 	flight.LandSound = (int)data->LandSound;
@@ -516,10 +603,10 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 
 /// <summary>
 /// Flies one frame of an orbital drop carrier and returns true; returns false for any other aircraft,
-/// which then runs its normal AI. The carrier comes down from orbit out of the north, brakes hard nose up with its
-/// engines turning down, sinks straight down once it has stopped, sets its cargo down facing south, rises a little,
-/// hovers and climbs back to orbit almost straight up with its nose raised, drifting toward the south-west; it is
-/// deleted once it is back at its starting height or has left the map.
+/// which then runs its normal AI. The carrier dives in out of the north, or from the left or the right edge of
+/// the screen as Ext.DropFrom= says, brakes nose up, levels out and sinks once it has stopped, sets its cargo down
+/// facing the way it landed, rises, and leaves the way it came; it is deleted once it is back at its starting height
+/// or has left the map.
 /// </summary>
 bool Orbital_Drop_AI(AircraftClass * aircraft)
 {
@@ -555,11 +642,14 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			int const along = (int)((std::int64_t)flight->Approach * v * v / 1000 * v / 1000000);
 			int const stop = flight->Hang + BRAKE_ABOVE;
 			flight->Height = stop + (int)((std::int64_t)(flight->Top - stop) * v * v / 1000000);
-			Set_Facing(aircraft, DIR_S);
+			double const heading = Approach_Heading(*flight, u);
+			Face_Heading(aircraft, heading);
 			flight->Engine = std::clamp((u - ENGINE_TURN_START) * 1000 / (900 - ENGINE_TURN_START), 0, 1000);
 			int const flare = Smooth(Part(u, FLARE_START, FLARE_END));
 			flight->Pitch = (DIVE_PITCH * (1000 - flare) - BRAKE_PITCH * flare) / 1000;
-			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY - along);
+			flight->Roll = flight->From == FROM_RIGHT ? ARC_ROLL * Arch(Part(u, 0, ARC_END)) / 1000 : 0;
+			double const radians = DEG_TO_RAD(heading);
+			Set_Drifting_Position(aircraft, *flight, flight->TargetX - (int)(DetMath::sin(radians) * along), flight->TargetY + (int)(DetMath::cos(radians) * along));
 			if (u >= 1000) {
 				flight->Phase = PHASE_DESCEND;
 				flight->Timer = 0;
@@ -587,24 +677,26 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 		}
 
 		case PHASE_GROUND:
-			if (flight->Timer == RELEASE_FRAME && cargo != nullptr) {
-				aircraft->Cargo.Detach_Object();
-				Coord coord = aircraft->PositionCoord;
-				coord.Z = Map.Get_Height_GL(coord);
-				cargo->IsInTransport = false;
-				if (!cargo->Unlimbo(coord, DIR_S)) {
-					Cell const nearby = Map.Nearby_Location(coord.As_Cell(), cargo->Techno_Type_Class()->Speed, -1, cargo->Techno_Type_Class()->MZone);
-					if (nearby == CELL_NONE || !cargo->Unlimbo(nearby.As_Coord(), DIR_S)) {
-						cargo->Delete_Me();
-						cargo = nullptr;
+			if (flight->Timer == RELEASE_FRAME) {
+				// Every vehicle aboard is set down facing the way the carrier landed: the first on the landing cell, the
+				// rest on the nearest free cells.
+				Dir256 const facing = aircraft->PrimaryFacing.Current().As_Dir256();
+				while ((cargo = aircraft->Cargo.Detach_Object()) != nullptr) {
+					Coord coord = aircraft->PositionCoord;
+					coord.Z = Map.Get_Height_GL(coord);
+					cargo->IsInTransport = false;
+					if (!cargo->Unlimbo(coord, facing)) {
+						Cell const nearby = Map.Nearby_Location(coord.As_Cell(), cargo->Techno_Type_Class()->Speed, -1, cargo->Techno_Type_Class()->MZone);
+						if (nearby == CELL_NONE || !cargo->Unlimbo(nearby.As_Coord(), facing)) {
+							cargo->Delete_Me();
+							continue;
+						}
 					}
-				}
-				End_Marker(flight->Marker, Coord(flight->TargetX, flight->TargetY, 0));
-				if (cargo != nullptr) {
 					cargo->Look();
 					cargo->Assign_Mission(MISSION_GUARD);
 					cargo->Commence();
 				}
+				End_Marker(flight->Marker, Coord(flight->TargetX, flight->TargetY, 0));
 			}
 			Raise_Dust(aircraft, *flight);
 			if (flight->Timer >= GROUND_FRAMES) {
@@ -635,34 +727,59 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			break;
 
 		case PHASE_DEPART: {
-			// Back to its base: swings its engines forward, dips its nose and creeps ahead past the vehicle, then banks and
-			// slips to its right, turning right from south through west to north while it climbs, the way it came in.
+			// Back to its base. Out of orbit or from the right it swings its engines forward, dips its nose and creeps
+			// ahead past the vehicle, then banks and slips to its right, turning right about while it climbs, the way it
+			// came in. From the left it first turns about on the spot to its right, then dips its nose and flies off
+			// straight, climbing.
 			int const t = flight->Timer;
 			int const u = Progress(t, DEPART_FRAMES);
 			if (t == 1 && flight->LeaveSound != (int)VOC_NONE) {
 				Sound_Effect((VocType)flight->LeaveSound, aircraft->PositionCoord);
 			}
-			int const turn = Smooth(Span(t, DEPART_TURN_START, DEPART_TURN_END));
-			double const heading = DEG_TO_RAD(180.0 + 180.0 * turn / 1000.0);
-			double const dx = DetMath::sin(heading);
-			double const dy = -DetMath::cos(heading);
-			Set_Facing(aircraft, Direction(Coord(0, 0, 0), Coord((int)(dx * 1000.0), (int)(dy * 1000.0), 0)));
-			int const engines = Smooth(Span(t, 0, DEPART_ENGINE_END));
-			int const level = Smooth(Span(t, DEPART_LEVEL_START, DEPART_LEVEL_END));
-			flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
-			int const nose = Smooth(Span(t, DEPART_NOSE_START, DEPART_NOSE_END));
-			int const climb = Smooth(Span(t, DEPART_CLIMB_START, DEPART_CLIMB_END));
-			flight->Pitch = (int)(((std::int64_t)DEPART_FORWARD_PITCH * nose * (1000 - climb) / 1000 - (std::int64_t)NOSE_UP * climb) / 1000);
-			flight->Roll = TURN_ROLL * Arch(Span(t, DEPART_BANK_START, DEPART_TURN_END)) / 1000;
-			int const speed = (DEPART_CRUISE_SPEED * Smooth(Span(t, DEPART_MOVE_START, DEPART_CRUISE_END))
-				+ (DEPART_SPEED - DEPART_CRUISE_SPEED) * Smooth(Span(t, DEPART_ACCEL_START, DEPART_SPEED_END))) / 1000;
-			int const slip = DEPART_SLIP_SPEED * Arch(Span(t, DEPART_BANK_START, DEPART_SLIP_END)) / 1000;
-			// The carrier's right is the heading turned a quarter clockwise.
-			flight->StepX = (int)(dx * speed + DetMath::cos(heading) * slip);
-			flight->StepY = (int)(dy * speed + DetMath::sin(heading) * slip);
 			int const base = flight->Hang + RISE_HEIGHT;
 			int const high = std::max(base, flight->Top * 3 / 4);
-			int const rise = Span(t, DEPART_BANK_START, DEPART_FRAMES);
+			double heading = Landing_Heading(flight->From);
+			int speed = 0;
+			int slip = 0;
+			int rise = 0;
+			if (flight->From == FROM_LEFT) {
+				int const spin = Smooth(Span(t, SPIN_START, SPIN_END));
+				heading += 180.0 * spin / 1000.0;
+				int const engines = Smooth(Span(t, SPIN_ENGINE_START, SPIN_ENGINE_END));
+				int const level = Smooth(Span(t, SPIN_LEVEL_START, SPIN_LEVEL_END));
+				flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
+				int const nose = Smooth(Span(t, SPIN_NOSE_START, SPIN_NOSE_END));
+				int const climb = Smooth(Span(t, SPIN_CLIMB_START, SPIN_CLIMB_END));
+				flight->Pitch = (int)(((std::int64_t)DEPART_FORWARD_PITCH * nose * (1000 - climb) / 1000 - (std::int64_t)NOSE_UP * climb) / 1000);
+				flight->Roll = SPIN_ROLL * Arch(Span(t, SPIN_START, SPIN_END)) / 1000;
+				speed = DEPART_SPEED * Smooth(Span(t, SPIN_MOVE_START, SPIN_SPEED_END)) / 1000;
+				rise = Span(t, SPIN_RISE_START, DEPART_FRAMES);
+			} else {
+				int const extra = flight->From == FROM_RIGHT ? RIGHT_TURN_EXTRA : 0;
+				int const turn = Smooth(Span(t, DEPART_TURN_START, DEPART_TURN_END + extra));
+				heading += 180.0 * turn / 1000.0;
+				int const engines = Smooth(Span(t, 0, DEPART_ENGINE_END));
+				int const level = Smooth(Span(t, DEPART_LEVEL_START, DEPART_LEVEL_END));
+				flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
+				int const nose = Smooth(Span(t, DEPART_NOSE_START, DEPART_NOSE_END));
+				int const climb = Smooth(Span(t, DEPART_CLIMB_START, DEPART_CLIMB_END + extra));
+				flight->Pitch = (int)(((std::int64_t)DEPART_FORWARD_PITCH * nose * (1000 - climb) / 1000 - (std::int64_t)NOSE_UP * climb) / 1000);
+				flight->Roll = TURN_ROLL * Arch(Span(t, DEPART_BANK_START, DEPART_TURN_END + extra)) / 1000;
+				speed = (DEPART_CRUISE_SPEED * Smooth(Span(t, DEPART_MOVE_START, DEPART_CRUISE_END))
+					+ (DEPART_SPEED - DEPART_CRUISE_SPEED) * Smooth(Span(t, DEPART_ACCEL_START, DEPART_SPEED_END))) / 1000;
+				slip = DEPART_SLIP_SPEED * Arch(Span(t, DEPART_BANK_START, DEPART_SLIP_END + extra)) / 1000;
+				if (flight->From == FROM_RIGHT) {
+					slip /= 2;
+				}
+				rise = Span(t, DEPART_BANK_START, DEPART_FRAMES);
+			}
+			Face_Heading(aircraft, heading);
+			double const radians = DEG_TO_RAD(heading);
+			double const dx = DetMath::sin(radians);
+			double const dy = -DetMath::cos(radians);
+			// The carrier's right is the heading turned a quarter clockwise.
+			flight->StepX = (int)(dx * speed + DetMath::cos(radians) * slip);
+			flight->StepY = (int)(dy * speed + DetMath::sin(radians) * slip);
 			flight->Height = base + (int)((std::int64_t)(high - base) * rise * rise / 1000000);
 			// The gusts' push fades out, so only its change since the last frame moves the carrier.
 			int nowX = 0;
@@ -738,12 +855,13 @@ bool Orbital_Drop_Sorts_Layers(TechnoClass const * techno)
 
 /// <summary>
 /// Moves the point where an orbital drop carrier's cargo is drawn down to where the cargo hangs and returns
-/// true; returns false and leaves the point unchanged for any other aircraft.
+/// true; returns false and leaves the point unchanged for any other aircraft and for a carrier whose cargo rides
+/// inside, which is not drawn.
 /// </summary>
 bool Orbital_Drop_Cargo_Point(AircraftClass const * aircraft, Point2D & point)
 {
 	DropFlight const * flight = Flights().Find(aircraft);
-	if (flight == nullptr) {
+	if (flight == nullptr || flight->Inside) {
 		return(false);
 	}
 	point.Y += TacticalMap->Z_Lepton_To_Pixel(flight->Hang);
@@ -914,6 +1032,9 @@ void Orbital_Drop_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.LeaveSound);
 		s.Serialize(data.Marker);
 		s.Serialize(data.Dust);
+		s.Serialize(data.From);
+		s.Serialize(data.Count);
+		s.Serialize(data.Inside);
 	});
 	Flights().Serialize(stream, [](SaveStreamClass & s, DropFlight & flight) {
 		s.Serialize(flight.Phase);
@@ -934,6 +1055,8 @@ void Orbital_Drop_Serialize(SaveStreamClass & stream)
 		s.Serialize(flight.Marker);
 		s.Serialize(flight.LandSound);
 		s.Serialize(flight.LeaveSound);
+		s.Serialize(flight.From);
+		s.Serialize(flight.Inside);
 	});
 }
 
