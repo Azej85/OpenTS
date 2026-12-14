@@ -105,12 +105,15 @@ enum DropPhase {
 
 // Frame counts and lepton distances of each phase.
 constexpr int APPROACH_FRAMES = 64;
+// Carriers from the top and the bottom of the screen cross more of it on the way in, so they take longer.
+constexpr int EDGE_APPROACH_FRAMES = 120;
 constexpr int DESCEND_FRAMES = 90;
 constexpr int GROUND_FRAMES = 40;
 constexpr int RELEASE_FRAME = 8;
 constexpr int RISE_FRAMES = 45;
 constexpr int HOVER_FRAMES = 8;
 constexpr int DEPART_FRAMES = 240;
+constexpr int EDGE_DEPART_FRAMES = 320;
 constexpr int BRAKE_ABOVE = 700;
 constexpr int RISE_HEIGHT = 300;
 // A carrier from an edge of the screen rises higher, clear of the buildings and units around the landing cell.
@@ -197,21 +200,22 @@ constexpr int WEAVE_TURN = 22;
 constexpr int WEAVE_ROLL = 14000;
 constexpr int WEAVE_END = 700;
 constexpr int WEAVE_SWINGS = 3;
-// It leaves by climbing LIFT_HEIGHT leptons straight up, turning about while it hangs there and flying back up the
+// It leaves at up to LIFT_SPEED leptons per frame by climbing LIFT_HEIGHT leptons straight up, turning about while it hangs there and flying back up the
 // screen, in frames from the end of the hover.
 constexpr int LIFT_HEIGHT = 900;
+constexpr int LIFT_SPEED = 90;
 constexpr int LIFT_START = 4;
-constexpr int LIFT_END = 80;
-constexpr int LIFT_TURN_START = 60;
-constexpr int LIFT_TURN_END = 130;
-constexpr int LIFT_ENGINE_START = 120;
-constexpr int LIFT_ENGINE_END = 135;
-constexpr int LIFT_NOSE_START = 125;
-constexpr int LIFT_NOSE_END = 145;
-constexpr int LIFT_MOVE_START = 130;
-constexpr int LIFT_SPEED_END = 220;
-constexpr int LIFT_LEVEL_START = 140;
-constexpr int LIFT_LEVEL_END = 210;
+constexpr int LIFT_END = 110;
+constexpr int LIFT_TURN_START = 90;
+constexpr int LIFT_TURN_END = 180;
+constexpr int LIFT_ENGINE_START = 170;
+constexpr int LIFT_ENGINE_END = 190;
+constexpr int LIFT_NOSE_START = 175;
+constexpr int LIFT_NOSE_END = 200;
+constexpr int LIFT_MOVE_START = 180;
+constexpr int LIFT_SPEED_END = 300;
+constexpr int LIFT_LEVEL_START = 200;
+constexpr int LIFT_LEVEL_END = 280;
 // A carrier from the bottom of the screen flies up past its landing site by up to OVERSHOOT leptons, turns about on
 // the spot from PEDAL_START of the approach while it stops, and backs onto the site facing down the screen.
 constexpr int OVERSHOOT = 640;
@@ -219,17 +223,17 @@ constexpr int OVERSHOOT_START = 500;
 constexpr int PEDAL_START = 620;
 constexpr int PEDAL_ROLL = 5000;
 // It leaves straight ahead, low and fast, nose well down, and climbs only once it is at speed.
-constexpr int DASH_ENGINE_END = 12;
-constexpr int DASH_NOSE_START = 4;
-constexpr int DASH_NOSE_END = 22;
-constexpr int DASH_MOVE_START = 10;
-constexpr int DASH_SPEED_END = 80;
-constexpr int DASH_EASE_START = 70;
-constexpr int DASH_EASE_END = 110;
-constexpr int DASH_CLIMB_START = 110;
-constexpr int DASH_CLIMB_END = 200;
-constexpr int DASH_SPEED = 160;
-constexpr int DASH_PITCH = 14000;
+constexpr int DASH_ENGINE_END = 25;
+constexpr int DASH_NOSE_START = 10;
+constexpr int DASH_NOSE_END = 40;
+constexpr int DASH_MOVE_START = 20;
+constexpr int DASH_SPEED_END = 150;
+constexpr int DASH_EASE_START = 130;
+constexpr int DASH_EASE_END = 180;
+constexpr int DASH_CLIMB_START = 170;
+constexpr int DASH_CLIMB_END = 280;
+constexpr int DASH_SPEED = 100;
+constexpr int DASH_PITCH = 11000;
 // A carrier from the left turns on the spot to its right before it flies off, in frames from the end of the hover.
 constexpr int SPIN_START = 4;
 constexpr int SPIN_END = 60;
@@ -629,11 +633,11 @@ void Gust(int frame, double & side, double & along)
 
 // How strongly gusts push and sway the carrier, 0 to 1000: not at all while it stands on the ground, so the vehicle
 // is set down level on the landing cell.
-int Drift_Strength(int phase, int timer)
+int Drift_Strength(int phase, int timer, int approach_frames)
 {
 	switch (phase) {
 		case PHASE_APPROACH:
-			return(Part(Progress(timer, APPROACH_FRAMES), 600, 1000));
+			return(Part(Progress(timer, approach_frames), 600, 1000));
 		case PHASE_DESCEND:
 			return(1000 - Smooth(Part(Progress(timer, DESCEND_FRAMES), 500, 1000)));
 		case PHASE_RISE:
@@ -653,7 +657,7 @@ int Drift_Strength(int phase, int timer)
 // as strong as the gusts' push on its position, which leans the carrier against the gusts that push it.
 void Draw_Tilt(DropFlight const & flight, double & roll, double & pitch)
 {
-	double const sway = Drift_Strength(flight.Phase, flight.Timer) / 1000.0;
+	double const sway = Drift_Strength(flight.Phase, flight.Timer, flight.ApproachFrames) / 1000.0;
 	double side = 0;
 	double along = 0;
 	Gust(Frame, side, along);
@@ -667,7 +671,7 @@ void Drift(AircraftClass const * aircraft, DropFlight const & flight, int frame,
 	double side = 0;
 	double along = 0;
 	Gust(frame, side, along);
-	double const strength = Drift_Strength(flight.Phase, timer) / 1000.0;
+	double const strength = Drift_Strength(flight.Phase, timer, flight.ApproachFrames) / 1000.0;
 	double const left = strength * DRIFT_SIDE * side;
 	double const ahead = strength * DRIFT_ALONG * along;
 	double const facing = aircraft->SecondaryFacing.Current().As_Radian();
@@ -876,6 +880,7 @@ bool Start_Team_Drop(AircraftClass * aircraft)
 		flight.From = across < 0 ? FROM_LEFT : FROM_RIGHT;
 	} else {
 		flight.From = down < 0 ? FROM_TOP : FROM_BOTTOM;
+		flight.ApproachFrames = EDGE_APPROACH_FRAMES;
 	}
 	flight.Inside = true;
 	flight.Width = data->Width;
@@ -1165,6 +1170,9 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 
 	DropFlight & flight = Flights().Fetch(carrier);
 	flight.From = data->From;
+	if (flight.From == FROM_TOP || flight.From == FROM_BOTTOM) {
+		flight.ApproachFrames = EDGE_APPROACH_FRAMES;
+	}
 	flight.Inside = data->Inside;
 	flight.Width = data->Width;
 	flight.Length = data->Length;
@@ -1445,7 +1453,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			// straight, climbing. From the top it climbs straight up, turns about and flies back up the screen; from the
 			// bottom it flies off ahead, low and fast, and climbs late.
 			int const t = flight->Timer;
-			int const u = Progress(t, DEPART_FRAMES);
+			int const frames = flight->From == FROM_TOP || flight->From == FROM_BOTTOM ? EDGE_DEPART_FRAMES : DEPART_FRAMES;
+			int const u = Progress(t, frames);
 			if (t == 1 && flight->LeaveSound != (int)VOC_NONE) {
 				Sound_Effect((VocType)flight->LeaveSound, aircraft->PositionCoord);
 			}
@@ -1465,14 +1474,14 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 				int const level = Smooth(Span(t, LIFT_LEVEL_START, LIFT_LEVEL_END));
 				flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
 				flight->Pitch = DEPART_FORWARD_PITCH * Smooth(Span(t, LIFT_NOSE_START, LIFT_NOSE_END)) / 1000;
-				speed = DEPART_SPEED * Smooth(Span(t, LIFT_MOVE_START, LIFT_SPEED_END)) / 1000;
-				rise = Span(t, LIFT_MOVE_START, DEPART_FRAMES);
+				speed = LIFT_SPEED * Smooth(Span(t, LIFT_MOVE_START, LIFT_SPEED_END)) / 1000;
+				rise = Span(t, LIFT_MOVE_START, EDGE_DEPART_FRAMES);
 			} else if (flight->From == FROM_BOTTOM) {
 				int const engines = Smooth(Span(t, 0, DASH_ENGINE_END));
 				flight->Engine = 1000 - 1000 * engines / 1000;
 				int const nose = Smooth(Span(t, DASH_NOSE_START, DASH_NOSE_END)) * (1000 - Smooth(Span(t, DASH_EASE_START, DASH_EASE_END))) / 1000;
 				int const climb = Smooth(Span(t, DASH_CLIMB_START, DASH_CLIMB_END));
-				flight->Pitch = (int)(((std::int64_t)DASH_PITCH * nose - (std::int64_t)NOSE_UP * Arch(Span(t, DASH_CLIMB_START, DEPART_FRAMES))) / 1000);
+				flight->Pitch = (int)(((std::int64_t)DASH_PITCH * nose - (std::int64_t)NOSE_UP * Arch(Span(t, DASH_CLIMB_START, EDGE_DEPART_FRAMES))) / 1000);
 				flight->Roll = 0;
 				speed = DASH_SPEED * Smooth(Span(t, DASH_MOVE_START, DASH_SPEED_END)) / 1000;
 				rise = climb;
