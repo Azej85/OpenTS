@@ -2341,13 +2341,16 @@ int AircraftClass::Do_MISSION_ATTACK(void)
 					if (In_Range(TarCom)) {
 						Fire_At(TarCom, 0);
 					}
-					Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
-					if (Is_Strafe()) {
-						Status = STRAFE_SHOT2;
-						IsLockedStraight = true;
-					} else {
-						Status = FIRE_AT_TARGET2;
-						break;
+
+					if (TarCom != nullptr) {
+						Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+						if (Is_Strafe()) {
+							Status = STRAFE_SHOT2;
+							IsLockedStraight = true;
+						} else {
+							Status = FIRE_AT_TARGET2;
+							break;
+						}
 					}
 					return(PrimaryWeapon->ROF);
 
@@ -2401,7 +2404,10 @@ int AircraftClass::Do_MISSION_ATTACK(void)
 					if (In_Range(TarCom)) {
 						Fire_At(TarCom, 0);
 					}
-					Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+
+					if (TarCom != nullptr) {
+						Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+					}
 
 					if (Ammo) {
 						Status = Rule->IsCurleyShuffle ? PICK_ATTACK_LOCATION : FIRE_AT_TARGET;
@@ -2449,9 +2455,12 @@ int AircraftClass::Do_MISSION_ATTACK(void)
 			if (In_Range(TarCom)) {
 				Fire_At(TarCom, 0);
 			}
-			Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
-			Assign_Destination(TarCom);
-			Status = STRAFE_SHOT3;
+
+			if (TarCom != nullptr) {
+				Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+				Assign_Destination(TarCom);
+				Status = STRAFE_SHOT3;
+			}
 			return(PrimaryWeapon->ROF);
 
 		case STRAFE_SHOT3:
@@ -2479,9 +2488,12 @@ int AircraftClass::Do_MISSION_ATTACK(void)
 			if (In_Range(TarCom)) {
 				Fire_At(TarCom, 0);
 			}
-			Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
-			Assign_Destination(TarCom);
-			Status = STRAFE_SHOT4;
+
+			if (TarCom != nullptr) {
+				Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+				Assign_Destination(TarCom);
+				Status = STRAFE_SHOT4;
+			}
 			return(PrimaryWeapon->ROF);
 
 		case STRAFE_SHOT4:
@@ -2509,9 +2521,12 @@ int AircraftClass::Do_MISSION_ATTACK(void)
 			if (In_Range(TarCom)) {
 				Fire_At(TarCom, 0);
 			}
-			Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
-			Assign_Destination(TarCom);
-			Status = STRAFE_LAST_SHOT;
+
+			if (TarCom != nullptr) {
+				Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+				Assign_Destination(TarCom);
+				Status = STRAFE_LAST_SHOT;
+			}
 			return(PrimaryWeapon->ROF);
 
 		case STRAFE_LAST_SHOT:
@@ -2527,7 +2542,11 @@ int AircraftClass::Do_MISSION_ATTACK(void)
 					if (In_Range(TarCom)) {
 						Fire_At(TarCom, 0);
 					}
-					Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+
+					if (TarCom != nullptr) {
+						Map[TarCom->Center_Coord()].Incoming(PositionCoord, true);
+					}
+
 					Status = FLY_TO_POSITION;
 					return((PrimaryWeapon->Range + 4 * CELL_LEPTON) / Class->MaxSpeed);
 
@@ -3741,8 +3760,6 @@ LayerType AircraftClass::In_Which_Layer(void) const
  *    on the ground, then it will look a distance of one cell regardless of what its           *
  *    specified sight range is.                                                                *
  *                                                                                             *
- * INPUT:   incremental -- Is this an incremental look?                                        *
- *                                                                                             *
  * OUTPUT:  none                                                                               *
  *                                                                                             *
  * WARNINGS:   none                                                                            *
@@ -3750,7 +3767,7 @@ LayerType AircraftClass::In_Which_Layer(void) const
  * HISTORY:                                                                                    *
  *   10/23/1996 JLB : Created.                                                                 *
  *=============================================================================================*/
-void AircraftClass::Look(bool incremental, bool dont_map)
+void AircraftClass::Look(bool dont_map)
 {
 	if (IsInLimbo) {
 		return;
@@ -3762,11 +3779,11 @@ void AircraftClass::Look(bool incremental, bool dont_map)
 	}
 
 	if (sight_range) {
-		Map.Sight_From(PositionCoord, sight_range, House, incremental, dont_map);
+		Map.Sight_From(PositionCoord, sight_range, House, dont_map);
 	} else {
 		if (Scen->Special.IsFogOfWar) {
 			sight_range = Rule->AircraftFogReveal;
-			Map.Sight_From(PositionCoord, sight_range, House, false, false, true, HeightAGL < (Rule->FlightLevel / 2));
+			Map.Sight_From(PositionCoord, sight_range, House, false, true, HeightAGL < (Rule->FlightLevel / 2));
 		}
 	}
 }

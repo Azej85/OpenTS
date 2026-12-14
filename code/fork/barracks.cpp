@@ -457,11 +457,17 @@ void Barracks_AI(BuildingClass * barracks)
 	}
 
 	TechnoClass * techno = state->Waiting[0];
-	InfantryType const building = barracks->House->BuildInfantry;
+	// Releasing a held soldier must not clear what the player is building in the same queue.
+	ProductionQueueType const queue = techno->Techno_Type_Class()->Production_Queue();
+	TechnoTypeClass const * const building = barracks->House->Production.Choice(queue);
 	Releasing = true;
 	int const result = barracks->Exit_Object(techno);
 	Releasing = false;
-	barracks->House->BuildInfantry = building;
+	if (building != nullptr) {
+		barracks->House->Production.Choose(*building);
+	} else {
+		barracks->House->Production.Clear_Choice(queue);
+	}
 
 	if (result != 2) {
 		state->ReleaseFrame = Frame + RETRY_DELAY;

@@ -285,6 +285,7 @@ static void RegisterClasses(void)
 	REGISTER_CLASS(TeleportLocomotionClass, ClassID_TeleportLocomotion);
 	REGISTER_CLASS(MechLocomotionClass, ClassID_MechLocomotion);
 	REGISTER_CLASS(LevitateLocomotionClass, ClassID_LevitateLocomotion);
+	REGISTER_CLASS(DriveLocomotionClass, ClassID_ShipLocomotion);
 	REGISTER_CLASS(BulletClass, ClassID_BulletClass);
 	REGISTER_CLASS(FactoryClass, ClassID_FactoryClass);
 	REGISTER_CLASS(WarheadTypeClass, ClassID_WarheadTypeClass);
@@ -605,8 +606,17 @@ int CALLBACK WinMain ( HINSTANCE instance , HINSTANCE , char * , int )
 			exit(EXIT_FAILURE);
 		}
 
+		// A headless run never shows its window, so it can run without a graphics API. The
+		// renderer stops before exit() because Prog_End would otherwise crash stopping it.
+		if (Video_Renderer_Is_Null() && !Headless::Is_Active()) {
+			Video_Shutdown();
+			Main_Window_Error_Box(Fetch_String(TXT_SHORT_TITLE), Fetch_String(TXT_NO_RENDERER));
+			exit(EXIT_FAILURE);
+		}
+
 		VisibleSurface = DSurface::Create_Primary();
 		if (VisibleSurface == NULL) {
+			Video_Shutdown();
 			Main_Window_Error_Box(Fetch_String(TXT_SHORT_TITLE), Fetch_String(TXT_VIDEO_ERROR));
 			exit(EXIT_FAILURE);
 		}

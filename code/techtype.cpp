@@ -181,6 +181,7 @@ TechnoTypeClass::TechnoTypeClass(char const * ininame, SpeedType speed) :
 	IsDamageSparks(true),
 	IsTargetLaser(false),
 	IsImmuneToVeins(false),
+	TargetZoneScan(TZST_SAME),
 	IsTiberiumHeal(false),
 	IsCloakStop(false),
 	IsTrain(false),
@@ -496,6 +497,23 @@ bool TechnoTypeClass::Is_Immune_To_EMP(void) const
 }
 
 
+/// <summary>
+/// Returns the production queue this type is built in: its kind, and the category
+/// ProductionCategory= names. Without that key a vehicle with Naval=yes is built in the naval
+/// category and any other type in the default one.
+/// </summary>
+ProductionQueueType TechnoTypeClass::Production_Queue(void) const
+{
+	if (ProductionCategory.has_value()) {
+		return {RTTI, *ProductionCategory};
+	}
+	if (RTTI == RTTI_UNITTYPE && static_cast<UnitTypeClass const *>(this)->IsNaval) {
+		return {RTTI, PRODCAT_NAVAL};
+	}
+	return {RTTI, PRODCAT_DEFAULT};
+}
+
+
 /***********************************************************************************************
  * _Scale_To_256 -- Scales a 1..100 number into a 1..255 number.                               *
  *                                                                                             *
@@ -666,6 +684,11 @@ bool TechnoTypeClass::Read_INI(CCINIClass const & ini)
 		if (ini.Is_Present(Name(), "ImmuneToEMP")) {
 			IsImmuneToEMP = ini.Get_Bool(Name(), "ImmuneToEMP", false);
 		}
+		ProdCategoryType const category = ini.Get_ProdCategoryType(Name(), "ProductionCategory", PRODCAT_NONE, Rule->ProductionCategories);
+		if (category != PRODCAT_NONE) {
+			ProductionCategory = category;
+		}
+		TargetZoneScan = ini.Get_TargetZoneScanType(Name(), "TargetZoneScan", TargetZoneScan);
 		IsAllowedToStartInMultiplayer = ini.Get_Bool(Name(), "AllowedToStartInMultiplayer", IsAllowedToStartInMultiplayer);
 		IsTargetLaser = ini.Get_Bool(Name(), "TargetLaser", IsTargetLaser);
 		IsHunterSeeker = ini.Get_Bool(Name(), "HunterSeeker", IsHunterSeeker);
@@ -1063,6 +1086,8 @@ void TechnoTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(IsTargetLaser);
 	stream.Serialize(IsImmuneToVeins);
 	stream.Serialize(IsImmuneToEMP);
+	stream.Serialize(ProductionCategory);
+	stream.Serialize(TargetZoneScan);
 	stream.Serialize(IsTiberiumHeal);
 	stream.Serialize(IsCloakStop);
 	stream.Serialize(IsTrain);
@@ -1210,6 +1235,8 @@ void TechnoTypeClass::Compute_CRC(class CRCEngine & crc) const
 	crc(IsTargetLaser);
 	crc(IsImmuneToVeins);
 	crc(Is_Immune_To_EMP());
+	crc(Production_Queue().Category);
+	crc(TargetZoneScan);
 	crc(IsTiberiumHeal);
 	crc(IsCloakStop);
 	crc(IsTrain);

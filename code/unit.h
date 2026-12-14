@@ -269,6 +269,7 @@ class UnitClass : public FootClass
 		void Tunnel_AI(void);
 		void Visceroid_AI(void);
 		void Jellyfish_AI(void);
+		void Start_Sinking(bool destroyed);
 
 		/*
 		**	Scenario and debug support.

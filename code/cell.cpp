@@ -4632,8 +4632,13 @@ void CellClass::Recalc_Passability(void)
 		}
 	}
 
-	if (Land == LAND_WATER || Land == LAND_BEACH) {
+	if (Land == LAND_WATER) {
 		Passability = PASSABLE_WATER;
+		return;
+	}
+
+	if (Land == LAND_BEACH) {
+		Passability = PASSABLE_BEACH;
 		return;
 	}
 
@@ -5793,6 +5798,27 @@ bool CellClass::Is_Tile_Ice(void) const
 		return(true);
 	}
 
+	return(false);
+}
+
+
+/// <summary>
+/// Does an occupier keep this cell from freezing over? A vehicle that cannot drive on ice does,
+/// and so does part of a WaterBound structure.
+/// </summary>
+bool CellClass::Blocks_Ice_Growth(void) const
+{
+	for (ObjectClass const * occupier = Cell_Occupier(); occupier != NULL; occupier = occupier->Next) {
+		if (occupier->RTTI == RTTI_UNIT) {
+			if (Rule->Ground[LAND_ICE].Cost[static_cast<UnitClass const *>(occupier)->Class->Speed] == 0) {
+				return(true);
+			}
+		} else if (occupier->RTTI == RTTI_BUILDING) {
+			if (static_cast<BuildingClass const *>(occupier)->Class->Speed == SPEED_FLOAT) {
+				return(true);
+			}
+		}
+	}
 	return(false);
 }
 

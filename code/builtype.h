@@ -22,6 +22,9 @@
 #include "struct.hh"
 #include "super.hh"
 
+#include <cstdint>
+#include <optional>
+
 class OverlayTypeClass;
 class IsometricTileTypeClass;
 class BSurface;
@@ -150,6 +153,17 @@ class BuildingTypeClass : public TechnoTypeClass
 		**	factory buildings, this value will be RTTI_NONE.
 		*/
 		RTTIType ToBuild;
+
+		// Naval=: a vehicle factory with it builds naval vehicles instead of the others.
+		bool IsNaval;
+
+		// FactoryCategories=: the production categories this factory builds, as a mask of
+		// 1 << ProdCategoryType, when the key is set.
+		std::optional<std::uint16_t> FactoryCategories;
+
+		// AIParallelProduction=: whether a computer house's factory of this type runs one
+		// production per category it builds at the same time.
+		bool IsAIParallelProduction;
 
 		/*
 		**	For building that produce ground units (infantry and vehicles), there is a default
@@ -900,6 +914,19 @@ class BuildingTypeClass : public TechnoTypeClass
 		virtual bool Legal_Placement(Cell const & pos, HouseClass * house = NULL) const override;
 
 		bool Is_Factory(void) const {return(ToBuild != RTTI_NONE);}
+		unsigned Served_Categories(void) const;
+		bool Serves_Queue(ProductionQueueType queue) const;
+
+		/// <summary>
+		/// Returns every queue this building is a factory for, in category order.
+		/// </summary>
+		auto Served_Queues(void) const
+		{
+			return(ProductionQueueType::Of_Kind(ToBuild, PRODCAT_MAX)
+				| std::views::filter([this](ProductionQueueType queue) {return(Serves_Queue(queue));}));
+		}
+
+		bool Places_Vehicles_Beside(void) const;
 		virtual int Raw_Cost(void) const override;
 
 		Cell const * Exit_List(void) const;

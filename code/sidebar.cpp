@@ -1753,30 +1753,10 @@ bool SidebarClass::StripClass::AI(KeyNumType & input, Point2D const & xy)
 				redraw = true;
 				if (factory->Has_Completed()) {
 
-					/*
-					**	Construction has been completed. Announce this fact to the player and
-					**	try to get the object to automatically leave the factory. Buildings are
-					**	the main exception to the ability to leave the factory under their own
-					**	power.
-					*/
+					// A finished vehicle, aircraft or infantryman is announced by its factory, since it leaves before this runs.
 					TechnoClass * pending = factory->Get_Object();
-					if (pending != NULL) {
-						switch ((RTTIType)pending->RTTI) {
-							case RTTI_UNIT:
-							case RTTI_AIRCRAFT:
-								OutList.push_back(EventClass(pending->Owner(), EventClass::PLACE, pending->RTTI, CELL_NONE));
-								Speak(VOX_UNIT_READY);
-								break;
-
-							case RTTI_BUILDING:
-								Speak(VOX_CONSTRUCTION);
-								break;
-
-							case RTTI_INFANTRY:
-								OutList.push_back(EventClass(pending->Owner(), EventClass::PLACE, pending->RTTI, CELL_NONE));
-								Speak(VOX_UNIT_READY);
-								break;
-						}
+					if (pending != NULL && pending->RTTI == RTTI_BUILDING) {
+						Speak(VOX_CONSTRUCTION);
 					}
 				}
 			}
@@ -1927,7 +1907,7 @@ void SidebarClass::StripClass::Draw_It(bool complete)
 						*/
 						bool isbusy = false;
 						if (obj->RTTI == RTTI_BUILDINGTYPE) {
-							isbusy = (PlayerPtr->Fetch_Factory(Buildables[index].BuildableType) != NULL);
+							isbusy = (PlayerPtr->Production.Shared_Factory(obj->Production_Queue()) != NULL);
 						}
 
 						if (obj->Who_Can_Build_Me(true, true, true, PlayerPtr) == NULL) {
@@ -2021,7 +2001,7 @@ void SidebarClass::StripClass::Draw_It(bool complete)
 
 			bool hasqueuecount = false;
 			if (obj != NULL) {
-				FactoryClass * factory = PlayerPtr->Fetch_Factory(obj->RTTI);
+				FactoryClass * factory = PlayerPtr->Production.Shared_Factory(obj->Production_Queue());
 
 				if (factory != NULL) {
 					int total = factory->Total(obj);
@@ -2143,11 +2123,11 @@ bool SidebarClass::StripClass::Recalc(void)
 		if (!ok) {
 			// This sweep runs for the local player alone, so the abandon travels as an event.
 			if (Rule->IsRecheckPrerequisites && tech != NULL) {
-				FactoryClass * fptr = PlayerPtr->Fetch_Factory(Buildables[index].BuildableType);
+				FactoryClass * fptr = PlayerPtr->Production.Shared_Factory(tech->Production_Queue());
 				int pending = (fptr != NULL) ? fptr->Total(tech) : 0;
 				if (pending > 0) {
 					OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::ABANDON_COUNT,
-							Buildables[index].BuildableType, Buildables[index].BuildableID, pending));
+							tech->Production_Queue(), Buildables[index].BuildableID, pending));
 				}
 			}
 
@@ -2419,9 +2399,10 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 
 					/*
 					**	Cancels placement mode if the sidebar factory is abandoned or
-					**	suspended.
+					**	suspended. A building in another building queue keeps its placement.
 					*/
-					if (Map.PendingObjectPtr && Dynamic_Cast<TechnoClass *>(Map.PendingObjectPtr)) {
+					if (Map.PendingObjectPtr && Dynamic_Cast<TechnoClass *>(Map.PendingObjectPtr)
+						&& (otype != RTTI_BUILDINGTYPE || Map.PendingObjectPtr == factory->Get_Object())) {
 						Map.PendingObjectPtr = NULL;
 						Map.PendingObject = NULL;
 						Map.PendingHouse = HOUSE_NONE;
@@ -2430,10 +2411,10 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 
 					if (!factory->Is_Building()) {
 						Speak(VOX_CANCELED);
-						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::ABANDON, otype, oid));
+						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::ABANDON, choice->Production_Queue(), oid));
 					} else {
 						Speak(VOX_SUSPENDED);
-						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::SUSPEND, otype, oid));
+						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::SUSPEND, choice->Production_Queue(), oid));
 						Map.Column[0].IsToRedraw = true;
 						Map.Column[1].IsToRedraw = true;
 					}
@@ -2442,9 +2423,9 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 					/*
 					 * Cancel a queued production.
 					 */
-					FactoryClass * fptr = PlayerPtr->Fetch_Factory(otype);
+					FactoryClass * fptr = PlayerPtr->Production.Shared_Factory(choice->Production_Queue());
 					if (fptr != NULL && fptr->Is_Queued(choice)) {
-						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::ABANDON, otype, oid));
+						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::ABANDON, choice->Production_Queue(), oid));
 					}
 				}
 			}
@@ -2467,7 +2448,7 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 						} else {
 							BuildingClass * builder = pending->Who_Can_Build_Me(false, false);
 							if (!builder) {
-								OutList.push_back(EventClass(pending->Owner(), EventClass::ABANDON, otype, oid));
+								OutList.push_back(EventClass(pending->Owner(), EventClass::ABANDON, choice->Production_Queue(), oid));
 								Speak(VOX_NO_FACTORY);
 							} else {
 
@@ -2478,15 +2459,14 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 								**	the building is actually placed down.
 								*/
 								if (pending->RTTI == RTTI_BUILDING) {
+									// A building from another building queue takes over the placement.
+									if (Map.PendingObjectPtr != NULL && Map.PendingObjectPtr != pending && Map.PendingObjectPtr->RTTI == RTTI_BUILDING) {
+										Map.PendingObjectPtr = NULL;
+										Map.PendingObject = NULL;
+										Map.PendingHouse = HOUSE_NONE;
+										Map.Set_Cursor_Shape(NULL);
+									}
 							 		PlayerPtr->Manual_Place(builder, (BuildingClass *)pending);
-								} else {
-
-									/*
-									**	For objects that can leave the factory under their own
-									**	power, queue this event and process through normal house
-									**	production channels.
-									*/
-									OutList.push_back(EventClass(pending->Owner(), EventClass::PLACE, otype, CELL_NONE));
 								}
 							}
 						}
@@ -2501,7 +2481,7 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 						} else {
 							Speak(VOX_BUILDING);
 						}
-						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::PRODUCE, otype, oid));
+						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::PRODUCE, choice->Production_Queue(), oid));
 					}
 
 				} else {
@@ -2511,7 +2491,7 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 					**	on the icon that has the attached factory, then say that the factory is busy and
 					**	ignore the click.
 					*/
-					factory = PlayerPtr->Fetch_Factory(otype);
+					factory = PlayerPtr->Production.Shared_Factory(choice->Production_Queue());
 					bool produce = false;
 					if (factory != NULL && (factory->Is_Building() || factory->Has_Production_Target())) {
 						if (otype == RTTI_BUILDINGTYPE) {
@@ -2534,7 +2514,7 @@ int SidebarClass::StripClass::SelectClass::Action(unsigned flags, KeyNumType & k
 						produce = true;
 					}
 					if (produce) {
-						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::PRODUCE, otype, oid));
+						OutList.push_back(EventClass(PlayerPtr->HeapID, EventClass::PRODUCE, choice->Production_Queue(), oid));
 					}
 				}
 			}

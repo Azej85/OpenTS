@@ -36,6 +36,7 @@ keys:
   - TargetSpecialThreatCoefficientDefault
   - TargetStrengthCoefficient
   - TargetStrengthCoefficientDefault
+  - TargetZoneScan
   - ThreatPosed
   - Verses
   - WebDuration
@@ -104,7 +105,7 @@ The middle column gives each scan's shape and reach. A *ring* scan walks whole r
 | Guard | Ring, guard radius | Not run on an engineer. An aircraft seldom reaches this scan. It attacks a target it already holds, returns to idle handling at cruising height, and does not scan while landed unless it is docked. A human-owned aircraft scans only while airborne. A computer-owned aircraft whose house is not under attack first looks for an enemy vehicle outside that vehicle's base, preferring near ones and ones that cannot fire at aircraft. If it finds one, it attacks it without scanning |
 | Guard area | Ring, area radius, from the home position | Runs only while the object has no target |
 | Patrol | Ring, patrol radius, from the object, then re-scanned from the patrol cell | An aircraft on patrol with ammunition left runs only the first scan |
-| Move | Ring, guard radius | Runs only while the object has no target, only for a computer [house](/glossary/#house), never on an aircraft, and never for a member of a [`Suicide=yes`](/keys/suicide/) team |
+| Move | Ring, guard radius | Runs only while the object has no target, only for a computer [house](/glossary/#house), never on an aircraft, and never for a member of a [`Suicide=yes`](/keys/suicide/#scope-teamtype) team |
 | Hunt | Whole map | Outside campaigns, an aircraft first scans for Tiberium processors alone (objects whose type sets a nonzero [`Storage`](/keys/storage/)), then scans again without that restriction |
 | Rescue | Whole map | The result is kept only when it lies within 1.5 times the area radius of the spot where the mission began |
 | Guard, on an armed building | Ring, guard radius | Runs only while the building has no target. Not run on an EM pulse cannon, or on a building that holds a chemical missile |
@@ -202,7 +203,7 @@ The engine tests each candidate against these rows in order and rejects it at th
 | It has not yet entered the playable area | Reinforcements still crossing in from off the map are not targeted |
 | Its current mission sets [`NoThreat=yes`](/keys/nothreat/) | |
 | It is more than 20 leptons below ground level | A cell is 256 leptons across |
-| It is in a different [movement zone](/glossary/#movement-zone) | A ring scan tests the cell and a whole-map scan tests the candidate. Neither test runs for a range scan, or when the scanning object is a building or an aircraft |
+| It is in a different [movement zone](/glossary/#movement-zone) | A ring scan tests the cell and a whole-map scan tests the candidate. Neither test runs for a range scan, or when the scanning object is a building or an aircraft. The whole-map test can let such a candidate through when this object's type sets [`TargetZoneScan`](/keys/targetzonescan/) |
 | It is an ally | Unless this object heals or is an engineer and the ally is damaged. A healer also rejects an allied aircraft that is airborne or standing in a building's cell, and an ally of a kind it does not mend. A berzerk infantry skips this row and attacks whatever is near it. Infantry goes berzerk through the [Go Berzerk](/mapping/actions/taction-go-berzerk/) trigger action or [team mission](/mapping/missions/tmission-berzerk/), or from damage when its type is [`Cyborg=yes`](/keys/cyborg/) under [`BerzerkAllowed=yes`](/keys/berzerkallowed/) |
 | Harvester immunity is on and its type is listed in [`HarvesterUnit`](/keys/harvesterunit/) | Immunity comes from the multiplayer harvester truce or from a scenario's [`HarvesterImmune`](/keys/harvesterimmune/) setting |
 | It is beyond the scan radius | Or, when the scan uses weapon range, out of range of the weapon chosen against it |
