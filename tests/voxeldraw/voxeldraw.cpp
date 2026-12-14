@@ -30,6 +30,12 @@ void __cdecl Draw_Voxel_Regular_Normals_Lighting(VoxelFuncArgumentStruct * state
 void __cdecl Draw_Voxel_Reverse_Normals_Lighting(VoxelFuncArgumentStruct * state);
 void __cdecl Draw_Voxel_Regular(VoxelFuncArgumentStruct * state);
 void __cdecl Draw_Voxel_Reverse(VoxelFuncArgumentStruct * state);
+void __cdecl Draw_Voxel_Regular_Normals_ZBuffer(VoxelFuncArgumentStruct * state);
+void __cdecl Draw_Voxel_Reverse_Normals_ZBuffer(VoxelFuncArgumentStruct * state);
+void __cdecl Draw_Voxel_Regular_Normals_ZBuffer_Lighting(VoxelFuncArgumentStruct * state);
+void __cdecl Draw_Voxel_Reverse_Normals_ZBuffer_Lighting(VoxelFuncArgumentStruct * state);
+void __cdecl Draw_Voxel_Regular_ZBuffer(VoxelFuncArgumentStruct * state);
+void __cdecl Draw_Voxel_Reverse_ZBuffer(VoxelFuncArgumentStruct * state);
 
 /*
  * Standing in for voxdrsys.cpp, which the harness does not build. The draw buffer is larger
@@ -227,4 +233,78 @@ TEST_CASE("voxel drawing matches the recorded assembly")
 		CHECK(hash == test.Hash);
 	}
 
+}
+
+
+/*
+ * The depth-buffered drawers plot every voxel as two neighboring pixels. Each of them must be
+ * written only where the voxel is nearer than the depth already there, so that a model drawn
+ * later in the same pass cannot paint over the edge of a nearer one.
+ */
+TEST_CASE("depth-buffered voxel drawing never paints over a nearer pixel")
+{
+	typedef void (* ZDrawer)(VoxelFuncArgumentStruct *);
+
+	ZDrawer const zdrawers[6] = {
+		Draw_Voxel_Regular_Normals_ZBuffer,
+		Draw_Voxel_Reverse_Normals_ZBuffer,
+		Draw_Voxel_Regular_Normals_ZBuffer_Lighting,
+		Draw_Voxel_Reverse_Normals_ZBuffer_Lighting,
+		Draw_Voxel_Regular_ZBuffer,
+		Draw_Voxel_Reverse_ZBuffer
+	};
+
+	char const * const znames[6] = {
+		"Draw_Voxel_Regular_Normals_ZBuffer",
+		"Draw_Voxel_Reverse_Normals_ZBuffer",
+		"Draw_Voxel_Regular_Normals_ZBuffer_Lighting",
+		"Draw_Voxel_Reverse_Normals_ZBuffer_Lighting",
+		"Draw_Voxel_Regular_ZBuffer",
+		"Draw_Voxel_Reverse_ZBuffer"
+	};
+
+	unsigned char const SENTINEL = 0xEE;
+	unsigned char const NEAREST = 0xFF;
+
+	for (int which = 0; which < 6; which++) {
+		for (unsigned int seed = 1; seed <= 8; seed++) {
+			Build_Layer(seed, 64, 8, which < 4);
+
+			/*
+			 * Every odd column already holds the nearest possible depth, so no voxel may
+			 * write there, while every even column is empty and takes any voxel.
+			 */
+			std::memset(VoxelDrawBuffer, SENTINEL, sizeof(VoxelDrawBuffer));
+			for (int i = 0; i < (int)sizeof(VoxelDrawZBuffer); i++) {
+				VoxelDrawZBuffer[i] = (i & 1) ? NEAREST : 0;
+			}
+
+			VoxelFuncArgumentStruct arg;
+			Setup(arg);
+
+			// Place the model in the middle of the depth range, so that every voxel is
+			// nearer than an empty pixel and farther than the nearest one.
+			for (int i = 0; i < 4; i++) {
+				arg.TransformMatrix[i].K = (short)(i == 0 ? 0x6000 : 0x40);
+			}
+
+			zdrawers[which](&arg);
+
+			int written = 0;
+			int overwritten = 0;
+			for (int i = 0; i < (int)sizeof(VoxelDrawBuffer); i++) {
+				if (i & 1) {
+					if (VoxelDrawBuffer[i] != SENTINEL || VoxelDrawZBuffer[i] != NEAREST) {
+						overwritten++;
+					}
+				} else if (VoxelDrawZBuffer[i] != 0) {
+					written++;
+				}
+			}
+
+			INFO(znames[which], " seed ", seed);
+			CHECK(written > 0);
+			CHECK(overwritten == 0);
+		}
+	}
 }
