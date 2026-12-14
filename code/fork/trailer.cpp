@@ -21,6 +21,7 @@
 #include "fork/fork.h"
 #include "fork/footprint.h"
 #include "fork/sidetable.h"
+#include "fork/steered_turn.h"
 #include "fork/wreck.h"
 #include "globals.h"
 #include "house.h"
@@ -464,34 +465,17 @@ int Coupled_Length(UnitClass const * leader)
 /// <summary>
 /// Returns the direction a vehicle pulling a trailer curves into after one cell straight on, when its path asks it to
 /// face another way: 45 degrees toward the wanted direction, so it turns along an arc instead of on the spot.
-/// It returns FACING_NONE when the vehicle pulls nothing, already faces the wanted way, lies within two cells of its
-/// destination, or cannot enter the cell straight ahead.
+/// It returns FACING_NONE when the vehicle pulls nothing, already faces the wanted way, lies closer to its destination
+/// than Ext.SteerMinDistance= (3 cells unless set), or cannot enter the cell straight ahead.
 /// </summary>
 FacingType Trailer_Arc_Facing(FootClass * object, FacingType wanted, Coord const & destination)
 {
 	UnitClass * unit = dynamic_cast<UnitClass *>(object);
-	if (unit == nullptr || unit->FollowingMe == nullptr || !Is_Trailer(unit->FollowingMe) || wanted < FACING_FIRST || wanted >= FACING_COUNT) {
+	if (unit == nullptr || unit->FollowingMe == nullptr || !Is_Trailer(unit->FollowingMe)) {
 		return(FACING_NONE);
 	}
-	if (unit->PrimaryFacing.Is_Rotating()) {
-		return(FACING_NONE);
-	}
-	FacingType const facing = unit->PrimaryFacing.Current().As_Dir8();
-	int const turn = ((wanted - facing) + FACING_COUNT) % FACING_COUNT;
-	if (turn == 0 || destination == COORD_NONE || unit->Distance(destination) < 2 * CELL_LEPTON_W) {
-		return(FACING_NONE);
-	}
-	Cell const cell = Adjacent_Cell(unit->Get_Cell(), facing);
-	if (!Map.In_Radar(cell)) {
-		return(FACING_NONE);
-	}
-	unit->Mark(MARK_UP);
-	MoveType const move = unit->Can_Enter_Cell(&Map[cell], facing, unit->Get_Cell_Height());
-	unit->Mark(MARK_DOWN);
-	if (move != MOVE_OK) {
-		return(FACING_NONE);
-	}
-	return((FacingType)((facing + (turn <= FACING_COUNT / 2 ? 1 : FACING_COUNT - 1)) % FACING_COUNT));
+	// A trailer swings out too far behind a 90-degree curve, so its puller turns 45 degrees a cell.
+	return(Steer_Arc_Facing(unit, wanted, destination, Steer_Min_Distance(unit->Class), 1));
 }
 
 

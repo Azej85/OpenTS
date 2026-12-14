@@ -63,6 +63,7 @@
 #include "fork/vehicle_capture.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
+#include "fork/steered_turn.h"
 #include "fork/selection_box.h"
 #include "fork/footprint.h"
 #include "fork/orbital_drop.h"
@@ -405,6 +406,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		Vehicle_Capture_Read_INI(this, ini);
 		Wreck_Read_INI(this, ini);
 		Immobile_Read_INI(this, ini);
+		Steered_Turn_Read_INI(this, ini);
 		Selection_Box_Read_INI(this, ini);
 	Footprint_Read_INI(this, ini);
 	Orbital_Drop_Read_Unit_INI(this, ini);

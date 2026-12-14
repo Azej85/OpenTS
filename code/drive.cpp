@@ -63,6 +63,7 @@
 #include "cell.h"
 #include "detmath.h"
 #include "foot.h"
+#include "fork/steered_turn.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "house.h"
@@ -1525,15 +1526,21 @@ bool DriveLocomotionClass::Start_Of_Move(bool & stop_processing, bool retry, boo
 		return(false);
 	}
 
-	// A vehicle pulling a trailer drives straight on into a 45-degree curve instead of turning on the spot, then plans again.
+	// A vehicle pulling a trailer, or one with Ext.SteeredTurn=yes, drives straight on into a 45-degree curve instead of turning on the spot, then plans again.
 	bool arc_step = false;
 	if (LinkedTo->Is_Ready_To_Move()) {
-		FacingType const arc = Trailer_Arc_Facing(LinkedTo, facing, DestinationCoord);
+		FacingType arc = Trailer_Arc_Facing(LinkedTo, facing, DestinationCoord);
+		if (arc == FACING_NONE) {
+			arc = Steered_Turn_Facing(LinkedTo, facing, DestinationCoord);
+		}
 		if (arc != FACING_NONE) {
+			FacingType const wanted = facing;
 			facing = LinkedTo->PrimaryFacing.Current().As_Dir8();
 			std::fill(std::begin(LinkedTo->Path), std::end(LinkedTo->Path), FACING_NONE);
 			LinkedTo->Path[0] = facing;
 			LinkedTo->Path[1] = arc;
+			// A curve track consumes two path steps, so a third keeps a vehicle that stops on it from going idle.
+			LinkedTo->Path[2] = wanted;
 			LinkedTo->PathDelay = 0;
 			arc_step = true;
 		}

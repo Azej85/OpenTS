@@ -1,0 +1,34 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+
+#pragma once
+
+#include "facing.hh"
+
+class CCINIClass;
+class Coord;
+class FootClass;
+class UnitClass;
+class UnitTypeClass;
+
+
+/*
+ * Steered turns: a vehicle with Ext.SteeredTurn=yes does not turn on the spot when its path asks it to face
+ * another way. It drives one cell straight on into a curve of up to 90 degrees and plans again, so it sweeps
+ * round in an arc. Close to its destination, within Ext.SteerMinDistance= cells, or with the cell ahead blocked, it turns
+ * on the spot as before. The idea follows CNSteeredMobile from the Crystallized Nexus mod by Astor (GPL-3).
+ */
+
+void Steered_Turn_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
+void Steered_Turn_Read_General(CCINIClass const & ini);
+
+FacingType Steered_Turn_Facing(FootClass * object, FacingType wanted, Coord const & destination);
+FacingType Steer_Arc_Facing(UnitClass * unit, FacingType wanted, Coord const & destination, int min_distance, int max_step);
+int Steer_Min_Distance(UnitTypeClass const * type);
