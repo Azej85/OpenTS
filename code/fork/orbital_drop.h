@@ -14,6 +14,7 @@ class AbstractClass;
 class AircraftClass;
 class AircraftTypeClass;
 class CCINIClass;
+class HouseClass;
 class Cell;
 class SaveStreamClass;
 class SuperClass;
@@ -46,11 +47,15 @@ class Point2D;
  * Ext.DropDust= one thrown up on the ground under each engine (each moving voxel section, where it sits in the last
  * frame) while the carrier is low, Ext.DropSound= plays when the drop is called, Ext.DropLandSound= when the carrier
  * starts down and Ext.DropLeaveSound= when it leaves. While the owner has as many of the vehicle as its BuildLimit=
- * allows, counting one still on its way down, the super weapon cannot be fired.
+ * allows, counting one still on its way down, the super weapon cannot be fired. Every orbital drop needs four free
+ * cells, two by two, from the chosen cell toward the bottom of the screen: the targeting cursor marks them with the
+ * building placement cursor, valid where a cell is on the map, seen, free of buildings and passable to the vehicle,
+ * and blocked otherwise, and the player cannot fire while any of the four is blocked. Units in the cells do not
+ * block them; they drive out of the way.
  *
  * With Ext.DropFootprint=<width>,<length> the carrier lands only where that many cells of ground are free for the
- * vehicle, on the nearest such area within 8 cells of the chosen cell; when there is none, the super weapon is spent
- * and nothing comes. Units on the area drive out sideways before the carrier touches down, and other units cannot
+ * vehicle, on the nearest such area within 8 cells of the chosen cell; when there is none, it lands on the chosen
+ * cell if the four cells the drop needs there are free, and otherwise the super weapon is spent and nothing comes. Units on the area drive out sideways before the carrier touches down, and other units cannot
  * enter it until the carrier rises again. With Ext.DropInside=yes the vehicles drive out of the carrier's left and
  * right sides in turn, starting on the right, to cells clear of its body. Ext.DropStay=<vehicle> names a vehicle
  * type with Ext.DropFlyAs=; the carrier becomes that vehicle when it lands, with its cargo still aboard.
@@ -71,6 +76,11 @@ typedef TRect<int> Rect;
 void Orbital_Drop_Read_INI(SuperWeaponTypeClass const * type, CCINIClass const & ini);
 bool Orbital_Drop_Allowed(SuperClass const * super);
 bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell);
+bool Orbital_Drop_Target_Cells(SuperWeaponTypeClass const * type, Cell const & cell, Cell (&cells)[4]);
+bool Orbital_Drop_Target_Cell_Free(SuperWeaponTypeClass const * type, Cell const & cell, HouseClass const * house);
+void Orbital_Drop_Test_Aim(Cell const & cell);
+Cell Orbital_Drop_Test_Aim_Cell(void);
+bool Orbital_Drop_Target_Free(SuperWeaponTypeClass const * type, Cell const & cell, HouseClass const * house);
 bool Orbital_Drop_AI(AircraftClass * aircraft);
 bool Orbital_Drop_Cargo_Point(AircraftClass const * aircraft, Point2D & point);
 bool Orbital_Drop_Sorts_Layers(TechnoClass const * techno);

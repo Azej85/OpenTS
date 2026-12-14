@@ -217,6 +217,7 @@ class Tactical : public IPersistent
 		 * Placement previews.
 		 */
 		void Draw_Placement(bool drawtrans);
+		void Draw_Drop_Target(bool drawtrans);
 		void Draw_Fence_Placement(bool drawtrans, Cell cell);
 		void Draw_Firestorm_Wall_Placement(bool drawtrans, Cell cell);
 		void Draw_Wall_Placement(bool drawtrans, Cell cell);

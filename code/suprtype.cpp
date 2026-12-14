@@ -307,6 +307,9 @@ SuperWeaponTypeClass * SuperWeaponTypeClass::Find_Or_Make(const char *name)
 /// shape.</returns>
 ActionType SuperWeaponTypeClass::What_Action(Cell const & cell, ObjectClass * object)
 {
+	if (Type == SUPER_DROP_PODS && !Orbital_Drop_Target_Free(this, cell, PlayerPtr)) {
+		return(ACTION_NOMOVE);
+	}
 	if (Type != SUPER_EM_PULSE) {
 		return(Action);
 	}

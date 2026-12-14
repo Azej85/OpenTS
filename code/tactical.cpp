@@ -72,6 +72,7 @@
 #include "side.h"
 
 #include <utility>
+#include "fork/orbital_drop.h"
 
 
 extern Point2D Lerp(Point2D const & a, Point2D const & b, float t);
@@ -1394,6 +1395,52 @@ void Tactical::Draw_Screen_Text(char const * text)
 
 
 /// <summary>
+/// Marks the cells an orbital drop needs under the super weapon targeting cursor, each with the placement cursor's
+/// valid shape where the drop may land and its blocked shape where it may not.
+/// </summary>
+void Tactical::Draw_Drop_Target(bool drawtrans)
+{
+	if (Map.IsTargettingMode < 0 || Map.IsTargettingMode >= SuperWeaponTypes.Count() || PlayerPtr == NULL) {
+		return;
+	}
+	SuperWeaponTypeClass const * type = SuperWeaponTypes[Map.IsTargettingMode];
+	Cell target = Orbital_Drop_Test_Aim_Cell();
+	if (target == CELL_NONE) {
+		Point2D const mouse = MouseCursor->Get_Mouse_Point();
+		if (!TacticalRect.Is_Point_Within(mouse)) {
+			return;
+		}
+		target = Map.Click_Cell_Calc(mouse);
+	}
+	Cell cells[4];
+	if (target == CELL_NONE || !Orbital_Drop_Target_Cells(type, target, cells)) {
+		return;
+	}
+	ShapeFlags_Type const flags = ShapeFlags_Type(drawtrans
+		? SHAPE_ZERO_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER|SHAPE_TRANSLUCENT50
+		: SHAPE_NONZERO_ALPHA|SHAPE_WIN_REL|SHAPE_CENTER|SHAPE_TRANSLUCENT50);
+	for (Cell const & cell : cells) {
+		if (!Map.In_Radar(cell)) {
+			continue;
+		}
+		CellClass const & cellptr = Map[cell];
+		Point2D pixel;
+		Coord_To_Pixel(Coord_Whole(Coord(cell)), pixel);
+		pixel.X = ISO_TILE_PIXEL_W / -2 + pixel.X;
+		int const lift = LEVEL_PIXEL_H_1 * cellptr.Height;
+		Point2D const point(ISO_TILE_PIXEL_W / 2, -1 - lift);
+		int height_offset = -2 - lift;
+		if (cellptr.Ramp) {
+			height_offset -= 10;
+		}
+		int const shape = Orbital_Drop_Target_Cell_Free(type, cell, PlayerPtr) ? 0 : cellptr.Ramp + 1;
+		Draw_Shape(*LogicalSurface, *NormalDrawer, (ShapeSet *)DisplayClass::PlacementShapes,
+			shape, point + pixel, TacticalRect, flags, 0, height_offset);
+	}
+}
+
+
+/// <summary>
 /// Draws the placement cursor for the object waiting to be built.
 /// This routine is used while a pending object is being positioned under the mouse. Every
 /// cell of its footprint is marked to show whether it will accept the object, and a wall,
@@ -1405,6 +1452,7 @@ void Tactical::Draw_Placement(bool drawtrans)
 	Cell start = Cell(0, 0);
 
 	if (Map.PendingObject == NULL) {
+		Draw_Drop_Target(drawtrans);
 		return;
 	}
 

@@ -28,6 +28,7 @@
 #include "fork/prisoners.h"
 #include "fork/trailer.h"
 #include "fork/undeploy_click.h"
+#include "fork/orbital_drop.h"
 #include "globals.h"
 #include "house.h"
 #include "houstype.h"
@@ -236,6 +237,20 @@ namespace
 			ok = found != NULL;
 			if (ok) {
 				found->Place(Cell(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str())), false);
+			}
+		} else if (what == "aim") {
+			SuperClass * found = NULL;
+			for (int i = 0; PlayerPtr != NULL && i < PlayerPtr->SuperWeapon.Count(); i++) {
+				if (strcmpi(PlayerPtr->SuperWeapon[i]->Class->IniName, arg(1).c_str()) == 0) {
+					found = PlayerPtr->SuperWeapon[i];
+				}
+			}
+			ok = found != NULL;
+			if (ok) {
+				Cell const cell(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str()));
+				Map.IsTargettingMode = (SuperWeaponType)found->Class->HeapID;
+				Orbital_Drop_Test_Aim(cell);
+				DebugString("FTEST f=%d aim %s %d %d = action %d\n", frame, arg(1).c_str(), cell.X, cell.Y, (int)found->Class->What_Action(cell, NULL));
 			}
 		} else {
 			TechnoClass * first = Find(arg(1));

@@ -872,6 +872,81 @@ bool Orbital_Drop_Allowed(SuperClass const * super)
 }
 
 
+// A cell the fork test harness aims the targeting cursor at in place of the mouse; CELL_NONE follows the mouse.
+static Cell TestAimCell = CELL_NONE;
+
+void Orbital_Drop_Test_Aim(Cell const & cell)
+{
+	TestAimCell = cell;
+}
+
+Cell Orbital_Drop_Test_Aim_Cell(void)
+{
+	return(TestAimCell);
+}
+
+
+/// <summary>
+/// Fills the four cells a drop from the super weapon aimed at the cell needs, the cell and its neighbours toward
+/// the bottom of the screen, and returns true; returns false, changing nothing, when the super weapon is not an
+/// orbital drop.
+/// </summary>
+bool Orbital_Drop_Target_Cells(SuperWeaponTypeClass const * type, Cell const & cell, Cell (&cells)[4])
+{
+	if (type == nullptr || Types().Find(type) == nullptr) {
+		return(false);
+	}
+	cells[0] = cell;
+	cells[1] = Cell((short)(cell.X + 1), cell.Y);
+	cells[2] = Cell(cell.X, (short)(cell.Y + 1));
+	cells[3] = Cell((short)(cell.X + 1), (short)(cell.Y + 1));
+	return(true);
+}
+
+
+/// <summary>
+/// Returns whether a drop from the super weapon may land in the cell: on the map, seen by the house, free of
+/// buildings and of cells a large vehicle or a landing carrier holds, and passable to the dropped vehicle. Units in
+/// the cell do not count; they drive out of the way. Any cell passes for a super weapon that is not an orbital
+/// drop.
+/// </summary>
+bool Orbital_Drop_Target_Cell_Free(SuperWeaponTypeClass const * type, Cell const & cell, HouseClass const * house)
+{
+	DropTypeData const * data = type != nullptr ? Types().Find(type) : nullptr;
+	if (data == nullptr) {
+		return(true);
+	}
+	if (!Map.In_Radar(cell)) {
+		return(false);
+	}
+	if (house != nullptr && Map.Is_Shrouded(Coord_Whole(cell.As_Coord()), (HouseClass *)house)) {
+		return(false);
+	}
+	UnitType const unit_type = UnitTypeClass::From_Name(data->Unit.c_str());
+	SpeedType const speed = unit_type != UNIT_NONE ? UnitTypes[unit_type]->Speed : SPEED_TRACK;
+	return(Footprint_Area_Is_Free(std::vector<Cell>{cell}, speed));
+}
+
+
+/// <summary>
+/// Returns whether all four cells a drop from the super weapon aimed at the cell needs are free for it, as
+/// Orbital_Drop_Target_Cell_Free tells; true for a super weapon that is not an orbital drop.
+/// </summary>
+bool Orbital_Drop_Target_Free(SuperWeaponTypeClass const * type, Cell const & cell, HouseClass const * house)
+{
+	Cell cells[4];
+	if (!Orbital_Drop_Target_Cells(type, cell, cells)) {
+		return(true);
+	}
+	for (Cell const & each : cells) {
+		if (!Orbital_Drop_Target_Cell_Free(type, each, house)) {
+			return(false);
+		}
+	}
+	return(true);
+}
+
+
 /// <summary>
 /// Starts an orbital drop for the super weapon at the cell, or the nearest cell the vehicle can stand on.
 /// Returns false when the super weapon has no Ext.DropUnit=, so the caller drops pods as before; returns
@@ -932,7 +1007,11 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 			}
 		}
 		if (!found) {
-			return(true);
+			if (!Orbital_Drop_Target_Free(super->Class, cell, super->House)) {
+				return(true);
+			}
+			site = cell;
+			Footprint_Area(site, Landing_Facing(from), data->Width, data->Length, middle_x, middle_y);
 		}
 	}
 
