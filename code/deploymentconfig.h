@@ -48,6 +48,8 @@ class DeploymentConfigClass
 		std::string UIFile = "UI.INI";
 		// A mod's rules laid over the rules at the start of every scenario; empty reads none.
 		std::string ModRulesFile;
+		// A mod's art laid over the art before the mod's rules are read; empty reads none.
+		std::string ModArtFile;
 
 		// The file a player's own settings are read from and written back to.
 		std::string SettingsFile = "SUN.INI";

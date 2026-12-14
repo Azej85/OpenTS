@@ -22,11 +22,19 @@
 
 
 /// <summary>
-/// Lays the mod rules file over the rules. A named file that is missing or unreadable is reported in the debug log and
-/// leaves the rules unchanged.
+/// Lays the mod art file over the art, then the mod rules file over the rules. A named file that is missing or
+/// unreadable is reported in the debug log and leaves the art or the rules unchanged.
 /// </summary>
 void Mod_Rules_Apply(void)
 {
+	std::string const & art_name = DeploymentConfig.ModArtFile;
+	if (!art_name.empty()) {
+		CCFileClass art_file(art_name.c_str());
+		if (!art_file.Is_Available() || ArtINI.Load(art_file, false) > 1) {
+			DebugString("Mod art file %s could not be read\n", art_name.c_str());
+		}
+	}
+
 	std::string const & name = DeploymentConfig.ModRulesFile;
 	if (name.empty()) {
 		return;
