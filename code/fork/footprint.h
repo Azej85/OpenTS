@@ -14,6 +14,8 @@
 #include "facing.hh"
 #include "move.hh"
 
+#include <vector>
+
 class AbstractClass;
 class CCINIClass;
 class CellClass;
@@ -42,6 +44,11 @@ Coord Footprint_Render_Offset(UnitClass const * unit);
 bool Footprint_Shadow_Below(UnitClass const * unit);
 bool Footprint_Holds_Cell(UnitClass const * unit, CellClass const * cell);
 
+// A width by length area facing the given way around the cell, and its middle in cells from the cell's middle.
+std::vector<Cell> Footprint_Area(Cell const & center, FacingType facing, int width, int length, double & middle_x, double & middle_y);
+bool Footprint_Area_Is_Free(std::vector<Cell> const & cells, int speed);
+void Footprint_Hold_Area(AbstractClass const * owner, std::vector<Cell> const & cells);
+void Footprint_Release_Area(AbstractClass const * owner);
 void Footprint_Object_Destroyed(AbstractClass const * object);
 void Footprint_Serialize(SaveStreamClass & stream);
 void Footprint_Post_Load(void);

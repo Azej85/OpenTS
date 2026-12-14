@@ -61,6 +61,7 @@
 #include "sun.h"
 #include "tracker.h"
 #include "fork/hover_idle.h"
+#include "fork/orbital_drop.h"
 
 
 void const * AircraftTypeClass::LRotorData = NULL;
@@ -274,6 +275,7 @@ bool AircraftTypeClass::Read_INI(CCINIClass const & ini)
 		IsRotorEquipped = ArtINI.Get_Bool(Graphic_Name(), "Rotors", IsRotorEquipped);
 		IsRotorCustom = ArtINI.Get_Bool(Graphic_Name(), "CustomRotor", IsRotorCustom);
 		Hover_Idle_Read_INI(this, ini);
+		Orbital_Drop_Read_Aircraft_INI(this, ini);
 		return(true);
 	}
 	return(false);

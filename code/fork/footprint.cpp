@@ -17,6 +17,7 @@
 #include "ccini.h"
 #include "cell.h"
 #include "fork/fork.h"
+#include "fork/orbital_drop.h"
 #include "fork/sidetable.h"
 #include "fork/trailer.h"
 #include "iloco.h"
@@ -194,8 +195,14 @@ bool Footprint_Holds_Cell(UnitClass const * unit, CellClass const * cell)
 MoveType Footprint_Can_Enter_Cell(FootClass const * object, CellClass const * cell, FacingType facing)
 {
 	auto held = Held_Cells().find(Cell_Key(cell->CellID));
-	if (held != Held_Cells().end() && held->second.Owner != object) {
-		return(held->second.IsOwnerMoving ? MOVE_TEMP : MOVE_NO);
+	if (held != Held_Cells().end() && held->second.Owner != object && !Orbital_Drop_Is_Leaving(object)) {
+		// A unit caught inside cells held for an area may still drive through them to get out.
+		// A unit in radio contact with the holder, such as one boarding it, may drive in as well.
+		auto here = Held_Cells().find(Cell_Key(object->Get_Cell()));
+		bool const boarding = object->Contact_With_Whom() == held->second.Owner;
+		if (!boarding && (here == Held_Cells().end() || here->second.Owner != held->second.Owner)) {
+			return(held->second.IsOwnerMoving ? MOVE_TEMP : MOVE_NO);
+		}
 	}
 
 	if (object->RTTI != RTTI_UNIT || facing < FACING_FIRST || facing >= FACING_COUNT) {
@@ -299,6 +306,69 @@ void Footprint_AI(UnitClass * unit)
 		}
 	}
 	Held_By_Unit()[unit] = std::move(cells);
+}
+
+
+/// <summary>
+/// Returns the cells a width by length body facing the given way holds around the cell, laid out as for a vehicle
+/// with Ext.Footprint=, and sets where the body's middle lies, in cells from the cell's middle.
+/// </summary>
+std::vector<Cell> Footprint_Area(Cell const & center, FacingType facing, int width, int length, double & middle_x, double & middle_y)
+{
+	FootprintTypeData data;
+	data.Width = std::clamp(width, 1, 8);
+	data.Length = std::clamp(length, 1, 8);
+	Body_Center(facing, data, middle_x, middle_y);
+	return(Cells_At(center, facing, data, false));
+}
+
+
+/// <summary>
+/// Returns whether every cell is on the map, free of buildings and of cells other objects hold, and passable to the
+/// given speed type. Units standing in the cells do not count.
+/// </summary>
+bool Footprint_Area_Is_Free(std::vector<Cell> const & cells, int speed)
+{
+	for (Cell const & cell : cells) {
+		if (!Map.In_Radar(cell)) {
+			return(false);
+		}
+		CellClass const & other = Map[cell];
+		if (other.Cell_Building() != nullptr || other.Flag.Occupy.Monolith || Rule->Ground[other.Land_Type()].Cost[speed] == 0) {
+			return(false);
+		}
+		if (Held_Cells().find(Cell_Key(cell)) != Held_Cells().end()) {
+			return(false);
+		}
+	}
+	return(true);
+}
+
+
+/// <summary>
+/// Makes the owner hold the cells, in place of any it held before, as a standing large vehicle holds its own: other
+/// ground units do not enter them, except units leaving an orbital drop carrier. Cells another object already holds
+/// stay with it. The cells are not saved, so the owner must hold them again every frame it needs them.
+/// </summary>
+void Footprint_Hold_Area(AbstractClass const * owner, std::vector<Cell> const & cells)
+{
+	auto found = Held_By_Unit().find(owner);
+	if (found != Held_By_Unit().end() && found->second == cells) {
+		return;
+	}
+	Release(owner);
+	for (Cell const & cell : cells) {
+		if (Held_Cells().find(Cell_Key(cell)) == Held_Cells().end()) {
+			Held_Cells()[Cell_Key(cell)] = HeldCell{owner, false};
+		}
+	}
+	Held_By_Unit()[owner] = cells;
+}
+
+
+void Footprint_Release_Area(AbstractClass const * owner)
+{
+	Release(owner);
 }
 
 

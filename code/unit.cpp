@@ -485,6 +485,10 @@ void UnitClass::AI(void)
 		}
 	}
 
+	if (Orbital_Drop_Unit_AI(this)) {
+		return;
+	}
+
 	if (Charge < Class->MaxCharge && !Is_Immobilized()) {
 		Charge++;
 	}

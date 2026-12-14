@@ -19,6 +19,7 @@
 #include "ccini.h"
 #include "cell.h"
 #include "fork/fork.h"
+#include "fork/footprint.h"
 #include "fork/sidetable.h"
 #include "house.h"
 #include "_map.h"
@@ -30,7 +31,11 @@
 #include "inline.h"
 #include "motlib.h"
 #include "savestream.h"
+#include "scenario.h"
+#include "script.h"
 #include "super.h"
+#include "team.h"
+#include "tmission.h"
 #include "suprtype.h"
 #include "tactical.h"
 #include "unit.h"
@@ -61,6 +66,16 @@ struct DropTypeData {
 	int From = 0;
 	int Count = 1;
 	bool Inside = false;
+	int Width = 1;
+	int Length = 1;
+	std::string Stay;
+};
+
+// A standing vehicle type that takes off as an orbital drop carrier when ordered to move.
+struct StandTypeData {
+	std::string Aircraft;
+	int Width = 1;
+	int Length = 1;
 };
 
 // Where the carrier comes from and leaves to: out of orbit from the north, or along the ground from the left or the
@@ -68,7 +83,9 @@ struct DropTypeData {
 enum DropFrom {
 	FROM_ORBIT,
 	FROM_LEFT,
-	FROM_RIGHT
+	FROM_RIGHT,
+	// A standing carrier that took off to fly to a cell the player chose.
+	FROM_TRANSFER
 };
 
 enum DropPhase {
@@ -78,7 +95,8 @@ enum DropPhase {
 	PHASE_RISE,
 	PHASE_HOVER,
 	PHASE_DEPART,
-	PHASE_EXIT
+	PHASE_EXIT,
+	PHASE_TURN
 };
 
 // Frame counts and lepton distances of each phase.
@@ -122,9 +140,22 @@ constexpr int DEPART_ENGINE = 600;
 // Nose-down tilt as the carrier sets off, and its sideways speed to the right in leptons per frame.
 constexpr int DEPART_FORWARD_PITCH = 9000;
 constexpr int DEPART_SLIP_SPEED = 40;
-// Until the vehicle is set down, ground units within this many cells of the landing cell are moved away.
+// Until the vehicle is set down, ground units within this many cells of the landing cell are moved away; with
+// Ext.DropFootprint= the cells under the carrier's body instead.
 constexpr int CLEAR_RADIUS = 1;
 constexpr int CLEAR_EVERY = 8;
+// How far from the chosen cell, in cells, a carrier with Ext.DropFootprint= looks for room to land.
+constexpr int SITE_SEARCH = 8;
+// Vehicles riding inside leave the carrier sideways, out of both sides in turn, this many cells apart along its body
+// and to this many cells clear of its side; they may cross its cells for LEAVE_FRAMES.
+constexpr double LEAVE_SPACING = 1.6;
+constexpr double LEAVE_CLEAR = 1.6;
+constexpr int LEAVE_FRAMES = 150;
+// A transfer flight turns toward its destination in TURN_FRAMES while hovering, then flies at about TRANSFER_SPEED
+// leptons per frame at its fastest; destinations nearer than TRANSFER_MIN cells are refused.
+constexpr int TURN_FRAMES = 50;
+constexpr int TRANSFER_SPEED = 120;
+constexpr int TRANSFER_MIN = 4;
 // The carrier can be targeted only near the ground: from half way down its final descent to this many frames into
 // the departure.
 constexpr int TARGET_DEPART_FRAMES = 20;
@@ -197,6 +228,21 @@ struct DropFlight {
 	int LeaveSound = -1;
 	int From = FROM_ORBIT;
 	bool Inside = false;
+	int Width = 1;
+	int Length = 1;
+	int SiteX = 0;
+	int SiteY = 0;
+	// Degrees clockwise from north of a transfer flight, and the heading a turn starts from.
+	int Heading = 0;
+	int TurnFrom = 0;
+	int ApproachFrames = APPROACH_FRAMES;
+	int StartX = 0;
+	int StartY = 0;
+	int DestX = 0;
+	int DestY = 0;
+	// The vehicle type the carrier becomes once landed, or -1 when it leaves again.
+	int Stay = -1;
+	bool Arrived = false;
 };
 
 SideTable<DropTypeData> & Types(void)
@@ -208,6 +254,34 @@ SideTable<DropTypeData> & Types(void)
 SideTable<DropFlight> & Flights(void)
 {
 	static SideTable<DropFlight> * table = new SideTable<DropFlight>;
+	return(*table);
+}
+
+SideTable<StandTypeData> & Stands(void)
+{
+	static SideTable<StandTypeData> * table = new SideTable<StandTypeData>;
+	return(*table);
+}
+
+// An aircraft type that flies team reinforcements in as a side drop: Ext.DropMissions=yes on the aircraft.
+struct TeamDropData {
+	int Width = 1;
+	int Length = 1;
+	int Height = 3000;
+	int Approach = 3200;
+	std::string Stay;
+};
+
+SideTable<TeamDropData> & Team_Drops(void)
+{
+	static SideTable<TeamDropData> * table = new SideTable<TeamDropData>;
+	return(*table);
+}
+
+// The game frame each vehicle left its carrier on.
+SideTable<int> & Leaving(void)
+{
+	static SideTable<int> * table = new SideTable<int>;
 	return(*table);
 }
 
@@ -285,6 +359,83 @@ void End_Marker(int marker, Coord const & landing)
 	}
 }
 
+std::vector<Cell> Landing_Area(DropFlight const & flight);
+int Flight_Heading(DropFlight const & flight);
+
+// Sends a ground unit out of the side of a carrier with Ext.DropFootprint= nearer to it, to a free cell clear of the
+// carrier's body. With along_given the unit leaves at that distance along the body instead of its own.
+void Leave_Sideways(FootClass * unit, DropFlight const & flight, bool along_given, double along = 0.0, double side = 0.0)
+{
+	double const radians = DEG_TO_RAD(Flight_Heading(flight));
+	double const ahead_x = DetMath::sin(radians);
+	double const ahead_y = -DetMath::cos(radians);
+	double const right_x = DetMath::cos(radians);
+	double const right_y = DetMath::sin(radians);
+	if (!along_given) {
+		double const x = (double)(unit->PositionCoord.X - flight.TargetX) / CELL_LEPTON_W;
+		double const y = (double)(unit->PositionCoord.Y - flight.TargetY) / CELL_LEPTON_W;
+		along = std::clamp(x * ahead_x + y * ahead_y, -flight.Length / 2.0, flight.Length / 2.0);
+		side = x * right_x + y * right_y >= 0.0 ? 1.0 : -1.0;
+	}
+	double const outside = side * (flight.Width / 2.0 + LEAVE_CLEAR);
+	Coord const goal(flight.TargetX + (int)((ahead_x * along + right_x * outside) * CELL_LEPTON_W),
+		flight.TargetY + (int)((ahead_y * along + right_y * outside) * CELL_LEPTON_W), 0);
+	TechnoTypeClass const * type = unit->Techno_Type_Class();
+	Cell exit = goal.As_Cell();
+	if (!Map.In_Radar(exit) || !Map[exit].Is_Clear_To_Move(type->Speed, true, true, -1, type->MZone)) {
+		exit = Map.Nearby_Location(exit, type->Speed, -1, type->MZone);
+	}
+	if (exit != CELL_NONE) {
+		unit->Assign_Mission(MISSION_MOVE);
+		unit->Assign_Destination(&Map[exit]);
+	} else {
+		unit->Assign_Mission(MISSION_GUARD);
+	}
+}
+
+// Sets every vehicle in the hold down beside the body of a carrier with Ext.DropFootprint=, out of both sides in turn,
+// and sends each clear of the body.
+void Unload_Sideways(CargoClass & hold, DropFlight const & flight)
+{
+	int const total = hold.How_Many();
+	double const radians = DEG_TO_RAD(Flight_Heading(flight));
+	double const ahead_x = DetMath::sin(radians);
+	double const ahead_y = -DetMath::cos(radians);
+	double const right_x = DetMath::cos(radians);
+	double const right_y = DetMath::sin(radians);
+	int const rows = (total + 1) / 2;
+	int index = 0;
+	FootClass * cargo = nullptr;
+	while ((cargo = hold.Detach_Object()) != nullptr) {
+		double const side = index % 2 == 0 ? 1.0 : -1.0;
+		double const along = (index / 2 - (rows - 1) / 2.0) * LEAVE_SPACING;
+		double const inside = side * 0.9;
+		double const outside = side * (flight.Width / 2.0 + LEAVE_CLEAR);
+		index++;
+		Coord start(flight.TargetX + (int)((ahead_x * along + right_x * inside) * CELL_LEPTON_W),
+			flight.TargetY + (int)((ahead_y * along + right_y * inside) * CELL_LEPTON_W), 0);
+		Coord const goal(flight.TargetX + (int)((ahead_x * along + right_x * outside) * CELL_LEPTON_W),
+			flight.TargetY + (int)((ahead_y * along + right_y * outside) * CELL_LEPTON_W), 0);
+		start = start.As_Cell().As_Coord();
+		start.Z = Map.Get_Height_GL(start);
+		TechnoTypeClass const * type = cargo->Techno_Type_Class();
+		Dir256 const out = Direction(start, goal).As_Dir256();
+		cargo->IsInTransport = false;
+		Leaving().Fetch(cargo) = Frame;
+		if (!cargo->Unlimbo(start, out)) {
+			Cell const nearby = Map.Nearby_Location(start.As_Cell(), type->Speed, -1, type->MZone);
+			if (nearby == CELL_NONE || !cargo->Unlimbo(nearby.As_Coord(), out)) {
+				Leaving().Remove(cargo);
+				cargo->Delete_Me();
+				continue;
+			}
+		}
+		cargo->Look();
+		Leave_Sideways(cargo, flight, true, along, side);
+		cargo->Commence();
+	}
+}
+
 // Moves ground units off the landing cell and the cells around it while the vehicle is on its way down.
 void Clear_Landing(AircraftClass const * aircraft, DropFlight const & flight)
 {
@@ -292,18 +443,30 @@ void Clear_Landing(AircraftClass const * aircraft, DropFlight const & flight)
 		return;
 	}
 	Coord const landing(flight.TargetX, flight.TargetY, 0);
-	Cell const center = landing.As_Cell();
+	std::vector<Cell> cells;
+	if (flight.Width * flight.Length > 1) {
+		cells = Landing_Area(flight);
+	} else {
+		Cell const center = landing.As_Cell();
+		for (int y = -CLEAR_RADIUS; y <= CLEAR_RADIUS; y++) {
+			for (int x = -CLEAR_RADIUS; x <= CLEAR_RADIUS; x++) {
+				cells.push_back(Cell(center.X + x, center.Y + y));
+			}
+		}
+	}
 	FootClass const * cargo = aircraft->Cargo.Attached_Object();
-	for (int y = -CLEAR_RADIUS; y <= CLEAR_RADIUS; y++) {
-		for (int x = -CLEAR_RADIUS; x <= CLEAR_RADIUS; x++) {
-			Cell const cell(center.X + x, center.Y + y);
-			if (!Map.In_Radar(cell.As_Coord())) {
+	for (Cell const & cell : cells) {
+		if (!Map.In_Radar(cell.As_Coord())) {
+			continue;
+		}
+		for (ObjectClass * object = Map[cell].Cell_Occupier(); object != nullptr; object = object->Next) {
+			if (!object->Is_Foot() || object->RTTI == RTTI_AIRCRAFT || object == cargo) {
 				continue;
 			}
-			for (ObjectClass * object = Map[cell].Cell_Occupier(); object != nullptr; object = object->Next) {
-				if (object->Is_Foot() && object->RTTI != RTTI_AIRCRAFT && object != cargo) {
-					object->Scatter(landing, true, true);
-				}
+			if (flight.Width * flight.Length > 1) {
+				Leave_Sideways((FootClass *)object, flight, false);
+			} else {
+				object->Scatter(landing, true, true);
 			}
 		}
 	}
@@ -357,6 +520,30 @@ int Landing_Heading(int from)
 	}
 }
 
+FacingType Landing_Facing(int from)
+{
+	return((FacingType)(((Landing_Heading(from) + 22) / 45) % 8));
+}
+
+// The heading the carrier lands on: its own for a transfer flight, otherwise the one its direction of arrival sets.
+int Flight_Heading(DropFlight const & flight)
+{
+	return(flight.From == FROM_TRANSFER ? flight.Heading : Landing_Heading(flight.From));
+}
+
+FacingType Flight_Facing(DropFlight const & flight)
+{
+	return((FacingType)(((Flight_Heading(flight) + 22) / 45) % 8));
+}
+
+// The cells under the body of a carrier with Ext.DropFootprint= standing on its landing site.
+std::vector<Cell> Landing_Area(DropFlight const & flight)
+{
+	double middle_x = 0.0;
+	double middle_y = 0.0;
+	return(Footprint_Area(Cell((short)flight.SiteX, (short)flight.SiteY), Flight_Facing(flight), flight.Width, flight.Length, middle_x, middle_y));
+}
+
 void Face_Heading(AircraftClass * aircraft, double degrees)
 {
 	double const heading = DEG_TO_RAD(degrees);
@@ -366,7 +553,7 @@ void Face_Heading(AircraftClass * aircraft, double degrees)
 // Heading during the approach, in degrees: a carrier from the right is still turning onto its landing heading.
 double Approach_Heading(DropFlight const & flight, int u)
 {
-	double heading = Landing_Heading(flight.From);
+	double heading = Flight_Heading(flight);
 	if (flight.From == FROM_RIGHT) {
 		heading -= ARC_TURN * (1000 - Smooth(Part(u, 0, ARC_END))) / 1000.0;
 	}
@@ -393,6 +580,7 @@ int Drift_Strength(int phase, int timer)
 		case PHASE_RISE:
 			return(Smooth(Progress(timer, RISE_FRAMES)));
 		case PHASE_HOVER:
+		case PHASE_TURN:
 			return(1000);
 		case PHASE_DEPART:
 			return(1000 - std::clamp(timer * 1000 / SWAY_FADE_FRAMES, 0, 1000));
@@ -440,6 +628,179 @@ void Set_Drifting_Position(AircraftClass * aircraft, DropFlight const & flight, 
 
 
 
+
+// Finds where a carrier with the flight's size can land nearest the cell, facing the flight's heading, and sets the
+// flight's site and target to it. Returns false when no site within SITE_SEARCH cells has room.
+bool Choose_Site(DropFlight & flight, Cell const & cell, int speed)
+{
+	FacingType const facing = Flight_Facing(flight);
+	for (int ring = 0; ring <= SITE_SEARCH; ring++) {
+		for (int dy = -ring; dy <= ring; dy++) {
+			for (int dx = -ring; dx <= ring; dx++) {
+				if (std::max(std::abs(dx), std::abs(dy)) != ring) {
+					continue;
+				}
+				Cell const center((short)(cell.X + dx), (short)(cell.Y + dy));
+				double middle_x = 0.0;
+				double middle_y = 0.0;
+				std::vector<Cell> const area = Footprint_Area(center, facing, flight.Width, flight.Length, middle_x, middle_y);
+				if (Footprint_Area_Is_Free(area, speed)) {
+					Coord landing = center.As_Coord();
+					flight.SiteX = center.X;
+					flight.SiteY = center.Y;
+					flight.TargetX = landing.X + (int)(middle_x * CELL_LEPTON_W);
+					flight.TargetY = landing.Y + (int)(middle_y * CELL_LEPTON_W);
+					return(true);
+				}
+			}
+		}
+	}
+	return(false);
+}
+
+
+// Turns a landed carrier into the standing vehicle its flight names, with any passengers still aboard, and deletes
+// the carrier. Returns false, changing nothing, when the vehicle cannot be made or placed.
+bool Become_Standing(AircraftClass * aircraft, DropFlight const & flight)
+{
+	UnitTypeClass const * type = UnitTypes[(UnitType)flight.Stay];
+	UnitClass * unit = (UnitClass *)type->Create_One_Of(aircraft->House);
+	if (unit == nullptr) {
+		return(false);
+	}
+	Footprint_Release_Area(aircraft);
+	Dir256 const facing = DirType(Flight_Facing(flight)).As_Dir256();
+	Coord at = Cell((short)flight.SiteX, (short)flight.SiteY).As_Coord();
+	at.Z = Map.Get_Height_GL(at);
+	ScenarioInit++;
+	bool const placed = unit->Unlimbo(at, facing);
+	ScenarioInit--;
+	if (!placed) {
+		unit->Delete_Me();
+		return(false);
+	}
+	FootClass * passenger = nullptr;
+	while ((passenger = aircraft->Cargo.Detach_Object()) != nullptr) {
+		unit->Cargo.Attach(passenger);
+	}
+	unit->Assign_Mission(MISSION_GUARD);
+	unit->Commence();
+	End_Marker(flight.Marker, Coord(flight.TargetX, flight.TargetY, 0));
+	Flights().Remove(aircraft);
+	aircraft->Limbo();
+	aircraft->Delete_Me();
+	return(true);
+}
+
+
+// Sends a transfer flight that has risen from its old site toward its destination: it turns there, then flies
+// in and lands as a drop does. Without room at the destination it lands back on its old site.
+void Start_Transfer_Leg(AircraftClass * aircraft, DropFlight & flight)
+{
+	flight.Arrived = true;
+	flight.StartX = aircraft->PositionCoord.X;
+	flight.StartY = aircraft->PositionCoord.Y;
+	flight.TurnFrom = flight.Heading;
+	Cell const dest((short)flight.DestX, (short)flight.DestY);
+	double const dx = dest.As_Coord().X - flight.StartX;
+	double const dy = dest.As_Coord().Y - flight.StartY;
+	int heading = (int)std::lround(RAD_TO_DEG(DetMath::atan2(dx, -dy)));
+	heading = ((heading + 22 + 360) / 45 * 45) % 360;
+	flight.Heading = heading;
+	if (!Choose_Site(flight, dest, SPEED_TRACK)) {
+		flight.Heading = flight.TurnFrom;
+		flight.TargetX = flight.StartX;
+		flight.TargetY = flight.StartY;
+	}
+	// The approach runs back along the landing heading from the target, so it starts from where the carrier hovers
+	// only when that point lies on the line; the turn ends there.
+	double const radians = DEG_TO_RAD(flight.Heading);
+	double const along = (flight.TargetX - flight.StartX) * DetMath::sin(radians) - (flight.TargetY - flight.StartY) * DetMath::cos(radians);
+	flight.Approach = std::max(0, (int)along);
+	flight.StartX = flight.TargetX - (int)(DetMath::sin(radians) * flight.Approach);
+	flight.StartY = flight.TargetY + (int)(DetMath::cos(radians) * flight.Approach);
+	flight.ApproachFrames = std::max(APPROACH_FRAMES, flight.Approach * 3 / TRANSFER_SPEED);
+	// The destination cell is no longer needed; it now keeps where the turn starts, so the carrier slides from there
+	// onto the approach line while it turns.
+	flight.DestX = aircraft->PositionCoord.X;
+	flight.DestY = aircraft->PositionCoord.Y;
+	flight.Top = flight.Height;
+	flight.Phase = PHASE_TURN;
+	flight.Timer = 0;
+}
+
+
+// Takes over a team's aircraft that carries passengers and whose script moves it to a waypoint and unloads there:
+// it flies in as a drop from the side of the screen it comes from, lands on the nearest room for its body by that
+// waypoint, sets its passengers down out of both sides and leaves, or stays as Ext.DropStay= says. The aircraft
+// leaves its team. Returns false, changing nothing, for any other aircraft.
+bool Start_Team_Drop(AircraftClass * aircraft)
+{
+	TeamDropData const * data = Team_Drops().Find(aircraft->Class);
+	if (data == nullptr || aircraft->Team == nullptr || aircraft->IsInLimbo || aircraft->Cargo.How_Many() == 0) {
+		return(false);
+	}
+	ScriptClass const * script = aircraft->Team->Script;
+	if (script == nullptr || script->Class_Of() == nullptr) {
+		return(false);
+	}
+	ScriptTypeClass const * type = script->Class_Of();
+	int waypoint = -1;
+	bool unloads = false;
+	for (int line = 0; line < type->MissionCount; line++) {
+		TeamMissionClass const & mission = type->MissionList[line];
+		if (waypoint < 0 && mission.Mission == TMISSION_MOVE) {
+			waypoint = mission.Data.Value;
+		} else if (waypoint >= 0 && mission.Mission == TMISSION_UNLOAD) {
+			unloads = true;
+			break;
+		}
+	}
+	if (!unloads) {
+		return(false);
+	}
+	Cell const cell = Scen->Get_Waypoint_Cell(waypoint);
+	if (cell == CELL_NONE || !Map.In_Radar(cell)) {
+		return(false);
+	}
+
+	// Screen columns grow with X and shrink with Y, so the side follows X - Y.
+	Cell const here = aircraft->Get_Cell();
+	DropFlight flight;
+	flight.From = here.X - here.Y < cell.X - cell.Y ? FROM_LEFT : FROM_RIGHT;
+	flight.Inside = true;
+	flight.Width = data->Width;
+	flight.Length = data->Length;
+	if (!Choose_Site(flight, cell, SPEED_TRACK)) {
+		return(false);
+	}
+	UnitType const stay = UnitTypeClass::From_Name(data->Stay.c_str());
+	flight.Stay = stay != UNIT_NONE && Stands().Find(UnitTypes[stay]) != nullptr ? (int)stay : -1;
+
+	double const start_heading = DEG_TO_RAD(Approach_Heading(flight, 0));
+	double const back_x = -DetMath::sin(start_heading);
+	double const back_y = DetMath::cos(start_heading);
+	int approach = data->Approach;
+	while (approach > 0) {
+		Coord start(flight.TargetX + (int)(back_x * approach), flight.TargetY + (int)(back_y * approach), 0);
+		if (Map.In_Radar(start)) {
+			break;
+		}
+		approach -= 256;
+	}
+	flight.Hang = 0;
+	flight.Top = data->Height;
+	flight.Height = data->Height;
+	flight.Approach = std::max(0, approach);
+
+	aircraft->Team->Remove(aircraft);
+	aircraft->IsALoaner = true;
+	Flights().Fetch(aircraft) = flight;
+	Face_Heading(aircraft, Approach_Heading(flight, 0));
+	Set_Position(aircraft, flight.TargetX + (int)(back_x * flight.Approach), flight.TargetY + (int)(back_y * flight.Approach), flight.Height);
+	return(true);
+}
+
 }
 
 
@@ -479,6 +840,11 @@ void Orbital_Drop_Read_INI(SuperWeaponTypeClass const * type, CCINIClass const &
 	}
 	data.Count = std::clamp(ini.Get_Int(name, FORK_INI_KEY("DropCount"), data.Count), 1, 8);
 	data.Inside = ini.Get_Bool(name, FORK_INI_KEY("DropInside"), data.Inside);
+	Point2D const footprint = ini.Get_Point(name, FORK_INI_KEY("DropFootprint"), Point2D(data.Width, data.Length));
+	data.Width = std::clamp(footprint.X, 1, 8);
+	data.Length = std::clamp(footprint.Y, 1, 8);
+	ini.Get_String(name, FORK_INI_KEY("DropStay"), data.Stay.c_str(), text, sizeof(text));
+	data.Stay = text;
 	if (data.Unit.empty()) {
 		Types().Remove(type);
 	} else {
@@ -538,6 +904,38 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 		return(true);
 	}
 
+	// A carrier with Ext.DropFootprint= lands where its whole body has room, the nearest such site to the chosen cell
+	// searched ring by ring, and is drawn over the middle of that area.
+	int const from = data->From;
+	Cell site = target;
+	double middle_x = 0.0;
+	double middle_y = 0.0;
+	if (data->Width * data->Length > 1) {
+		bool found = false;
+		for (int ring = 0; ring <= SITE_SEARCH && !found; ring++) {
+			for (int dy = -ring; dy <= ring && !found; dy++) {
+				for (int dx = -ring; dx <= ring && !found; dx++) {
+					if (std::max(std::abs(dx), std::abs(dy)) != ring) {
+						continue;
+					}
+					Cell const center((short)(cell.X + dx), (short)(cell.Y + dy));
+					double x = 0.0;
+					double y = 0.0;
+					std::vector<Cell> const area = Footprint_Area(center, Landing_Facing(from), data->Width, data->Length, x, y);
+					if (Footprint_Area_Is_Free(area, unit_class->Speed)) {
+						site = center;
+						middle_x = x;
+						middle_y = y;
+						found = true;
+					}
+				}
+			}
+		}
+		if (!found) {
+			return(true);
+		}
+	}
+
 	AircraftClass * carrier = (AircraftClass *)AircraftTypes[carrier_type]->Create_One_Of(super->House);
 	if (carrier == nullptr) {
 		return(true);
@@ -560,7 +958,9 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 	}
 
 	carrier->IsALoaner = true;
-	Coord const landing = target.As_Coord();
+	Coord landing = site.As_Coord();
+	landing.X += (int)(middle_x * CELL_LEPTON_W);
+	landing.Y += (int)(middle_y * CELL_LEPTON_W);
 	if (!carrier->Unlimbo(landing, DIR_S)) {
 		carrier->Delete_Me();
 		return(true);
@@ -569,6 +969,12 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 	DropFlight & flight = Flights().Fetch(carrier);
 	flight.From = data->From;
 	flight.Inside = data->Inside;
+	flight.Width = data->Width;
+	flight.Length = data->Length;
+	flight.SiteX = site.X;
+	flight.SiteY = site.Y;
+	UnitType const stay = UnitTypeClass::From_Name(data->Stay.c_str());
+	flight.Stay = stay != UNIT_NONE && Stands().Find(UnitTypes[stay]) != nullptr ? (int)stay : -1;
 
 	// The carrier comes in along its approach heading; a start beyond the map edge is moved closer one cell at a time.
 	double const start_heading = DEG_TO_RAD(Approach_Heading(flight, 0));
@@ -625,18 +1031,29 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 {
 	DropFlight * flight = Flights().Find(aircraft);
 	if (flight == nullptr) {
-		return(false);
+		if (!Start_Team_Drop(aircraft)) {
+			return(false);
+		}
+		flight = Flights().Find(aircraft);
 	}
 
 	// A carrier shot down falls like any other aircraft.
 	if (aircraft->IsRocking || aircraft->Strength <= 0) {
 		End_Marker(flight->Marker, Coord(flight->TargetX, flight->TargetY, 0));
+		Footprint_Release_Area(aircraft);
 		Flights().Remove(aircraft);
 		return(false);
 	}
 
+	// A carrier with Ext.DropFootprint= keeps ground units out of its landing site until it has risen from it.
+	if (flight->Width * flight->Length > 1 && flight->Phase <= PHASE_RISE) {
+		Footprint_Hold_Area(aircraft, Landing_Area(*flight));
+	} else {
+		Footprint_Release_Area(aircraft);
+	}
+
 	FootClass * cargo = aircraft->Cargo.Attached_Object();
-	if (cargo != nullptr) {
+	if (cargo != nullptr || (flight->Stay >= 0 && flight->Phase <= PHASE_DESCEND)) {
 		Clear_Landing(aircraft, *flight);
 	}
 	if (cargo != nullptr) {
@@ -650,7 +1067,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 		case PHASE_APPROACH: {
 			// Dives from orbit nose down, then pulls the nose up and brakes hard while still sinking, turning the engines
 			// down as it slows.
-			int const u = Progress(flight->Timer, APPROACH_FRAMES);
+			int const u = Progress(flight->Timer, flight->ApproachFrames);
 			int const v = 1000 - u;
 			int const along = (int)((std::int64_t)flight->Approach * v * v / 1000 * v / 1000000);
 			int const stop = flight->Hang + BRAKE_ABOVE;
@@ -691,13 +1108,20 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 
 		case PHASE_GROUND:
 			if (flight->Timer == RELEASE_FRAME) {
-				// Every vehicle aboard is set down facing the way the carrier landed: the first on the landing cell, the
-				// rest on the nearest free cells.
+				// Vehicles riding inside leave out of both sides in turn and drive clear of the carrier. A vehicle slung
+				// below is set down facing the way the carrier landed: the first on the landing cell, the rest on the
+				// nearest free cells.
 				Dir256 const facing = aircraft->PrimaryFacing.Current().As_Dir256();
-				while ((cargo = aircraft->Cargo.Detach_Object()) != nullptr) {
+				if (flight->From == FROM_TRANSFER) {
+					// A transfer flight keeps its passengers aboard; the player unloads them.
+				} else if (flight->Inside) {
+					Unload_Sideways(aircraft->Cargo, *flight);
+				}
+				while (flight->From != FROM_TRANSFER && (cargo = aircraft->Cargo.Detach_Object()) != nullptr) {
 					Coord coord = aircraft->PositionCoord;
 					coord.Z = Map.Get_Height_GL(coord);
 					cargo->IsInTransport = false;
+					Leaving().Fetch(cargo) = Frame;
 					if (!cargo->Unlimbo(coord, facing)) {
 						Cell const nearby = Map.Nearby_Location(coord.As_Cell(), cargo->Techno_Type_Class()->Speed, -1, cargo->Techno_Type_Class()->MZone);
 						if (nearby == CELL_NONE || !cargo->Unlimbo(nearby.As_Coord(), facing)) {
@@ -713,6 +1137,9 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			}
 			Raise_Dust(aircraft, *flight);
 			if (flight->Timer >= GROUND_FRAMES) {
+				if (flight->Stay >= 0 && (flight->From != FROM_TRANSFER || flight->Arrived) && Become_Standing(aircraft, *flight)) {
+					return(true);
+				}
 				flight->Phase = PHASE_RISE;
 				flight->Timer = 0;
 			}
@@ -736,8 +1163,36 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			if (flight->Timer >= HOVER_FRAMES) {
 				flight->Phase = PHASE_DEPART;
 				flight->Timer = 0;
+				if (flight->From == FROM_TRANSFER && !flight->Arrived) {
+					Start_Transfer_Leg(aircraft, *flight);
+				}
 			}
 			break;
+
+		case PHASE_TURN: {
+			// A transfer flight turns on the spot toward its destination, swinging its engines forward and dipping its
+			// nose as it sets off.
+			int const u = Progress(flight->Timer, TURN_FRAMES);
+			int turn = flight->Heading - flight->TurnFrom;
+			while (turn > 180) {
+				turn -= 360;
+			}
+			while (turn < -180) {
+				turn += 360;
+			}
+			Face_Heading(aircraft, flight->TurnFrom + turn * Smooth(Part(u, 0, 700)) / 1000.0);
+			flight->Roll = (turn >= 0 ? SPIN_ROLL : -SPIN_ROLL) * Arch(Part(u, 0, 700)) / 1000;
+			int const forward = Smooth(Part(u, 600, 1000));
+			flight->Engine = 1000 - forward;
+			flight->Pitch = DIVE_PITCH * forward / 1000;
+			int const slide = Smooth(u);
+			Set_Drifting_Position(aircraft, *flight, flight->DestX + (flight->StartX - flight->DestX) * slide / 1000, flight->DestY + (flight->StartY - flight->DestY) * slide / 1000);
+			if (u >= 1000) {
+				flight->Phase = PHASE_APPROACH;
+				flight->Timer = 0;
+			}
+			break;
+		}
 
 		case PHASE_DEPART: {
 			// Back to its base. It swings its engines forward, dips its nose and creeps ahead past the vehicle, then
@@ -819,12 +1274,152 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			Coord const at = aircraft->PositionCoord;
 			Set_Position(aircraft, at.X + flight->StepX, at.Y + flight->StepY, flight->Height);
 			if (flight->Height >= flight->Top || !Map.In_Radar(aircraft->PositionCoord)) {
+				Footprint_Release_Area(aircraft);
 				Flights().Remove(aircraft);
 				aircraft->Delete_Me();
 			}
 			break;
 		}
 	}
+	return(true);
+}
+
+
+/// <summary>
+/// Reads Ext.DropMissions=yes for an aircraft type: a team's aircraft of the type that carries passengers, and whose
+/// script moves to a waypoint and then unloads, flies in as a side drop instead, from the left or the right edge of
+/// the screen as its starting point lies, and lands by the waypoint with Ext.DropFootprint= room. Ext.DropHeight=
+/// and Ext.DropApproach= set where it starts, Ext.DropStay= a vehicle type with Ext.DropFlyAs= it becomes once
+/// landed. The aircraft leaves its team; its passengers stand guard where they are set down.
+/// </summary>
+void Orbital_Drop_Read_Aircraft_INI(AircraftTypeClass const * type, CCINIClass const & ini)
+{
+	char const * const name = type->Name();
+	TeamDropData * found = Team_Drops().Find(type);
+	if (found == nullptr && !ini.Is_Present(name, FORK_INI_KEY("DropMissions"))) {
+		return;
+	}
+	if (!ini.Get_Bool(name, FORK_INI_KEY("DropMissions"), found != nullptr)) {
+		Team_Drops().Remove(type);
+		return;
+	}
+	TeamDropData data = found != nullptr ? *found : TeamDropData{};
+	Point2D const footprint = ini.Get_Point(name, FORK_INI_KEY("DropFootprint"), Point2D(data.Width, data.Length));
+	data.Width = std::clamp(footprint.X, 1, 8);
+	data.Length = std::clamp(footprint.Y, 1, 8);
+	data.Height = std::max(256, ini.Get_Int(name, FORK_INI_KEY("DropHeight"), data.Height));
+	data.Approach = std::max(0, ini.Get_Int(name, FORK_INI_KEY("DropApproach"), data.Approach));
+	char text[64] = "";
+	ini.Get_String(name, FORK_INI_KEY("DropStay"), data.Stay.c_str(), text, sizeof(text));
+	data.Stay = text;
+	Team_Drops().Fetch(type) = data;
+}
+
+
+/// <summary>
+/// Reads Ext.DropFlyAs=<aircraft> for a vehicle type: a vehicle of the type standing on the ground takes off as that
+/// aircraft when ordered to move, flies with its passengers to the cell and lands there as itself again. Its
+/// Ext.Footprint= sets the room it needs to land. Without Ext.DropFlyAs= the vehicle moves as usual.
+/// </summary>
+void Orbital_Drop_Read_Unit_INI(UnitTypeClass const * type, CCINIClass const & ini)
+{
+	char const * const name = type->Name();
+	StandTypeData * found = Stands().Find(type);
+	if (found == nullptr && !ini.Is_Present(name, FORK_INI_KEY("DropFlyAs"))) {
+		return;
+	}
+	StandTypeData data = found != nullptr ? *found : StandTypeData{};
+	char text[64] = "";
+	ini.Get_String(name, FORK_INI_KEY("DropFlyAs"), data.Aircraft.c_str(), text, sizeof(text));
+	data.Aircraft = text;
+	Point2D const footprint = ini.Get_Point(name, FORK_INI_KEY("Footprint"), Point2D(data.Width, data.Length));
+	data.Width = std::clamp(footprint.X, 1, 8);
+	data.Length = std::clamp(footprint.Y, 1, 8);
+	if (data.Aircraft.empty()) {
+		Stands().Remove(type);
+	} else {
+		Stands().Fetch(type) = data;
+	}
+}
+
+
+/// <summary>
+/// Runs a standing vehicle with Ext.DropFlyAs= and returns true when it has handled the vehicle this frame. Ordered
+/// to unload, the vehicle sets every passenger down out of both of its sides at once. Ordered to move at least
+/// TRANSFER_MIN cells, it takes off with its passengers as its aircraft and is deleted. Returns false for any other
+/// vehicle or order, which then runs as usual.
+/// </summary>
+bool Orbital_Drop_Unit_AI(UnitClass * unit)
+{
+	StandTypeData const * stand = Stands().Find(unit->Class);
+	if (stand == nullptr || unit->IsInLimbo) {
+		return(false);
+	}
+	DropFlight shape;
+	shape.From = FROM_TRANSFER;
+	shape.Heading = unit->PrimaryFacing.Current().As_Dir8() * 45;
+	shape.Width = stand->Width;
+	shape.Length = stand->Length;
+	Coord const offset = Footprint_Render_Offset(unit);
+	Coord const middle(unit->PositionCoord.X + offset.X, unit->PositionCoord.Y + offset.Y, unit->PositionCoord.Z);
+	shape.TargetX = middle.X;
+	shape.TargetY = middle.Y;
+
+	if (unit->Mission == MISSION_UNLOAD || unit->MissionQueue == MISSION_UNLOAD) {
+		if (unit->Cargo.How_Many() > 0) {
+			Unload_Sideways(unit->Cargo, shape);
+		}
+		unit->Assign_Mission(MISSION_GUARD);
+		unit->Commence();
+		return(true);
+	}
+
+	if ((unit->Mission != MISSION_MOVE && unit->MissionQueue != MISSION_MOVE) || unit->NavCom == nullptr) {
+		return(false);
+	}
+	Cell const dest = unit->NavCom->Center_Coord().As_Cell();
+	Cell const here = unit->Get_Cell();
+	unit->Assign_Destination(nullptr);
+	unit->Assign_Mission(MISSION_GUARD);
+	if (std::max(std::abs(dest.X - here.X), std::abs(dest.Y - here.Y)) < TRANSFER_MIN) {
+		return(true);
+	}
+	AircraftType const aircraft_type = AircraftTypeClass::From_Name(stand->Aircraft.c_str());
+	if (aircraft_type == AIRCRAFT_NONE) {
+		return(true);
+	}
+	AircraftClass * aircraft = (AircraftClass *)AircraftTypes[aircraft_type]->Create_One_Of(unit->House);
+	if (aircraft == nullptr) {
+		return(true);
+	}
+	aircraft->IsALoaner = true;
+	if (!aircraft->Unlimbo(middle, unit->PrimaryFacing.Current().As_Dir256())) {
+		aircraft->Delete_Me();
+		return(true);
+	}
+	FootClass * passenger = nullptr;
+	while ((passenger = unit->Cargo.Detach_Object()) != nullptr) {
+		aircraft->Cargo.Attach(passenger);
+	}
+
+	DropFlight & flight = Flights().Fetch(aircraft);
+	flight = shape;
+	flight.Inside = true;
+	flight.SiteX = here.X;
+	flight.SiteY = here.Y;
+	flight.DestX = dest.X;
+	flight.DestY = dest.Y;
+	flight.Stay = (int)unit->Class->Fetch_Heap_ID();
+	flight.Hang = 0;
+	flight.Height = 0;
+	flight.Top = 0;
+	flight.Engine = 1000;
+	flight.Phase = PHASE_GROUND;
+	flight.Timer = GROUND_FRAMES - 10;
+	Face_Heading(aircraft, flight.Heading);
+	Set_Position(aircraft, middle.X, middle.Y, 0);
+	unit->Limbo();
+	unit->Delete_Me();
 	return(true);
 }
 
@@ -1029,7 +1624,21 @@ void Orbital_Drop_Draw_Lights(AircraftClass const * aircraft, Point2D const & po
 void Orbital_Drop_Object_Destroyed(AbstractClass const * object)
 {
 	Types().Remove(object);
+	Team_Drops().Remove(object);
+	Stands().Remove(object);
 	Flights().Remove(object);
+	Leaving().Remove(object);
+}
+
+
+/// <summary>
+/// Returns whether the object left an orbital drop carrier recently enough that it may still cross the cells the
+/// carrier holds.
+/// </summary>
+bool Orbital_Drop_Is_Leaving(AbstractClass const * object)
+{
+	int const * left = Leaving().Find(object);
+	return(left != nullptr && Frame - *left < LEAVE_FRAMES);
 }
 
 
@@ -1049,6 +1658,21 @@ void Orbital_Drop_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.From);
 		s.Serialize(data.Count);
 		s.Serialize(data.Inside);
+		s.Serialize(data.Width);
+		s.Serialize(data.Length);
+		s.Serialize(data.Stay);
+	});
+	Team_Drops().Serialize(stream, [](SaveStreamClass & s, TeamDropData & data) {
+		s.Serialize(data.Width);
+		s.Serialize(data.Length);
+		s.Serialize(data.Height);
+		s.Serialize(data.Approach);
+		s.Serialize(data.Stay);
+	});
+	Stands().Serialize(stream, [](SaveStreamClass & s, StandTypeData & data) {
+		s.Serialize(data.Aircraft);
+		s.Serialize(data.Width);
+		s.Serialize(data.Length);
 	});
 	Flights().Serialize(stream, [](SaveStreamClass & s, DropFlight & flight) {
 		s.Serialize(flight.Phase);
@@ -1071,6 +1695,22 @@ void Orbital_Drop_Serialize(SaveStreamClass & stream)
 		s.Serialize(flight.LeaveSound);
 		s.Serialize(flight.From);
 		s.Serialize(flight.Inside);
+		s.Serialize(flight.Width);
+		s.Serialize(flight.Length);
+		s.Serialize(flight.SiteX);
+		s.Serialize(flight.SiteY);
+		s.Serialize(flight.Heading);
+		s.Serialize(flight.TurnFrom);
+		s.Serialize(flight.ApproachFrames);
+		s.Serialize(flight.StartX);
+		s.Serialize(flight.StartY);
+		s.Serialize(flight.DestX);
+		s.Serialize(flight.DestY);
+		s.Serialize(flight.Stay);
+		s.Serialize(flight.Arrived);
+	});
+	Leaving().Serialize(stream, [](SaveStreamClass & s, int & left) {
+		s.Serialize(left);
 	});
 }
 
@@ -1078,5 +1718,8 @@ void Orbital_Drop_Serialize(SaveStreamClass & stream)
 void Orbital_Drop_Post_Load(void)
 {
 	Types().Reindex();
+	Team_Drops().Reindex();
+	Stands().Reindex();
 	Flights().Reindex();
+	Leaving().Reindex();
 }

@@ -12,12 +12,15 @@
 
 class AbstractClass;
 class AircraftClass;
+class AircraftTypeClass;
 class CCINIClass;
 class Cell;
 class SaveStreamClass;
 class SuperClass;
 class SuperWeaponTypeClass;
 class TechnoClass;
+class UnitClass;
+class UnitTypeClass;
 class Point2D;
 
 
@@ -44,6 +47,21 @@ class Point2D;
  * frame) while the carrier is low, Ext.DropSound= plays when the drop is called, Ext.DropLandSound= when the carrier
  * starts down and Ext.DropLeaveSound= when it leaves. While the owner has as many of the vehicle as its BuildLimit=
  * allows, counting one still on its way down, the super weapon cannot be fired.
+ *
+ * With Ext.DropFootprint=<width>,<length> the carrier lands only where that many cells of ground are free for the
+ * vehicle, on the nearest such area within 8 cells of the chosen cell; when there is none, the super weapon is spent
+ * and nothing comes. Units on the area drive out sideways before the carrier touches down, and other units cannot
+ * enter it until the carrier rises again. With Ext.DropInside=yes the vehicles drive out of the carrier's left and
+ * right sides in turn, starting on the right, to cells clear of its body. Ext.DropStay=<vehicle> names a vehicle
+ * type with Ext.DropFlyAs=; the carrier becomes that vehicle when it lands, with its cargo still aboard.
+ *
+ * A vehicle with Ext.DropFlyAs=<aircraft> is a landed carrier. It takes passengers as any transport does. Deploying
+ * it sends them out of both sides; a move order at least 4 cells away makes it take off as the aircraft with its
+ * passengers aboard, fly to the destination and land on the nearest area its Ext.Footprint= fits, where it becomes
+ * the vehicle again. Ext.DropMissions=yes on an aircraft type makes a team's aircraft that carries passengers, and
+ * whose script moves to a waypoint and then unloads, fly in the same way from the left or the right edge of the
+ * screen, whichever side its starting point lies on, and land by that waypoint; Ext.DropFootprint=, Ext.DropHeight=,
+ * Ext.DropApproach= and Ext.DropStay= on the aircraft type apply as above. Such an aircraft leaves its team.
  */
 
 class Matrix3D;
@@ -61,6 +79,10 @@ bool Orbital_Drop_Cargo_Tilt(TechnoClass const * techno, Matrix3D & tilt);
 bool Orbital_Drop_Draw_Matrix(AircraftClass const * aircraft, Matrix3D & matrix, int & key, int & frame);
 void Orbital_Drop_Draw_Lights(AircraftClass const * aircraft, Point2D const & point, Matrix3D const & matrix, int frame, Rect const & cliprect);
 bool Orbital_Drop_Targetable(AbstractClass const * object);
+bool Orbital_Drop_Is_Leaving(AbstractClass const * object);
+void Orbital_Drop_Read_Unit_INI(UnitTypeClass const * type, CCINIClass const & ini);
+void Orbital_Drop_Read_Aircraft_INI(AircraftTypeClass const * type, CCINIClass const & ini);
+bool Orbital_Drop_Unit_AI(UnitClass * unit);
 
 void Orbital_Drop_Object_Destroyed(AbstractClass const * object);
 void Orbital_Drop_Serialize(SaveStreamClass & stream);
