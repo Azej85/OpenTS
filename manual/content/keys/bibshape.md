@@ -8,7 +8,7 @@ when_omitted:
   note: No apron shape is loaded and none is drawn.
 ---
 
-`BibShape` names the apron artwork drawn on the ground under a structure: a shape file, written without its extension. `<value>.SHP` is loaded with the rules, with its name adjusted for the theater as [`DoorAnim`](/keys/dooranim/) describes. It is loaded again after a saved game is loaded and, for a [`NewTheater=yes`](/keys/newtheater/) structure, when a scenario's theater is set up.
+`BibShape` names the apron artwork drawn on the ground under a structure: a shape file, written without its extension. `<value>.SHP` is loaded with the rules, with its name adjusted for the theater as [`DoorAnim`](/keys/dooranim/) describes. The file is looked for in the [cached archives](/formats/mix/#caching) first, then as a loose file or in any other archive. It is loaded again after a saved game is loaded and, for a [`NewTheater=yes`](/keys/newtheater/) structure, when a scenario's theater is set up.
 
 ```ini title="art.ini"
 [MYWEAP] ; example war factory, drawn from its own Image ID

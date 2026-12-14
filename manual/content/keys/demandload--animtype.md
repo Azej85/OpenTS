@@ -8,7 +8,7 @@ when_omitted:
   value: "no"
 ---
 
-The animation's shape file is loaded when a scenario starts or a saved game is loaded, rather than with the rest of the art, and stays loaded until the next scenario or saved game is loaded. The file can be loose or in any archive. Art that is not demand-loaded is read only from [cached archives](/formats/mix/#caching).
+The animation's shape file is loaded when a scenario starts or a saved game is loaded, rather than with the rest of the art, and stays loaded until the next scenario or saved game is loaded. An animation type that a scenario's map file adds or changes loads its shape when the map file's rules are read. The file can be loose or in any archive. Art that is not demand-loaded is read only from [cached archives](/formats/mix/#caching).
 
 From the shape, the type takes its largest frame, on which a [`Crater`](/keys/crater/#scope-animtype), [`Scorch`](/keys/scorch/) or [`Flamer`](/keys/flamer/) animation acts. An [`End`](/keys/end/) that is omitted, `0` or `-1` plays the shape's frame count. Every player in a network game loads the shape at the same point, so all of them use the same values. When the file is missing, the largest frame is frame 0, such an `End` counts zero stages, and the animation draws nothing.
 
