@@ -91,6 +91,8 @@ constexpr int HOVER_FRAMES = 8;
 constexpr int DEPART_FRAMES = 240;
 constexpr int BRAKE_ABOVE = 700;
 constexpr int RISE_HEIGHT = 300;
+// A carrier from the left or the right rises higher, clear of the buildings and units around the landing cell.
+constexpr int SIDE_RISE_HEIGHT = 700;
 constexpr int DEPART_SPEED = 120;
 constexpr int EXIT_SPEED = 20;
 constexpr int DUST_HEIGHT = 450;
@@ -338,6 +340,11 @@ int Smooth(int u)
 
 // The heading the carrier lands on, in degrees clockwise from north: south out of orbit, toward the right of the
 // screen when it comes from the left and toward the left when it comes from the right.
+int Rise_Height(int from)
+{
+	return(from == FROM_ORBIT ? RISE_HEIGHT : SIDE_RISE_HEIGHT);
+}
+
 int Landing_Heading(int from)
 {
 	switch (from) {
@@ -713,7 +720,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 
 		case PHASE_RISE: {
 			int const u = Progress(flight->Timer, RISE_FRAMES);
-			flight->Height = flight->Hang + RISE_HEIGHT * Smooth(u) / 1000;
+			flight->Height = flight->Hang + Rise_Height(flight->From) * Smooth(u) / 1000;
 			Set_Drifting_Position(aircraft, *flight, flight->TargetX, flight->TargetY);
 			Raise_Dust(aircraft, *flight);
 			if (u >= 1000) {
@@ -742,7 +749,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			if (t == 1 && flight->LeaveSound != (int)VOC_NONE) {
 				Sound_Effect((VocType)flight->LeaveSound, aircraft->PositionCoord);
 			}
-			int const base = flight->Hang + RISE_HEIGHT;
+			int const base = flight->Hang + Rise_Height(flight->From);
 			int const high = std::max(base, flight->Top * 3 / 4);
 			double heading = Landing_Heading(flight->From);
 			int speed = 0;
