@@ -194,28 +194,29 @@ constexpr int ARC_END = 750;
 constexpr int ARC_ROLL = 12000;
 // It also leaves in a wider turn to its left, with half the sideways slip.
 constexpr int RIGHT_TURN_EXTRA = 45;
-// A carrier from the top of the screen weaves in an S of WEAVE_SWINGS half waves, swinging WEAVE_TURN degrees each way
-// with WEAVE_ROLL of bank, and is straight by WEAVE_END of the approach.
-constexpr int WEAVE_TURN = 22;
-constexpr int WEAVE_ROLL = 14000;
-constexpr int WEAVE_END = 700;
-constexpr int WEAVE_SWINGS = 3;
-// It leaves at up to LIFT_SPEED leptons per frame by climbing LIFT_HEIGHT leptons straight up, turning about while it hangs there and flying back up the
-// screen, in frames from the end of the hover.
-constexpr int LIFT_HEIGHT = 900;
+// A carrier from the top of the screen flies straight down it, turns 90 degrees to its left between TOP_TURN_START and
+// TOP_TURN_END of the approach and comes down sideways, landing facing the right of the screen.
+constexpr int TOP_TURN_START = 450;
+constexpr int TOP_TURN_END = 850;
+constexpr int TOP_TURN_ROLL = 6000;
+// It leaves by slipping to its left, back up the screen, at up to SLIDE_SPEED leptons per frame, then turns its nose
+// that way and flies off nose first at up to LIFT_SPEED, in frames from the end of the hover.
+constexpr int SLIDE_SPEED = 25;
+constexpr int SLIDE_START = 5;
+constexpr int SLIDE_FULL = 60;
+constexpr int SLIDE_ROLL = 5000;
+constexpr int TOP_FACE_START = 90;
+constexpr int TOP_FACE_END = 150;
 constexpr int LIFT_SPEED = 90;
-constexpr int LIFT_START = 4;
-constexpr int LIFT_END = 110;
-constexpr int LIFT_TURN_START = 90;
-constexpr int LIFT_TURN_END = 180;
-constexpr int LIFT_ENGINE_START = 170;
-constexpr int LIFT_ENGINE_END = 190;
-constexpr int LIFT_NOSE_START = 175;
-constexpr int LIFT_NOSE_END = 200;
-constexpr int LIFT_MOVE_START = 180;
+constexpr int LIFT_ENGINE_START = 120;
+constexpr int LIFT_ENGINE_END = 145;
+constexpr int LIFT_NOSE_START = 130;
+constexpr int LIFT_NOSE_END = 160;
+constexpr int LIFT_MOVE_START = 130;
 constexpr int LIFT_SPEED_END = 300;
-constexpr int LIFT_LEVEL_START = 200;
-constexpr int LIFT_LEVEL_END = 280;
+constexpr int LIFT_LEVEL_START = 160;
+constexpr int LIFT_LEVEL_END = 250;
+constexpr int LIFT_CLIMB_START = 40;
 // A carrier from the bottom of the screen flies up past its landing site by up to OVERSHOOT leptons, turns about on
 // the spot from PEDAL_START of the approach while it stops, and backs onto the site facing down the screen.
 constexpr int OVERSHOOT = 640;
@@ -572,6 +573,7 @@ int Landing_Heading(int from)
 		case FROM_RIGHT:
 			return(225);
 		case FROM_TOP:
+			return(45);
 		case FROM_BOTTOM:
 			return(135);
 		default:
@@ -616,7 +618,7 @@ double Approach_Heading(DropFlight const & flight, int u)
 	if (flight.From == FROM_RIGHT) {
 		heading -= ARC_TURN * (1000 - Smooth(Part(u, 0, ARC_END))) / 1000.0;
 	} else if (flight.From == FROM_TOP) {
-		heading += WEAVE_TURN * DetMath::sin(M_PI * WEAVE_SWINGS * Part(u, 0, WEAVE_END) / 1000.0);
+		heading += 90.0;
 	} else if (flight.From == FROM_BOTTOM) {
 		heading -= 180.0;
 	}
@@ -1279,6 +1281,9 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			flight->Height = stop + (int)((std::int64_t)(flight->Top - stop) * v * v / 1000000);
 			double const heading = Approach_Heading(*flight, u);
 			double facing = heading;
+			if (flight->From == FROM_TOP) {
+				facing -= 90.0 * Smooth(Part(u, TOP_TURN_START, TOP_TURN_END)) / 1000.0;
+			}
 			if (flight->From == FROM_BOTTOM) {
 				facing += 180.0 * Smooth(Part(u, PEDAL_START, 1000)) / 1000.0;
 				along -= OVERSHOOT * Arch(Part(u, OVERSHOOT_START, 1000)) / 1000;
@@ -1288,9 +1293,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			int const flare = Smooth(Part(u, FLARE_START, FLARE_END));
 			flight->Pitch = (DIVE_PITCH * (1000 - flare) - BRAKE_PITCH * flare) / 1000;
 			flight->Roll = flight->From == FROM_RIGHT ? ARC_ROLL * Arch(Part(u, 0, ARC_END)) / 1000 : 0;
-			if (flight->From == FROM_TOP && u < WEAVE_END) {
-				double const wave = DetMath::cos(M_PI * WEAVE_SWINGS * Part(u, 0, WEAVE_END) / 1000.0);
-				flight->Roll = (int)(WEAVE_ROLL * wave * Smooth(Part(u, 0, 100)) / 1000.0);
+			if (flight->From == FROM_TOP) {
+				flight->Roll = -TOP_TURN_ROLL * Arch(Part(u, TOP_TURN_START, TOP_TURN_END)) / 1000;
 			} else if (flight->From == FROM_BOTTOM) {
 				flight->Roll = PEDAL_ROLL * Arch(Part(u, PEDAL_START, 1000)) / 1000;
 			}
@@ -1450,8 +1454,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			// Back to its base. It swings its engines forward, dips its nose and creeps ahead past the vehicle, then
 			// banks, slips and turns about while it climbs, the way it came in: out of orbit to its right, from the right
 			// to its left. From the left it first turns about on the spot to its right, then dips its nose and flies off
-			// straight, climbing. From the top it climbs straight up, turns about and flies back up the screen; from the
-			// bottom it flies off ahead, low and fast, and climbs late.
+			// straight, climbing. From the bottom it flies off ahead, low and fast, and climbs late. From
+			// the top it slips to its left back up the screen, then turns its nose that way and flies off.
 			int const t = flight->Timer;
 			int const frames = flight->From == FROM_TOP || flight->From == FROM_BOTTOM ? EDGE_DEPART_FRAMES : DEPART_FRAMES;
 			int const u = Progress(t, frames);
@@ -1464,18 +1468,21 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			int speed = 0;
 			int slip = 0;
 			int rise = 0;
-			int lift = 0;
 			if (flight->From == FROM_TOP) {
-				lift = LIFT_HEIGHT * Smooth(Span(t, LIFT_START, LIFT_END)) / 1000;
-				int const turn = Span(t, LIFT_TURN_START, LIFT_TURN_END);
-				heading += 180.0 * Smooth(turn) / 1000.0;
-				flight->Roll = SPIN_ROLL * Arch(turn) / 1000;
+				// The course stays up the screen while the nose turns left onto it, so the slip becomes forward speed.
+				int const face = Smooth(Span(t, TOP_FACE_START, TOP_FACE_END));
+				double const theta = M_PI / 2.0 * face / 1000.0;
+				heading -= 90.0 * face / 1000.0;
+				int const pace = SLIDE_SPEED * Smooth(Span(t, SLIDE_START, SLIDE_FULL)) / 1000
+					+ (LIFT_SPEED - SLIDE_SPEED) * Smooth(Span(t, LIFT_MOVE_START, LIFT_SPEED_END)) / 1000;
+				speed = (int)(pace * DetMath::sin(theta));
+				slip = -(int)(pace * DetMath::cos(theta));
+				flight->Roll = -SLIDE_ROLL * Arch(Span(t, SLIDE_START, TOP_FACE_START)) / 1000 - SPIN_ROLL * Arch(Span(t, TOP_FACE_START, TOP_FACE_END)) / 1000;
 				int const engines = Smooth(Span(t, LIFT_ENGINE_START, LIFT_ENGINE_END));
 				int const level = Smooth(Span(t, LIFT_LEVEL_START, LIFT_LEVEL_END));
 				flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
 				flight->Pitch = DEPART_FORWARD_PITCH * Smooth(Span(t, LIFT_NOSE_START, LIFT_NOSE_END)) / 1000;
-				speed = LIFT_SPEED * Smooth(Span(t, LIFT_MOVE_START, LIFT_SPEED_END)) / 1000;
-				rise = Span(t, LIFT_MOVE_START, EDGE_DEPART_FRAMES);
+				rise = Span(t, LIFT_CLIMB_START, EDGE_DEPART_FRAMES);
 			} else if (flight->From == FROM_BOTTOM) {
 				int const engines = Smooth(Span(t, 0, DASH_ENGINE_END));
 				flight->Engine = 1000 - 1000 * engines / 1000;
@@ -1524,7 +1531,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			// The carrier's right is the heading turned a quarter clockwise.
 			flight->StepX = (int)(dx * speed + DetMath::cos(radians) * slip);
 			flight->StepY = (int)(dy * speed + DetMath::sin(radians) * slip);
-			flight->Height = base + lift + (int)((std::int64_t)std::max(0, high - base - lift) * rise * rise / 1000000);
+			flight->Height = base + (int)((std::int64_t)(high - base) * rise * rise / 1000000);
 			// The gusts' push fades out, so only its change since the last frame moves the carrier.
 			int nowX = 0;
 			int nowY = 0;
