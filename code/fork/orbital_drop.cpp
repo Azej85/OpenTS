@@ -96,7 +96,7 @@ constexpr int EXIT_SPEED = 20;
 constexpr int DUST_HEIGHT = 450;
 constexpr int DUST_EVERY = 10;
 // Departure steps in frames from the end of the hover: the engines swing forward, the nose dips and the carrier
-// creeps straight ahead past the vehicle; then it banks right, slips sideways to its right, turns right and climbs
+// creeps straight ahead past the vehicle; then it banks, slips sideways, turns about and climbs
 // away, speeding up.
 constexpr int DEPART_ENGINE_END = 15;
 constexpr int DEPART_NOSE_START = 10;
@@ -152,7 +152,7 @@ constexpr int TURN_ROLL = 15000;
 constexpr int ARC_TURN = 35;
 constexpr int ARC_END = 750;
 constexpr int ARC_ROLL = 12000;
-// It also leaves in a wider turn, with half the sideways slip.
+// It also leaves in a wider turn to its left, with half the sideways slip.
 constexpr int RIGHT_TURN_EXTRA = 45;
 // A carrier from the left turns on the spot to its right before it flies off, in frames from the end of the hover.
 constexpr int SPIN_START = 4;
@@ -535,7 +535,13 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 	if (carrier == nullptr) {
 		return(true);
 	}
-	for (int index = 0; index < data->Count; index++) {
+	// Vehicles riding inside take up the carrier's Passengers= by their Size=; one comes even when it is too big.
+	int count = data->Count;
+	if (data->Inside) {
+		int const room = AircraftTypes[carrier_type]->Max_Passengers() / std::max(1, unit_class->Size);
+		count = std::clamp(room, 1, count);
+	}
+	for (int index = 0; index < count; index++) {
 		UnitClass * unit = (UnitClass *)unit_class->Create_One_Of(super->House);
 		if (unit != nullptr) {
 			carrier->Cargo.Attach(unit);
@@ -727,9 +733,9 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			break;
 
 		case PHASE_DEPART: {
-			// Back to its base. Out of orbit or from the right it swings its engines forward, dips its nose and creeps
-			// ahead past the vehicle, then banks and slips to its right, turning right about while it climbs, the way it
-			// came in. From the left it first turns about on the spot to its right, then dips its nose and flies off
+			// Back to its base. It swings its engines forward, dips its nose and creeps ahead past the vehicle, then
+			// banks, slips and turns about while it climbs, the way it came in: out of orbit to its right, from the right
+			// to its left. From the left it first turns about on the spot to its right, then dips its nose and flies off
 			// straight, climbing.
 			int const t = flight->Timer;
 			int const u = Progress(t, DEPART_FRAMES);
@@ -756,20 +762,21 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 				rise = Span(t, SPIN_RISE_START, DEPART_FRAMES);
 			} else {
 				int const extra = flight->From == FROM_RIGHT ? RIGHT_TURN_EXTRA : 0;
+				int const side = flight->From == FROM_RIGHT ? -1 : 1;
 				int const turn = Smooth(Span(t, DEPART_TURN_START, DEPART_TURN_END + extra));
-				heading += 180.0 * turn / 1000.0;
+				heading += side * 180.0 * turn / 1000.0;
 				int const engines = Smooth(Span(t, 0, DEPART_ENGINE_END));
 				int const level = Smooth(Span(t, DEPART_LEVEL_START, DEPART_LEVEL_END));
 				flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
 				int const nose = Smooth(Span(t, DEPART_NOSE_START, DEPART_NOSE_END));
 				int const climb = Smooth(Span(t, DEPART_CLIMB_START, DEPART_CLIMB_END + extra));
 				flight->Pitch = (int)(((std::int64_t)DEPART_FORWARD_PITCH * nose * (1000 - climb) / 1000 - (std::int64_t)NOSE_UP * climb) / 1000);
-				flight->Roll = TURN_ROLL * Arch(Span(t, DEPART_BANK_START, DEPART_TURN_END + extra)) / 1000;
+				flight->Roll = side * TURN_ROLL * Arch(Span(t, DEPART_BANK_START, DEPART_TURN_END + extra)) / 1000;
 				speed = (DEPART_CRUISE_SPEED * Smooth(Span(t, DEPART_MOVE_START, DEPART_CRUISE_END))
 					+ (DEPART_SPEED - DEPART_CRUISE_SPEED) * Smooth(Span(t, DEPART_ACCEL_START, DEPART_SPEED_END))) / 1000;
 				slip = DEPART_SLIP_SPEED * Arch(Span(t, DEPART_BANK_START, DEPART_SLIP_END + extra)) / 1000;
 				if (flight->From == FROM_RIGHT) {
-					slip /= 2;
+					slip = -slip / 2;
 				}
 				rise = Span(t, DEPART_BANK_START, DEPART_FRAMES);
 			}

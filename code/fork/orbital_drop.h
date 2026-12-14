@@ -23,26 +23,27 @@ class Point2D;
 
 /*
  * Orbital drop.
- * A Type=DropPod super weapon with Ext.DropUnit=<vehicle> no longer drops soldiers: an aircraft
- * (Ext.DropCarrier=, DSHP by default) brings Ext.DropCount= of the vehicle (1 by default, at most 8).
- * Ext.DropFrom= sets where it comes from and leaves to: Orbit (the default) dives in out of the north, the top
- * right of the screen; Left flies in from the left edge of the screen; Right swings in from the top right in a
- * turn onto a heading toward the left of the screen. It starts Ext.DropApproach= leptons from the chosen cell
- * (2560 by default, closer when that point is off the map) and Ext.DropHeight= leptons up, dives nose down, brakes
- * with its nose up while its engines turn down, levels out and holds still, then sinks until the vehicle stands on
- * the ground. It sets every vehicle down facing the way it landed, the first on the chosen cell and the rest on the
- * nearest free cells, then rises and leaves the way it came: out of orbit or from the right it flies a short way
- * ahead, then banks, slips and turns right about while climbing; from the left it turns about on the spot first and
- * flies off straight. Gusts push and tilt it near the ground, but not while it stands on it.
- * Ext.DropHang= is how far below the carrier the vehicle hangs, in leptons; with Ext.DropInside=yes the vehicles
- * ride inside the carrier and are not drawn. The carrier turns smoothly rather than in 32 steps, and when its voxel
- * has an HVA with more than one frame, the frame follows the tilt of the engines: the first frame level flight, the
- * last one engines pointing down. Ext.DropMarker= is an animation played on the landing cell, from its loop so it
- * shows at full strength, from the moment the drop is called until the vehicles are set down, Ext.DropDust= one
- * thrown up on the ground under each engine (each moving voxel section, where it sits in the last frame) while the
- * carrier is low, Ext.DropSound= plays when the drop is called, Ext.DropLandSound= when the carrier starts down and
- * Ext.DropLeaveSound= when it leaves. While the owner has as many of the vehicle as its BuildLimit= allows,
- * counting one still on its way down, the super weapon cannot be fired.
+ * A Type=DropPod super weapon with Ext.DropUnit=<vehicle> no longer drops soldiers: an aircraft (Ext.DropCarrier=,
+ * DSHP by default) brings Ext.DropCount= of the vehicle (1 by default, at most 8). Ext.DropFrom= sets where it comes
+ * from and leaves to: Orbit (the default) dives in out of the north, the top right of the screen; Left flies in from
+ * the left edge of the screen; Right swings in from the top right in a turn onto a heading toward the left of the
+ * screen. It starts Ext.DropApproach= leptons from the chosen cell (2560 by default, closer when that point is off
+ * the map) and Ext.DropHeight= leptons up, dives nose down, brakes with its nose up while its engines turn down,
+ * levels out and holds still, then sinks until the vehicle stands on the ground. It sets every vehicle down facing
+ * the way it landed, the first on the chosen cell and the rest on the nearest free cells, then rises and leaves the
+ * way it came: out of orbit or from the right it flies a short way ahead, then banks, slips and turns about while
+ * climbing, to its right out of orbit and to its left from the right; from the left it turns about on the spot first
+ * and flies off straight. Gusts push and tilt it near the ground, but not while it stands on it. Ext.DropHang= is
+ * how far below the carrier the vehicle hangs, in leptons; with Ext.DropInside=yes the vehicles ride inside the
+ * carrier and are not drawn, and only as many come as fit in the carrier's Passengers= by their Size=, but at least
+ * one. The carrier turns smoothly rather than in 32 steps, and when its voxel has an HVA with more than one frame,
+ * the frame follows the tilt of the engines: the first frame level flight, the last one engines pointing down.
+ * Ext.DropMarker= is an animation played on the landing cell, from its loop so it shows at full strength, from the
+ * moment the drop is called until the vehicles are set down, Ext.DropDust= one thrown up on the ground under each
+ * engine (each moving voxel section, where it sits in the last frame) while the carrier is low, Ext.DropSound= plays
+ * when the drop is called, Ext.DropLandSound= when the carrier starts down and Ext.DropLeaveSound= when it leaves.
+ * While the owner has as many of the vehicle as its BuildLimit= allows, counting one still on its way down, the
+ * super weapon cannot be fired.
  */
 
 class Matrix3D;
