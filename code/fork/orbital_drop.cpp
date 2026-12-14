@@ -78,14 +78,16 @@ struct StandTypeData {
 	int Length = 1;
 };
 
-// Where the carrier comes from and leaves to: out of orbit from the north, or along the ground from the left or the
-// right edge of the screen.
+// Where the carrier comes from and leaves to: out of orbit from the north, or along the ground from the left, right,
+// top or bottom edge of the screen.
 enum DropFrom {
 	FROM_ORBIT,
 	FROM_LEFT,
 	FROM_RIGHT,
 	// A standing carrier that took off to fly to a cell the player chose.
-	FROM_TRANSFER
+	FROM_TRANSFER,
+	FROM_TOP,
+	FROM_BOTTOM
 };
 
 enum DropPhase {
@@ -111,7 +113,7 @@ constexpr int HOVER_FRAMES = 8;
 constexpr int DEPART_FRAMES = 240;
 constexpr int BRAKE_ABOVE = 700;
 constexpr int RISE_HEIGHT = 300;
-// A carrier from the left or the right rises higher, clear of the buildings and units around the landing cell.
+// A carrier from an edge of the screen rises higher, clear of the buildings and units around the landing cell.
 constexpr int SIDE_RISE_HEIGHT = 700;
 constexpr int DEPART_SPEED = 120;
 constexpr int EXIT_SPEED = 20;
@@ -189,6 +191,45 @@ constexpr int ARC_END = 750;
 constexpr int ARC_ROLL = 12000;
 // It also leaves in a wider turn to its left, with half the sideways slip.
 constexpr int RIGHT_TURN_EXTRA = 45;
+// A carrier from the top of the screen weaves in an S of WEAVE_SWINGS half waves, swinging WEAVE_TURN degrees each way
+// with WEAVE_ROLL of bank, and is straight by WEAVE_END of the approach.
+constexpr int WEAVE_TURN = 22;
+constexpr int WEAVE_ROLL = 14000;
+constexpr int WEAVE_END = 700;
+constexpr int WEAVE_SWINGS = 3;
+// It leaves by climbing LIFT_HEIGHT leptons straight up, turning about while it hangs there and flying back up the
+// screen, in frames from the end of the hover.
+constexpr int LIFT_HEIGHT = 900;
+constexpr int LIFT_START = 4;
+constexpr int LIFT_END = 80;
+constexpr int LIFT_TURN_START = 60;
+constexpr int LIFT_TURN_END = 130;
+constexpr int LIFT_ENGINE_START = 120;
+constexpr int LIFT_ENGINE_END = 135;
+constexpr int LIFT_NOSE_START = 125;
+constexpr int LIFT_NOSE_END = 145;
+constexpr int LIFT_MOVE_START = 130;
+constexpr int LIFT_SPEED_END = 220;
+constexpr int LIFT_LEVEL_START = 140;
+constexpr int LIFT_LEVEL_END = 210;
+// A carrier from the bottom of the screen flies up past its landing site by up to OVERSHOOT leptons, turns about on
+// the spot from PEDAL_START of the approach while it stops, and backs onto the site facing down the screen.
+constexpr int OVERSHOOT = 640;
+constexpr int OVERSHOOT_START = 500;
+constexpr int PEDAL_START = 620;
+constexpr int PEDAL_ROLL = 5000;
+// It leaves straight ahead, low and fast, nose well down, and climbs only once it is at speed.
+constexpr int DASH_ENGINE_END = 12;
+constexpr int DASH_NOSE_START = 4;
+constexpr int DASH_NOSE_END = 22;
+constexpr int DASH_MOVE_START = 10;
+constexpr int DASH_SPEED_END = 80;
+constexpr int DASH_EASE_START = 70;
+constexpr int DASH_EASE_END = 110;
+constexpr int DASH_CLIMB_START = 110;
+constexpr int DASH_CLIMB_END = 200;
+constexpr int DASH_SPEED = 160;
+constexpr int DASH_PITCH = 14000;
 // A carrier from the left turns on the spot to its right before it flies off, in frames from the end of the hover.
 constexpr int SPIN_START = 4;
 constexpr int SPIN_END = 60;
@@ -526,6 +567,9 @@ int Landing_Heading(int from)
 			return(45);
 		case FROM_RIGHT:
 			return(225);
+		case FROM_TOP:
+		case FROM_BOTTOM:
+			return(135);
 		default:
 			return(180);
 	}
@@ -567,6 +611,10 @@ double Approach_Heading(DropFlight const & flight, int u)
 	double heading = Flight_Heading(flight);
 	if (flight.From == FROM_RIGHT) {
 		heading -= ARC_TURN * (1000 - Smooth(Part(u, 0, ARC_END))) / 1000.0;
+	} else if (flight.From == FROM_TOP) {
+		heading += WEAVE_TURN * DetMath::sin(M_PI * WEAVE_SWINGS * Part(u, 0, WEAVE_END) / 1000.0);
+	} else if (flight.From == FROM_BOTTOM) {
+		heading -= 180.0;
 	}
 	return(heading);
 }
@@ -818,10 +866,17 @@ bool Start_Team_Drop(AircraftClass * aircraft)
 		return(false);
 	}
 
-	// Screen columns grow with X and shrink with Y, so the side follows X - Y.
+	// A cell is drawn 24 pixels right per X - Y and 12 pixels down per X + Y; the carrier comes from the screen edge
+	// its starting cell lies toward, seen from the waypoint.
 	Cell const here = aircraft->Get_Cell();
+	int const across = 24 * ((here.X - here.Y) - (cell.X - cell.Y));
+	int const down = 12 * ((here.X + here.Y) - (cell.X + cell.Y));
 	DropFlight flight;
-	flight.From = here.X - here.Y < cell.X - cell.Y ? FROM_LEFT : FROM_RIGHT;
+	if (std::abs(across) >= std::abs(down)) {
+		flight.From = across < 0 ? FROM_LEFT : FROM_RIGHT;
+	} else {
+		flight.From = down < 0 ? FROM_TOP : FROM_BOTTOM;
+	}
 	flight.Inside = true;
 	flight.Width = data->Width;
 	flight.Length = data->Length;
@@ -885,11 +940,20 @@ void Orbital_Drop_Read_INI(SuperWeaponTypeClass const * type, CCINIClass const &
 	data.Marker = text;
 	ini.Get_String(name, FORK_INI_KEY("DropDust"), data.Dust.c_str(), text, sizeof(text));
 	data.Dust = text;
-	static char const * const FROM_NAMES[] = {"Orbit", "Left", "Right"};
-	ini.Get_String(name, FORK_INI_KEY("DropFrom"), FROM_NAMES[data.From], text, sizeof(text));
-	for (int from = FROM_ORBIT; from <= FROM_RIGHT; from++) {
-		if (stricmp(text, FROM_NAMES[from]) == 0) {
-			data.From = from;
+	static struct {
+		char const * Name;
+		int From;
+	} const FROM_NAMES[] = {{"Orbit", FROM_ORBIT}, {"Left", FROM_LEFT}, {"Right", FROM_RIGHT}, {"Top", FROM_TOP}, {"Bottom", FROM_BOTTOM}};
+	char const * current = FROM_NAMES[0].Name;
+	for (auto const & entry : FROM_NAMES) {
+		if (entry.From == data.From) {
+			current = entry.Name;
+		}
+	}
+	ini.Get_String(name, FORK_INI_KEY("DropFrom"), current, text, sizeof(text));
+	for (auto const & entry : FROM_NAMES) {
+		if (stricmp(text, entry.Name) == 0) {
+			data.From = entry.From;
 		}
 	}
 	data.Count = std::clamp(ini.Get_Int(name, FORK_INI_KEY("DropCount"), data.Count), 1, 8);
@@ -1155,8 +1219,8 @@ bool Orbital_Drop_Place(SuperClass const * super, Cell const & cell)
 
 /// <summary>
 /// Flies one frame of an orbital drop carrier and returns true; returns false for any other aircraft,
-/// which then runs its normal AI. The carrier dives in out of the north, or from the left or the right edge of
-/// the screen as Ext.DropFrom= says, brakes nose up, levels out and sinks once it has stopped, sets its cargo down
+/// which then runs its normal AI. The carrier dives in out of the north, or from the left, right, top or bottom edge
+/// of the screen as Ext.DropFrom= says, brakes nose up, levels out and sinks once it has stopped, sets its cargo down
 /// facing the way it landed, rises, and leaves the way it came; it is deleted once it is back at its starting height
 /// or has left the map.
 /// </summary>
@@ -1202,15 +1266,26 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			// down as it slows.
 			int const u = Progress(flight->Timer, flight->ApproachFrames);
 			int const v = 1000 - u;
-			int const along = (int)((std::int64_t)flight->Approach * v * v / 1000 * v / 1000000);
+			int along = (int)((std::int64_t)flight->Approach * v * v / 1000 * v / 1000000);
 			int const stop = flight->Hang + BRAKE_ABOVE;
 			flight->Height = stop + (int)((std::int64_t)(flight->Top - stop) * v * v / 1000000);
 			double const heading = Approach_Heading(*flight, u);
-			Face_Heading(aircraft, heading);
+			double facing = heading;
+			if (flight->From == FROM_BOTTOM) {
+				facing += 180.0 * Smooth(Part(u, PEDAL_START, 1000)) / 1000.0;
+				along -= OVERSHOOT * Arch(Part(u, OVERSHOOT_START, 1000)) / 1000;
+			}
+			Face_Heading(aircraft, facing);
 			flight->Engine = std::clamp((u - ENGINE_TURN_START) * 1000 / (900 - ENGINE_TURN_START), 0, 1000);
 			int const flare = Smooth(Part(u, FLARE_START, FLARE_END));
 			flight->Pitch = (DIVE_PITCH * (1000 - flare) - BRAKE_PITCH * flare) / 1000;
 			flight->Roll = flight->From == FROM_RIGHT ? ARC_ROLL * Arch(Part(u, 0, ARC_END)) / 1000 : 0;
+			if (flight->From == FROM_TOP && u < WEAVE_END) {
+				double const wave = DetMath::cos(M_PI * WEAVE_SWINGS * Part(u, 0, WEAVE_END) / 1000.0);
+				flight->Roll = (int)(WEAVE_ROLL * wave * Smooth(Part(u, 0, 100)) / 1000.0);
+			} else if (flight->From == FROM_BOTTOM) {
+				flight->Roll = PEDAL_ROLL * Arch(Part(u, PEDAL_START, 1000)) / 1000;
+			}
 			double const radians = DEG_TO_RAD(heading);
 			Set_Drifting_Position(aircraft, *flight, flight->TargetX - (int)(DetMath::sin(radians) * along), flight->TargetY + (int)(DetMath::cos(radians) * along));
 			if (u >= 1000) {
@@ -1367,7 +1442,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			// Back to its base. It swings its engines forward, dips its nose and creeps ahead past the vehicle, then
 			// banks, slips and turns about while it climbs, the way it came in: out of orbit to its right, from the right
 			// to its left. From the left it first turns about on the spot to its right, then dips its nose and flies off
-			// straight, climbing.
+			// straight, climbing. From the top it climbs straight up, turns about and flies back up the screen; from the
+			// bottom it flies off ahead, low and fast, and climbs late.
 			int const t = flight->Timer;
 			int const u = Progress(t, DEPART_FRAMES);
 			if (t == 1 && flight->LeaveSound != (int)VOC_NONE) {
@@ -1379,7 +1455,28 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			int speed = 0;
 			int slip = 0;
 			int rise = 0;
-			if (flight->From == FROM_LEFT) {
+			int lift = 0;
+			if (flight->From == FROM_TOP) {
+				lift = LIFT_HEIGHT * Smooth(Span(t, LIFT_START, LIFT_END)) / 1000;
+				int const turn = Span(t, LIFT_TURN_START, LIFT_TURN_END);
+				heading += 180.0 * Smooth(turn) / 1000.0;
+				flight->Roll = SPIN_ROLL * Arch(turn) / 1000;
+				int const engines = Smooth(Span(t, LIFT_ENGINE_START, LIFT_ENGINE_END));
+				int const level = Smooth(Span(t, LIFT_LEVEL_START, LIFT_LEVEL_END));
+				flight->Engine = 1000 - (1000 - DEPART_ENGINE) * engines / 1000 - DEPART_ENGINE * level / 1000;
+				flight->Pitch = DEPART_FORWARD_PITCH * Smooth(Span(t, LIFT_NOSE_START, LIFT_NOSE_END)) / 1000;
+				speed = DEPART_SPEED * Smooth(Span(t, LIFT_MOVE_START, LIFT_SPEED_END)) / 1000;
+				rise = Span(t, LIFT_MOVE_START, DEPART_FRAMES);
+			} else if (flight->From == FROM_BOTTOM) {
+				int const engines = Smooth(Span(t, 0, DASH_ENGINE_END));
+				flight->Engine = 1000 - 1000 * engines / 1000;
+				int const nose = Smooth(Span(t, DASH_NOSE_START, DASH_NOSE_END)) * (1000 - Smooth(Span(t, DASH_EASE_START, DASH_EASE_END))) / 1000;
+				int const climb = Smooth(Span(t, DASH_CLIMB_START, DASH_CLIMB_END));
+				flight->Pitch = (int)(((std::int64_t)DASH_PITCH * nose - (std::int64_t)NOSE_UP * Arch(Span(t, DASH_CLIMB_START, DEPART_FRAMES))) / 1000);
+				flight->Roll = 0;
+				speed = DASH_SPEED * Smooth(Span(t, DASH_MOVE_START, DASH_SPEED_END)) / 1000;
+				rise = climb;
+			} else if (flight->From == FROM_LEFT) {
 				int const spin = Smooth(Span(t, SPIN_START, SPIN_END));
 				heading += 180.0 * spin / 1000.0;
 				int const engines = Smooth(Span(t, SPIN_ENGINE_START, SPIN_ENGINE_END));
@@ -1418,7 +1515,7 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			// The carrier's right is the heading turned a quarter clockwise.
 			flight->StepX = (int)(dx * speed + DetMath::cos(radians) * slip);
 			flight->StepY = (int)(dy * speed + DetMath::sin(radians) * slip);
-			flight->Height = base + (int)((std::int64_t)(high - base) * rise * rise / 1000000);
+			flight->Height = base + lift + (int)((std::int64_t)std::max(0, high - base - lift) * rise * rise / 1000000);
 			// The gusts' push fades out, so only its change since the last frame moves the carrier.
 			int nowX = 0;
 			int nowY = 0;
@@ -1456,8 +1553,8 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 
 /// <summary>
 /// Reads Ext.DropMissions=yes for an aircraft type: a team's aircraft of the type that carries passengers, and whose
-/// script moves to a waypoint and then unloads, flies in as a side drop instead, from the left or the right edge of
-/// the screen as its starting point lies, and lands by the waypoint with Ext.DropFootprint= room. Ext.DropHeight=
+/// script moves to a waypoint and then unloads, flies in as a side drop instead, from the left, right, top or
+/// bottom edge of the screen as its starting point lies seen from the waypoint, and lands by the waypoint with Ext.DropFootprint= room. Ext.DropHeight=
 /// and Ext.DropApproach= set where it starts, Ext.DropStay= a vehicle type with Ext.DropFlyAs= it becomes once
 /// landed. The aircraft leaves its team; its passengers stand guard where they are set down.
 /// </summary>
