@@ -68,7 +68,8 @@ void Steered_Turn_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 
 /// <summary>
 /// Reads Ext.SteeredTurn= and Ext.SteerMinDistance= from [General], the values for vehicle types that set
-/// neither. Reading the rules file starts from steered turns off and 3 cells, so a scenario's values do not
+/// neither. Ext.SteeredTurn= from [General] applies only to wheeled types (SpeedType=Wheel, the default without
+/// Crusher=yes); a tracked type keeps turning on the spot unless its own section sets Ext.SteeredTurn=yes. Reading the rules file starts from steered turns off and 3 cells, so a scenario's values do not
 /// carry over to the next scenario.
 /// </summary>
 void Steered_Turn_Read_General(CCINIClass const & ini)
@@ -136,7 +137,7 @@ FacingType Steered_Turn_Facing(FootClass * object, FacingType wanted, Coord cons
 		return(FACING_NONE);
 	}
 	SteeredTypeData const * data = Types().Find(unit->Class);
-	bool const enabled = data != nullptr && data->Enabled >= 0 ? data->Enabled != 0 : SteeredGeneral;
+	bool const enabled = data != nullptr && data->Enabled >= 0 ? data->Enabled != 0 : SteeredGeneral && unit->Class->Speed == SPEED_WHEEL;
 	if (!enabled) {
 		return(FACING_NONE);
 	}

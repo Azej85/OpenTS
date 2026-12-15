@@ -23,7 +23,8 @@ class UnitTypeClass;
  * Steered turns: a vehicle with Ext.SteeredTurn=yes does not turn on the spot when its path asks it to face
  * another way. It drives one cell straight on into a curve of up to 90 degrees and plans again, so it sweeps
  * round in an arc. Close to its destination, within Ext.SteerMinDistance= cells, or with the cell ahead blocked, it turns
- * on the spot as before. The idea follows CNSteeredMobile from the Crystallized Nexus mod by Astor (GPL-3).
+ * on the spot as before. Ext.SteeredTurn= in [General] covers wheeled vehicles only; a tracked vehicle needs
+ * the key in its own section. The idea follows CNSteeredMobile from the Crystallized Nexus mod by Astor (GPL-3).
  */
 
 void Steered_Turn_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
