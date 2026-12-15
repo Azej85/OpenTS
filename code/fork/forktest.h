@@ -15,7 +15,7 @@
  * Scripted orders for testing fork modules in a map capture. A map's [ForkTest] section lists
  * entries of the form "label=frame,order,arguments"; each runs before the logic frame it names.
  * Objects are named TYPE:n, the nth object of that type in the order the game keeps them.
- * Orders: log,interval  move,unit,x,y  hitch,unit,trailer  deploy,unit  kill,object
+ * Orders: log,interval  move,unit,x,y  hitch,unit,trailer  deploy,unit  turn,unit,dir  kill,object
  * tote,carryall,unit  click,unit,object (as a player's click; no object = the unit itself)
  * action,unit,object  exit,factory,unittype  save,file  load,file.
  * Results go to the debug log as lines that start with FTEST.

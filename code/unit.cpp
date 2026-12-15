@@ -129,6 +129,7 @@
 #include "fog.h"
 #include "fork/orbital_drop.h"
 #include "fork/repair_bay.h"
+#include "fork/steered_turn.h"
 #include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
@@ -2979,7 +2980,7 @@ void UnitClass::Unit_Draw_Shape(Point2D xdrawpoint, Rect xcliprect, int brightne
 
 	shapenum = Shape_Facing_Index(PrimaryFacing.Current(), Class->Facings);
 
-	if (Locomotion->Is_Moving()) {
+	if (Locomotion->Is_Moving() || Walk_While_Turning(this)) {
 		shapenum = Class->StartWalkFrame + shapenum * Class->WalkFrames + TotalFramesWalked % Class->WalkFrames;
 	} else {
 		if (FiringSyncDelay >= 0) {

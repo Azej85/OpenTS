@@ -15,6 +15,7 @@
 #include "_map.h"
 #include "_rules.h"
 #include "ccini.h"
+#include "classids.h"
 #include "cell.h"
 #include "fork/fork.h"
 #include "fork/immobile.h"
@@ -36,11 +37,13 @@ struct SteeredTypeData
 	// -1 takes the value from [General].
 	int Enabled = -1;
 	int MinDistance = -1;
+	int WalkTurn = -1;
 };
 
 
 static bool SteeredGeneral = false;
 static int MinDistanceGeneral = DEFAULT_MIN_DISTANCE;
+static bool WalkTurnGeneral = false;
 
 
 static SideTable<SteeredTypeData> & Types(void)
@@ -51,7 +54,7 @@ static SideTable<SteeredTypeData> & Types(void)
 
 
 /// <summary>
-/// Reads Ext.SteeredTurn= and Ext.SteerMinDistance= for a vehicle type. A key the INI omits keeps the value an
+/// Reads Ext.SteeredTurn=, Ext.SteerMinDistance= and Ext.WalkWhileTurning= for a vehicle type. A key the INI omits keeps the value an
 /// earlier INI gave the type.
 /// </summary>
 void Steered_Turn_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
@@ -63,23 +66,29 @@ void Steered_Turn_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 	if (ini.Is_Present(name, FORK_INI_KEY("SteerMinDistance"))) {
 		Types().Fetch(type).MinDistance = std::clamp(ini.Get_Int(name, FORK_INI_KEY("SteerMinDistance"), DEFAULT_MIN_DISTANCE), 0, 20);
 	}
+	if (ini.Is_Present(name, FORK_INI_KEY("WalkWhileTurning"))) {
+		Types().Fetch(type).WalkTurn = ini.Get_Bool(name, FORK_INI_KEY("WalkWhileTurning"), false) ? 1 : 0;
+	}
 }
 
 
 /// <summary>
-/// Reads Ext.SteeredTurn= and Ext.SteerMinDistance= from [General], the values for vehicle types that set
-/// neither. Ext.SteeredTurn= from [General] applies only to wheeled types (SpeedType=Wheel, the default without
-/// Crusher=yes); a tracked type keeps turning on the spot unless its own section sets Ext.SteeredTurn=yes. Reading the rules file starts from steered turns off and 3 cells, so a scenario's values do not
-/// carry over to the next scenario.
+/// Reads Ext.SteeredTurn=, Ext.SteerMinDistance= and Ext.WalkWhileTurning= from [General], the values for
+/// vehicle types that set none of them. Ext.SteeredTurn= from [General] applies only to wheeled types
+/// (SpeedType=Wheel, the default without Crusher=yes); a tracked type keeps turning on the spot unless its own
+/// section sets Ext.SteeredTurn=yes. Reading the rules file starts from both features off and 3 cells, so a
+/// scenario's values do not carry over to the next scenario.
 /// </summary>
 void Steered_Turn_Read_General(CCINIClass const & ini)
 {
 	if (&ini == RuleINI) {
 		SteeredGeneral = false;
 		MinDistanceGeneral = DEFAULT_MIN_DISTANCE;
+		WalkTurnGeneral = false;
 	}
 	SteeredGeneral = ini.Get_Bool("General", FORK_INI_KEY("SteeredTurn"), SteeredGeneral);
 	MinDistanceGeneral = std::clamp(ini.Get_Int("General", FORK_INI_KEY("SteerMinDistance"), MinDistanceGeneral), 0, 20);
+	WalkTurnGeneral = ini.Get_Bool("General", FORK_INI_KEY("WalkWhileTurning"), WalkTurnGeneral);
 }
 
 
@@ -152,4 +161,18 @@ FacingType Steered_Turn_Facing(FootClass * object, FacingType wanted, Coord cons
 int Steer_Min_Distance(UnitTypeClass const * type)
 {
 	return(Min_Distance(type));
+}
+
+
+/// <summary>
+/// Returns whether a walker with Ext.WalkWhileTurning=yes, of its type or of [General], is turning on the spot
+/// and should show its walk frames although it has no destination.
+/// </summary>
+bool Walk_While_Turning(UnitClass const * unit)
+{
+	if (unit == nullptr || unit->Class->Locomotor != ClassID_MechLocomotion || !unit->PrimaryFacing.Is_Rotating()) {
+		return(false);
+	}
+	SteeredTypeData const * data = Types().Find(unit->Class);
+	return(data != nullptr && data->WalkTurn >= 0 ? data->WalkTurn != 0 : WalkTurnGeneral);
 }

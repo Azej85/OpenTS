@@ -363,6 +363,12 @@ namespace
 					first->Unselect();
 					DebugString("FTEST f=%d hovertiberium %s on %d,%d placed=%d = action %d mouse %d\n", frame, arg(1).c_str(), (int)found.X, (int)found.Y, (int)placed, (int)action, mouse);
 				}
+			} else if (ok && what == "turn") {
+				FootClass * foot = dynamic_cast<FootClass *>(first);
+				ok = foot != NULL && foot->Locomotion != NULL;
+				if (ok) {
+					foot->Locomotion->Do_Turn(DirType(Dir256(std::atoi(arg(2).c_str()))));
+				}
 			} else if (ok && what == "weapon") {
 				WeaponTypeClass const * weapon = first->PrimaryWeapon;
 				DebugString("FTEST f=%d weapon %s = %s bullet=%d warhead=%s webby=%d\n", frame, arg(1).c_str(), weapon != NULL ? (char const *)weapon->IniName : "-",
