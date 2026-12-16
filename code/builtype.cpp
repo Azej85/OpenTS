@@ -74,6 +74,7 @@
 #include "findmake.h"
 #include "foot.h"
 #include "fork/barracks.h"
+#include "fork/deploy_facing.h"
 #include "fork/production_anim.h"
 #include "fork/repair_bay.h"
 #include "globals.h"
@@ -1391,6 +1392,7 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 		 */
 		ArtINI.Get_String(Graphic_Name(), "Buildup", BuildupFilename);
 		Production_Anim_Read_Art(this, ArtINI);
+		Deploy_Facing_Read_Art(this, ArtINI);
 
 		BuildingTypeClass::Fetch_Building_Normal_Image(Scen->Theater);
 
@@ -1818,6 +1820,7 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsCanUnitRepair);
 	Repair_Bay_Compute_CRC(this, crc);
 	Production_Anim_Compute_CRC(this, crc);
+	Deploy_Facing_Compute_CRC(this, crc);
 	Barracks_Compute_CRC(this, crc);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
@@ -2343,6 +2346,10 @@ bool BuildingTypeClass::Places_Vehicles_Beside(void) const
 /// <returns>Returns with the direction the building faces once deployed.</returns>
 Dir256 BuildingTypeClass::Deploy_Facing(void) const
 {
+	Dir256 facing;
+	if (Deploy_Facing_Override(this, facing)) {
+		return(facing);
+	}
 	if (!Is_Mobile_Deployer()) {
 		return(DIR_S);
 	}
