@@ -140,6 +140,7 @@
 #include "fog.h"
 #include "fork/undeploy_click.h"
 #include "fork/barracks.h"
+#include "fork/production_anim.h"
 #include "fork/repair_bay.h"
 #include "globals.h"
 #include "goptions.h"
@@ -8122,6 +8123,15 @@ bool BuildingClass::Remove_Upgrade(void)
 /// <param name="delay">The delay in game frames before the animation begins.</param>
 void BuildingClass::Begin_Anim(BAnimType anim, bool damaged, int delay)
 {
+	if (Production_Hides_Active(Class)) {
+		if (anim == BANIM_ACTIVE_ONE && Anims[BANIM_PRODUCTION] != NULL) {
+			return;
+		}
+		if (anim == BANIM_PRODUCTION) {
+			End_Anim(BANIM_ACTIVE_ONE);
+		}
+	}
+
 	char const * name = NULL;
 	if (damaged) {
 		name = Class->AnimData[anim].AnimDamaged ;
@@ -8216,6 +8226,9 @@ void BuildingClass::Detach_Anim(AnimClass * anim)
 		for (int i = 0; i < BANIM_COUNT; i++) {
 			if (Anims[i] == anim) {
 				Anims[i] = NULL;
+				if (i == BANIM_PRODUCTION && Production_Hides_Active(Class) && !IsInLimbo) {
+					Begin_Anim(BANIM_ACTIVE_ONE, HealthRatio <= Rule->ConditionYellow);
+				}
 				if (i == BANIM_SPECIAL_ONE && Class->IsCanUnitRepair) {
 					if (In_Radio_Contact() && Mission == MISSION_REPAIR) {
 						Begin_Anim(BANIM_SPECIAL_TWO, HealthRatio <= Rule->ConditionYellow);
@@ -8248,6 +8261,9 @@ void BuildingClass::End_Anim(BAnimType anim)
 		if (animation != NULL) {
 			Anims[anim] = NULL;
 			delete animation;
+			if (anim == BANIM_PRODUCTION && Production_Hides_Active(Class) && IsActive && !IsInLimbo) {
+				Begin_Anim(BANIM_ACTIVE_ONE, HealthRatio <= Rule->ConditionYellow);
+			}
 		}
 	}
 }

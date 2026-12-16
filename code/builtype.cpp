@@ -74,6 +74,7 @@
 #include "findmake.h"
 #include "foot.h"
 #include "fork/barracks.h"
+#include "fork/production_anim.h"
 #include "fork/repair_bay.h"
 #include "globals.h"
 #include "house.h"
@@ -1389,6 +1390,7 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 		 * Graphics.
 		 */
 		ArtINI.Get_String(Graphic_Name(), "Buildup", BuildupFilename);
+		Production_Anim_Read_Art(this, ArtINI);
 
 		BuildingTypeClass::Fetch_Building_Normal_Image(Scen->Theater);
 
@@ -1815,6 +1817,7 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsSiloDamage);
 	crc(IsCanUnitRepair);
 	Repair_Bay_Compute_CRC(this, crc);
+	Production_Anim_Compute_CRC(this, crc);
 	Barracks_Compute_CRC(this, crc);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
