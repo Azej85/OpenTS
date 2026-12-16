@@ -38,6 +38,7 @@
 #include "queue.h"
 #include "rules.h"
 #include "saveload.h"
+#include "session.h"
 #include "scenario.h"
 #include "super.h"
 #include "suprtype.h"
@@ -188,6 +189,11 @@ namespace
 				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
 				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend, unit->Status, (int)unit->Locomotion->Is_Moving(), (int)(unit->NavCom != NULL), Prisoners_Held(unit));
 		}
+		for (int i = 0; LogAllUnits && i < Buildings.Count(); i++) {
+			BuildingClass const * building = Buildings[i];
+			DebugString("FTEST f=%d building %s house=%s mission=%d str=%d\n", frame, (char const *)building->Class->IniName,
+				(char const *)building->House->Class->IniName, (int)building->Mission, building->Strength);
+		}
 		for (int i = 0; i < Infantry.Count(); i++) {
 			InfantryClass const * soldier = Infantry[i];
 			int number = 0;
@@ -223,6 +229,27 @@ namespace
 				yard->End_Anim(BANIM_PRE_PRODUCTION);
 				yard->Begin_Anim(BANIM_PRODUCTION, yard->HealthRatio <= Rule->ConditionYellow);
 			}
+		} else if (what == "build") {
+			BuildingClass * yard = dynamic_cast<BuildingClass *>(Find(arg(1)));
+			StructType const kind = BuildingTypeClass::From_Name(arg(2).c_str());
+			ok = yard != NULL && kind != STRUCT_NONE;
+			if (ok) {
+				TechnoClass * made = (TechnoClass *)BuildingTypes[kind]->Create_One_Of(yard->House);
+				ok = made != NULL;
+				if (ok) {
+					yard->Transmit_Message(RADIO_HELLO, made);
+					ok = made->Unlimbo(Cell(std::atoi(arg(3).c_str()), std::atoi(arg(4).c_str())));
+					if (ok) {
+						made->Transmit_Message(RADIO_COMPLETE, yard);
+					} else {
+						delete made;
+					}
+				}
+			}
+		} else if (what == "redeploy") {
+			// A capture runs as a campaign game, where a construction yard cannot pack up.
+			Session.Type = GAME_SKIRMISH;
+			Session.Options.MCVRedeploy = true;
 		} else if (what == "exit") {
 			BuildingClass * factory = dynamic_cast<BuildingClass *>(Find(arg(1)));
 			InfantryType const soldier = InfantryTypeClass::From_Name(arg(2).c_str());
@@ -266,6 +293,19 @@ namespace
 			if (ok && what == "move") {
 				first->Assign_Mission(MISSION_MOVE);
 				first->Assign_Destination(&Map[Cell(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str()))]);
+			} else if (ok && what == "attack") {
+				TechnoClass * target = Find(arg(2));
+				ok = target != NULL;
+				if (ok) {
+					first->Assign_Mission(MISSION_ATTACK);
+					first->Assign_Target(target);
+				}
+			} else if (ok && what == "mission") {
+				MissionType const mission = MissionClass::Mission_From_Name(arg(2).c_str());
+				ok = mission != MISSION_NONE;
+				if (ok) {
+					first->Assign_Mission(mission);
+				}
 			} else if (ok && what == "hitch") {
 				UnitClass * trailer = dynamic_cast<UnitClass *>(Find(arg(2)));
 				ok = unit != NULL && trailer != NULL;
