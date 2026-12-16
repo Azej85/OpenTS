@@ -17,7 +17,7 @@
  * Objects are named TYPE:n, the nth object of that type in the order the game keeps them.
  * Orders: log,interval  move,unit,x,y  hitch,unit,trailer  deploy,unit  turn,unit,dir  kill,object
  * tote,carryall,unit  click,unit,object (as a player's click; no object = the unit itself)
- * action,unit,object  exit,factory,unittype  save,file  load,file.
+ * action,unit,object  exit,factory,unittype  complete,yard (as a building finishing)  save,file  load,file.
  * Results go to the debug log as lines that start with FTEST.
  */
 void Fork_Test_Frame(int frame);

@@ -216,6 +216,13 @@ namespace
 			ok = Load_Game(arg(1).c_str());
 		} else if (what == "quit") {
 			ok = Queue_Exit();
+		} else if (what == "complete") {
+			BuildingClass * yard = dynamic_cast<BuildingClass *>(Find(arg(1)));
+			ok = yard != NULL && yard->Class->IsConstructionYard;
+			if (ok) {
+				yard->End_Anim(BANIM_PRE_PRODUCTION);
+				yard->Begin_Anim(BANIM_PRODUCTION, yard->HealthRatio <= Rule->ConditionYellow);
+			}
 		} else if (what == "exit") {
 			BuildingClass * factory = dynamic_cast<BuildingClass *>(Find(arg(1)));
 			InfantryType const soldier = InfantryTypeClass::From_Name(arg(2).c_str());
