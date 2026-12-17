@@ -4915,6 +4915,10 @@ void TechnoClass::Renovate(void)
 {
 	Mark(MARK_CHANGE);
 	Strength = TClass->MaxStrength;
+	// Damage smoke otherwise clears only when a later hit finds the object above ConditionYellow.
+	if (ParticleSystems[ATTACHED_PARTICLE_DAMAGE] != NULL) {
+		ParticleSystems[ATTACHED_PARTICLE_DAMAGE]->Delete_Me();
+	}
 	if (RTTI == RTTI_BUILDING) {
 		((BuildingClass *)this)->Repair(0);
 		((BuildingClass *)this)->Set_Anim_Damage_State(HealthRatio <= Rule->ConditionYellow);
