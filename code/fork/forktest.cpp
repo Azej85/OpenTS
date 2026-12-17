@@ -194,9 +194,9 @@ namespace
 		for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
 			VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
 			ObjectTypeClass const * type = Veinhole_Type(monster);
-			DebugString("FTEST f=%d veinhole %d,%d level=%d type=%s str=%d/%d armor=%d veins=%d queued=%d state=%d dead=%d\n", frame,
+			DebugString("FTEST f=%d veinhole %d,%d level=%d type=%s str=%d/%d armor=%d veins=%d queued=%d state=%d dead=%d grabs=%d\n", frame,
 				monster->CellID.X, monster->CellID.Y, Veinhole_Level(monster), (char const *)type->IniName, monster->Strength, type->MaxStrength,
-				(int)type->Armor, monster->VeinCount, monster->GrowthCount, monster->CurrentState, (int)monster->IsDead);
+				(int)type->Armor, monster->VeinCount, monster->GrowthCount, monster->CurrentState, (int)monster->IsDead, Veinhole_Grab_Count(monster));
 		}
 		for (int i = 0; LogAllUnits && i < Buildings.Count(); i++) {
 			BuildingClass const * building = Buildings[i];
@@ -267,6 +267,17 @@ namespace
 			if (ok) {
 				TechnoClass * made = (TechnoClass *)type->Create_One_Of(factory->House);
 				ok = made != NULL && factory->Exit_Object(made) != 0;
+			}
+		} else if (what == "veinkill") {
+			// Destroys the veinhole monster centered at cell X,Y.
+			ok = false;
+			Cell const cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));
+			for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
+				VeinholeMonsterClass * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+				if (monster->CellID == cell && !monster->IsDead) {
+					int damage = monster->Strength + 1;
+					ok = monster->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true) == RESULT_DESTROYED;
+				}
 			}
 		} else if (what == "ion") {
 		IonStormClass::Ion_Storm_Begin(TICKS_PER_SECOND * std::atoi(arg(1).c_str()), TICKS_PER_SECOND * std::atoi(arg(2).c_str()));

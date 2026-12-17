@@ -33,7 +33,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 26;
+static constexpr int FORK_SAVE_VERSION = 27;
 
 
 /// <summary>
@@ -56,6 +56,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Orbital_Drop_Object_Destroyed(object);
 	Hover_Idle_Object_Destroyed(object);
 	Voxel_Depth_Object_Destroyed(object);
+	Veinhole_Object_Destroyed(object);
 }
 
 
@@ -68,6 +69,7 @@ void Fork_Detach_All(AbstractClass const * target, bool all)
 	Tiberium_Cargo_Detach_All(target);
 	Barracks_Detach_All(target, all);
 	Prisoners_Detach_All(target, all);
+	Veinhole_Detach_All(target, all);
 }
 
 

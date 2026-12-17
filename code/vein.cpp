@@ -311,7 +311,9 @@ void VeinholeMonsterClass::AI(void)
 
 	case ATTACKING:
 		if (Control.Fetch_Stage() >= 0 && _state_to_mouth_frame[CurrentState][Control.Fetch_Stage()] == 11) {
-			if (!IsToPuffGas) {
+			if (!IsToPuffGas && Veinhole_Puff_Gas(this)) {
+				IsToPuffGas = true;
+			} else if (!IsToPuffGas) {
 				Coord coord = Coord(CellID, Map.Get_Height_GL(CellID) + 400);
 				ParticleClass * particle = GasSystem->Spawn_Particle(ParticleTypes[ParticleTypeClass::From_Name("GasCloudM1")], coord);
 				particle->GasDrift.Z = 12;
@@ -844,6 +846,7 @@ void VeinholeMonsterClass::Destroy_Monster(void)
 		}
 	}
 
+	Veinhole_Monster_Died(this);
 	Build_Shrinking_Queue();
 	Map.Update_Cell_Zone(CellID);
 	Map.Update_Cell_Subzones(CellID);

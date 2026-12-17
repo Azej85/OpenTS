@@ -14,6 +14,7 @@
 #include "always.h"
 
 #include "tactical.h"
+#include "fork/veinhole.h"
 
 #include "_alpha.h"
 #include "_convert.h"
@@ -2886,6 +2887,8 @@ void Tactical::Draw_Objects(bool forced)
 			Render_Move_Flashes((LayerType)layer);
 		}
 	}
+
+	Veinhole_Draw_Tentacles(TacticalRect);
 
 	for (Decorated const & entry : decorated) {
 		entry.Object->Draw_Post_Render(entry.Pixel, TacticalRect);

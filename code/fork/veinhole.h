@@ -13,6 +13,7 @@
 #include "theater.hh"
 
 class AbstractClass;
+#include "_rect.h"
 class CCINIClass;
 class Cell;
 class ObjectTypeClass;
@@ -54,6 +55,21 @@ void Veinhole_AI(VeinholeMonsterClass * monster);
 void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell);
 void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength);
 
+// Gas: returns true when the level replaces the original cloud from the mouth; the second level releases gas
+// under the units on its veins, the last level none. A dying monster of the last level fills its patch with gas.
+bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster);
+void Veinhole_Death_Gas(VeinholeMonsterClass * monster);
+
+// Releases the soldiers a dying monster holds and lets out its death gas.
+void Veinhole_Monster_Died(VeinholeMonsterClass * monster);
+
+// Draws the tentacles of the last level and the soldiers they hold, after every object on the tactical view.
+void Veinhole_Draw_Tentacles(Rect const & cliprect);
+
+// Number of soldiers the monster holds in its tentacles.
+int Veinhole_Grab_Count(VeinholeMonsterClass const * monster);
+
+void Veinhole_Detach_All(AbstractClass const * target, bool all);
 void Veinhole_Object_Destroyed(AbstractClass const * object);
 void Veinhole_Serialize(SaveStreamClass & stream);
 void Veinhole_Post_Load(void);
