@@ -62,6 +62,7 @@
 #include "swizzle.h"
 #include "tracker.h"
 #include "warhead.h"
+#include "fork/anim_shadow.h"
 
 
 /// <summary>
@@ -470,6 +471,7 @@ bool AnimTypeClass::Read_INI(CCINIClass const & ini)
 		IsFlamingGuy = ini.Get_Bool(Name(), "IsFlamingGuy", IsFlamingGuy);
 		RunningFrames = ini.Get_Int(Name(), "RunningFrames", RunningFrames);
 		YDrawOffset = ini.Get_Int(Name(), "YDrawOffset", YDrawOffset);
+		Anim_Shadow_Read_INI(this, ini);
 
 		StartSound = ini.Get_VocType(Name(), "StartSound", StartSound);
 		BounceSound = ini.Get_VocType(Name(), "BounceSound", BounceSound);
@@ -636,6 +638,7 @@ void AnimTypeClass::Compute_CRC(CRCEngine & crc) const
 {
 	BASECLASS::Compute_CRC(crc);
 	crc((int)HeapID);
+	Anim_Shadow_Compute_CRC(this, crc);
 	crc(Biggest);
 	crc(Damage);
 	crc(Delay);

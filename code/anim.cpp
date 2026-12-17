@@ -91,6 +91,7 @@
 #include "techno.h"
 #include "tiberium.h"
 #include "tracker.h"
+#include "fork/anim_shadow.h"
 
 #include "bench.hh"
 
@@ -588,6 +589,10 @@ void AnimDrawClass::Draw(AnimDrawContext const & context, Point2D const & point,
 				Draw_Shape(*LogicalSurface, *convert, shapefile, shapenum, Point2D(point.X, point.Y + type->YDrawOffset), cliprect, ShapeFlags_Type(flags|SHAPE_ZGRAD), NULL, ZAdjust + type->YDrawOffset - TacticalMap->Z_Lepton_To_Pixel(context.Height) - 2, ZGRAD_GROUND, brightness);
 			} else {
 				Draw_Shape(*LogicalSurface, *convert, shapefile, shapenum, Point2D(point.X, point.Y + type->YDrawOffset), cliprect, ShapeFlags_Type(flags|SHAPE_ZGRAD), NULL, ZAdjust + type->YDrawOffset - TacticalMap->Z_Lepton_To_Pixel(context.Height) - 2, ZGRAD_90DEG, brightness);
+			}
+
+			if (Anim_Draws_Shadow(type) && shapenum + shapefile->Get_Count() / 2 < shapefile->Get_Count()) {
+				Draw_Shape(*LogicalSurface, *convert, shapefile, shapenum + shapefile->Get_Count() / 2, Point2D(point.X, point.Y + type->YDrawOffset), cliprect, ShapeFlags_Type(SHAPE_DARKEN|SHAPE_CENTER|SHAPE_WIN_REL|SHAPE_ZGRAD), NULL, ZAdjust + type->YDrawOffset - TacticalMap->Z_Lepton_To_Pixel(context.Height) - 3, ZGRAD_GROUND, brightness);
 			}
 
 			if (type->IsFlamingGuy && !context.IsFalling) {
