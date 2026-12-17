@@ -16,15 +16,23 @@
 #include "_rules.h"
 #include "_theater.h"
 #include "ccfile.h"
+#include "astar.h"
 #include "ccini.h"
 #include "data.h"
+#include "dbgprint.h"
 #include "cell.h"
 #include "fork/fork.h"
 #include "fork/sidetable.h"
 #include "globals.h"
 #include "inline.h"
 #include "mixfile.h"
+#include "msglist.h"
+#include "overlay.h"
 #include "overtype.h"
+#include "revent.h"
+#include "scenario.h"
+#include "session.h"
+#include "tiberium.h"
 #include "rules.h"
 #include "savestream.h"
 #include "techno.h"
@@ -57,6 +65,13 @@ struct VeinholeLevelRules
 
 	// Damage per strike of its veins; -1 keeps the original VeinDamage.
 	int VeinDamage = -1;
+
+	// Whether the monster eats Tiberium near its veins.
+	bool EatsTiberium = false;
+
+	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
+	int PromoteFood = 0;
+	int PromoteMinutes = 0;
 };
 
 
@@ -66,6 +81,15 @@ struct VeinholeGeneral
 
 	// Veins hurt only vehicles with heavy armor when set.
 	bool VeinsHurtOnlyHeavy = false;
+
+	// Frames between two bites of Tiberium.
+	int FeedRate = 45;
+
+	// Frames between two self repairs of one percent of full strength; 0 turns self repair off.
+	int HealRate = 90;
+
+	// Percent of a victim's full strength that the owner of the veins that killed it regains.
+	int KillHeal = 25;
 };
 
 static VeinholeGeneral General;
@@ -74,6 +98,19 @@ static VeinholeGeneral General;
 struct VeinholeData
 {
 	int Level = 1;
+
+	// Credits worth of Tiberium eaten since the monster reached its level, and the frame it did.
+	int Food = 0;
+	int LevelFrame = 0;
+
+	int NextFeed = 0;
+	int NextHeal = 0;
+
+	// Whether the Tiberium next to the veins the monster had at the start of the game was looked for.
+	bool Scanned = false;
+
+	// Cells with Tiberium within reach of the monster's veins, in the order they were found.
+	std::vector<int> FeedCells;
 };
 
 
@@ -143,6 +180,27 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].VeinDamage = values[i].empty() ? -1 : std::max(0, atoi(values[i].c_str()));
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsTiberium"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEatsTiberium")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].EatsTiberium = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePromoteFood"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePromoteFood")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PromoteFood = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePromoteMinutes"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePromoteMinutes")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PromoteMinutes = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	General.FeedRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeFeedRate"), General.FeedRate));
+	General.HealRate = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeHealRate"), General.HealRate));
+	General.KillHeal = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeKillHeal"), General.KillHeal), 0, 100);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
 }
 
@@ -238,7 +296,10 @@ void Veinhole_Set_Level(VeinholeMonsterClass * monster, int level)
 {
 	level = std::clamp(level, 1, LEVEL_COUNT);
 	int const old_max = Veinhole_Type(monster)->MaxStrength;
-	Monsters().Fetch(monster).Level = level;
+	VeinholeData & data = Monsters().Fetch(monster);
+	data.Level = level;
+	data.Food = 0;
+	data.LevelFrame = Frame;
 	int const new_max = Veinhole_Type(monster)->MaxStrength;
 	if (old_max > 0 && new_max != old_max && monster->Strength > 0) {
 		monster->Strength = std::max(1, (int)((long long)monster->Strength * new_max / old_max));
@@ -291,6 +352,137 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 }
 
 
+static int Pack(Cell const & cell)
+{
+	return((int)(unsigned short)cell.X | ((int)(unsigned short)cell.Y << 16));
+}
+
+
+static Cell Unpack(int packed)
+{
+	return(Cell((short)(packed & 0xFFFF), (short)((unsigned)packed >> 16)));
+}
+
+
+static void Note_Tiberium_Near(VeinholeData & data, Cell const & center)
+{
+	for (int y = -2; y <= 2; y++) {
+		for (int x = -2; x <= 2; x++) {
+			Cell const cell = center + Cell(x, y);
+			if (!Map.In_Radar(cell) || Map[cell].Tiberium_Value() <= 0) {
+				continue;
+			}
+			int const packed = Pack(cell);
+			if (std::find(data.FeedCells.begin(), data.FeedCells.end(), packed) == data.FeedCells.end()) {
+				data.FeedCells.push_back(packed);
+			}
+		}
+	}
+}
+
+
+void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell)
+{
+	if (Rules_For(Veinhole_Level(monster)).EatsTiberium) {
+		Note_Tiberium_Near(Monsters().Fetch(monster), cell);
+	}
+}
+
+
+static void Scan_Start_Veins(VeinholeMonsterClass * monster, VeinholeData & data)
+{
+	data.Scanned = true;
+	if (monster->GrowthState == nullptr) {
+		return;
+	}
+	Map.Reset_Iterator();
+	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+		int const index = Map_Cell_Index(cellptr->CellID);
+		if (index >= 0 && index < Map_Cell_Count() && monster->GrowthState[index] &&
+			cellptr->Overlay == OVERLAY_VEINS && cellptr->OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+			Note_Tiberium_Near(data, cellptr->CellID);
+		}
+	}
+}
+
+
+// Eats one bail from the first cell on the list that still has Tiberium; a cell eaten bare opens to the veins.
+static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
+{
+	while (!data.FeedCells.empty()) {
+		Cell const cell = Unpack(data.FeedCells.front());
+		CellClass & cellptr = Map[cell];
+		TiberiumType const type = cellptr.Tiberium_Type_Here();
+		if (type == TIBERIUM_NONE) {
+			data.FeedCells.erase(data.FeedCells.begin());
+			continue;
+		}
+		data.Food += Tiberiums[type]->CreditValue;
+		cellptr.Reduce_Tiberium(1);
+		if (cellptr.Tiberium_Type_Here() == TIBERIUM_NONE) {
+			data.FeedCells.erase(data.FeedCells.begin());
+			monster->Queue_Growth_At(cell);
+			for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+				monster->Queue_Growth_At(::Adjacent_Cell(cell, (FacingType)facing));
+			}
+		}
+		return;
+	}
+}
+
+
+static void Promote(VeinholeMonsterClass * monster, VeinholeData & data)
+{
+	VeinholeLevelRules const & rules = Rules_For(data.Level);
+	if (data.Level >= LEVEL_COUNT || rules.PromoteFood <= 0 || data.Food < rules.PromoteFood) {
+		return;
+	}
+	if (Frame - data.LevelFrame < rules.PromoteMinutes * TICKS_PER_MINUTE) {
+		return;
+	}
+	Veinhole_Set_Level(monster, data.Level + 1);
+	DebugString("VEINHOLE %d,%d rose to level %d\n", monster->CellID.X, monster->CellID.Y, Veinhole_Level(monster));
+	Session.Messages.Add_Message(NULL, 0, "Veinhole growth detected.", PlayerPtr != NULL ? PlayerPtr->Scheme : 0,
+		TextPrintType(TPF_6PT_GRAD | TPF_USE_GRAD_PAL | TPF_FULLSHADOW), 1200);
+	Submit_Radar_Event(RADAREVENT_ENEMY_SENSED, monster->CellID);
+}
+
+
+void Veinhole_AI(VeinholeMonsterClass * monster)
+{
+	VeinholeData & data = Monsters().Fetch(monster);
+	VeinholeLevelRules const & rules = Rules_For(data.Level);
+
+	if (rules.EatsTiberium) {
+		if (!data.Scanned) {
+			Scan_Start_Veins(monster, data);
+		}
+		if (Frame >= data.NextFeed) {
+			data.NextFeed = Frame + General.FeedRate;
+			Feed(monster, data);
+		}
+	}
+	Promote(monster, data);
+
+	int const full = Veinhole_Type(monster)->MaxStrength;
+	if (General.HealRate > 0 && monster->Strength > 0 && monster->Strength < full && Frame >= data.NextHeal) {
+		data.NextHeal = Frame + General.HealRate;
+		monster->Strength = std::min(full, monster->Strength + std::max(1, full / 100));
+	}
+}
+
+
+void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength)
+{
+	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	if (owner == nullptr || owner->IsDead || owner->Strength <= 0) {
+		return;
+	}
+	int const full = Veinhole_Type(owner)->MaxStrength;
+	owner->Strength = std::min(full, owner->Strength + victim_strength * General.KillHeal / 100);
+}
+
+
 void Veinhole_Object_Destroyed(AbstractClass const * object)
 {
 	Monsters().Remove(object);
@@ -301,6 +493,22 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 {
 	Monsters().Serialize(stream, [](SaveStreamClass & s, VeinholeData & data) {
 		s.Serialize(data.Level);
+		s.Serialize(data.Food);
+		s.Serialize(data.LevelFrame);
+		s.Serialize(data.NextFeed);
+		s.Serialize(data.NextHeal);
+		s.Serialize(data.Scanned);
+		int count = (int)data.FeedCells.size();
+		s.Serialize(count);
+		if (s.Is_Loading()) {
+			if (!s.Fits(count, 4)) {
+				return;
+			}
+			data.FeedCells.assign(count, 0);
+		}
+		for (int & index : data.FeedCells) {
+			s.Serialize(index);
+		}
 	});
 }
 

@@ -33,7 +33,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 25;
+static constexpr int FORK_SAVE_VERSION = 26;
 
 
 /// <summary>

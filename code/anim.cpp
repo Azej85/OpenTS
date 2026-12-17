@@ -1424,7 +1424,10 @@ void AnimClass::Vein_Attack_AI(void)
 			TechnoClass * tech = Dynamic_Cast<TechnoClass *>(optr);
 			int damage = Veinhole_Vein_Damage(cellptr->CellID, tech, Rule->VeinDamage);
 			if (tech != NULL && damage > 0 && !tech->TClass->IsImmuneToVeins && !tech->Has_Ability(ABILITY_VEIN_PROOF) && tech->Strength > 0 && tech->IsActive && tech->HeightAGL <= 5) {
-				tech->Take_Damage(damage, 0, Rule->VeinholeWarhead);
+				int const full = tech->TClass->MaxStrength;
+				if (tech->Take_Damage(damage, 0, Rule->VeinholeWarhead) == RESULT_DESTROYED) {
+					Veinhole_Killed_On_Veins(cellptr->CellID, full);
+				}
 			}
 			optr = next;
 		}

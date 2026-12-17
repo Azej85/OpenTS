@@ -48,6 +48,12 @@ int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster);
 // Damage the veins at a cell deal to an object standing on them each time they strike; 0 spares it.
 int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original);
 
+// Feeding and promotion: per frame logic of a living monster, a vein cell of its patch that just matured,
+// and an object its veins killed (which heals the owner).
+void Veinhole_AI(VeinholeMonsterClass * monster);
+void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell);
+void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength);
+
 void Veinhole_Object_Destroyed(AbstractClass const * object);
 void Veinhole_Serialize(SaveStreamClass & stream);
 void Veinhole_Post_Load(void);

@@ -356,6 +356,10 @@ void VeinholeMonsterClass::AI(void)
 	}
 
 	if (!IsDead) {
+		Veinhole_AI(this);
+	}
+
+	if (!IsDead) {
 		if (Control.Fetch_Stage() == _state_transition_stage[CurrentState]) {
 			if (DesiredState != CurrentState) {
 				CurrentState = DesiredState;
@@ -549,6 +553,8 @@ void VeinholeMonsterClass::Grow(void)
 			}
 
 			if (cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+				Veinhole_Vein_Matured(this, node->Element);
+
 				/// Not Facing_Add -- its mask would wrap the last facing and never end.
 				for (FacingType facing = FACING_FIRST; facing < FACING_COUNT; facing = (FacingType)(facing + FACING_90)) {
 					Cell adjacent = Adjacent_Cell(node->Element, facing);
@@ -1051,6 +1057,25 @@ void VeinholeMonsterClass::Reduce_Veins_At(CellClass * cellptr)
 
 		}
 	}
+}
+
+
+bool VeinholeMonsterClass::Queue_Growth_At(Cell const & cell)
+{
+	if (IsDead || GrowthState == NULL || !Map.In_Local_Radar(cell)) {
+		return(false);
+	}
+	int const index = Map_Cell_Index(cell);
+	CellClass & cellptr = Map[cell];
+	if (index < 0 || index >= Map_Cell_Count() || GlobalGrowthState[index] || !cellptr.Can_Place_Veins() || GrowthCount >= Veinhole_Queue_Limit(this)) {
+		return(false);
+	}
+	float score = float(Frame / 50 + abs(Scen->RandomNumber() % 50) + 1);
+	GlobalGrowthState[index] = true;
+	GrowthState[index] = true;
+	GrowthQueue.Insert(CellNode(cell, score));
+	GrowthCount++;
+	return(true);
 }
 
 
