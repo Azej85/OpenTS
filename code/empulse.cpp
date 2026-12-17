@@ -8,6 +8,8 @@
  ******************************************************************************/
 
 #include "always.h"
+#include "fork/veinhole.h"
+#include "vein.h"
 
 #include "empulse.h"
 
@@ -174,6 +176,10 @@ void EMPulseClass::Create(TechnoClass * source)
 						int dy = cell.Y - CellID.Y;
 						if (dx * dx + dy * dy <= spread_sq) {
 							CellClass & cellptr = Map[cell];
+
+							if (cellptr.Overlay == OVERLAY_VEINHOLE) {
+								Veinhole_EMP(VeinholeMonsterClass::Get_Monster_At(cell), Duration);
+							}
 
 							BuildingClass * building = cellptr.Cell_Building();
 							if (building != NULL) {

@@ -75,6 +75,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "fork/veinhole.h"
 
 #include "cell.h"
 
@@ -3655,6 +3656,12 @@ bool CellClass::Goodie_Check(FootClass * object)
 				}
 			}
 #endif
+		}
+
+		int const veinhole_money = Veinhole_Crate_Money(CellID);
+		if (veinhole_money > 0) {
+			powerup = CRATE_MONEY;
+			force_money = veinhole_money;
 		}
 
 		/*

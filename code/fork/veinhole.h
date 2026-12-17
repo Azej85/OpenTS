@@ -14,6 +14,7 @@
 
 class AbstractClass;
 class BuildingClass;
+class HouseClass;
 #include "_rect.h"
 class CCINIClass;
 class Cell;
@@ -76,6 +77,22 @@ int Veinhole_Entwine_Percent(BuildingClass const * building);
 
 // Change of the light a building is drawn with; an entwined building darkens.
 int Veinhole_Building_Light(BuildingClass const * building);
+
+// Cutting: a sonic wave or a firestorm wall clears the veins at a cell; they grow back while the monster lives.
+void Veinhole_Cut_Veins(Cell const & cell);
+
+// Selling: a refinery takes the load of a vein harvester and pays Ext.VeinPrice= per load unit.
+bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass const * from);
+bool Veinhole_Sell_Veins(BuildingClass const * building, HouseClass * house, int amount);
+
+// A Tiberium tree next to veins of the last level spreads red Tiberium; returns true when it did instead of its own.
+bool Veinhole_Tree_Spreads_Red(Cell const & cell);
+
+// An electromagnetic pulse closes the monster for the time its level sets.
+void Veinhole_EMP(VeinholeMonsterClass * monster, int duration);
+
+// Money in the crate a killed monster left at the cell; the crate's record is dropped when it is read.
+int Veinhole_Crate_Money(Cell const & cell);
 
 void Veinhole_Detach_All(AbstractClass const * target, bool all);
 void Veinhole_Object_Destroyed(AbstractClass const * object);

@@ -279,6 +279,22 @@ namespace
 					ok = monster->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true) == RESULT_DESTROYED;
 				}
 			}
+		} else if (what == "veinemp") {
+			// Hits the veinhole monster centered at cell X,Y with an electromagnetic pulse.
+			Cell const cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));
+			VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(cell);
+			ok = monster != NULL;
+			if (ok) {
+				Veinhole_EMP(monster, TICKS_PER_SECOND * 30);
+			}
+		} else if (what == "attackcell") {
+			// Orders the unit to fire at the ground of cell X,Y.
+			TechnoClass * shooter = Find(arg(1));
+			ok = shooter != NULL;
+			if (ok) {
+				shooter->Assign_Mission(MISSION_ATTACK);
+				shooter->Assign_Target(&Map[Cell((short)std::atoi(arg(2).c_str()), (short)std::atoi(arg(3).c_str()))]);
+			}
 		} else if (what == "ion") {
 		IonStormClass::Ion_Storm_Begin(TICKS_PER_SECOND * std::atoi(arg(1).c_str()), TICKS_PER_SECOND * std::atoi(arg(2).c_str()));
 	} else if (what == "super") {

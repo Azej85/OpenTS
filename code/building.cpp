@@ -458,7 +458,7 @@ RadioMessageType BuildingClass::Receive_Message(RadioClass * from, RadioMessageT
 				((UnitClass *)from)->House->Is_Ally(House) && (ScenarioInit || !Cargo.Is_Something_Attached())) {
 				return(RADIO_ROGER);
 			}
-			if (Class->IsWeeder && from->RTTI == RTTI_UNIT && ((UnitClass *)from)->Class->IsToVeinHarvest &&
+			if ((Class->IsWeeder || Veinhole_Refinery_Buys_Veins(this, (TechnoClass *)from)) && from->RTTI == RTTI_UNIT && ((UnitClass *)from)->Class->IsToVeinHarvest &&
 				((UnitClass *)from)->House->Is_Ally(House) && (ScenarioInit || !Cargo.Is_Something_Attached())) {
 				return(RADIO_ROGER);
 			}

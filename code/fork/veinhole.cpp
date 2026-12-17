@@ -24,7 +24,13 @@
 #include "dsurface.h"
 #include "building.h"
 #include "builtype.h"
+#include "anim.h"
+#include "animtype.h"
+#include "house.h"
 #include "infantry.h"
+#include "overlay.h"
+#include "unit.h"
+#include "unittype.h"
 #include "infatype.h"
 #include "particle.h"
 #include "partsys.h"
@@ -84,6 +90,10 @@ struct VeinholeLevelRules
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
+
+	// Seconds an electromagnetic pulse keeps the monster closed, and the money in the crate it leaves when killed.
+	int EMPTime = 0;
+	int CrateMoney = 0;
 };
 
 
@@ -116,6 +126,16 @@ struct VeinholeGeneral
 	// after the entwine time in seconds the building stops working.
 	int EntwineShare = 25;
 	int EntwineTime = 45;
+
+	// Credits a refinery pays for one load unit of veins; 0 refuses vein harvesters.
+	int VeinPrice = 50;
+
+	// Tiberium that the veins of the last level turn fields into, and the seconds a cell takes next to such a
+	// vein and next to red Tiberium.
+	std::string RedTiberiumName;
+	TiberiumType RedTiberium = TIBERIUM_NONE;
+	int RedTime = 60;
+	int RedSpreadTime = 20;
 };
 
 static VeinholeGeneral General;
@@ -158,6 +178,9 @@ struct VeinholeData
 
 	int NextFeed = 0;
 	int NextHeal = 0;
+
+	// Frame until which an electromagnetic pulse keeps the monster closed.
+	int ClosedUntil = 0;
 
 	// Whether the Tiberium next to the veins the monster had at the start of the game was looked for.
 	bool Scanned = false;
@@ -272,6 +295,25 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.TentacleRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRate"), General.TentacleRate));
 	General.TentacleCount = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacles"), General.TentacleCount), 0, MAX_GRABS);
 	General.DeathGas = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeDeathGas"), General.DeathGas), 0, 200);
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEMPTime"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEMPTime")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].EMPTime = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeCrateMoney"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeCrateMoney")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].CrateMoney = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	General.VeinPrice = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinPrice"), General.VeinPrice));
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedTiberium"))) {
+		General.RedTiberiumName = ini.Get_String("General", FORK_INI_KEY("VeinholeRedTiberium"));
+		General.RedTiberium = TIBERIUM_NONE;
+	}
+	General.RedTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedTime"), General.RedTime));
+	General.RedSpreadTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedSpreadTime"), General.RedSpreadTime));
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
@@ -394,8 +436,18 @@ void const * Veinhole_Shape(VeinholeMonsterClass const * monster, void const * o
 }
 
 
+static bool Is_Closed(VeinholeMonsterClass const * monster)
+{
+	VeinholeData const * data = Monsters().Find(monster);
+	return(data != nullptr && Frame < data->ClosedUntil);
+}
+
+
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 {
+	if (Is_Closed(monster)) {
+		return(false);
+	}
 	int const limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
 	if (limit <= 0) {
 		return(monster->GrowthCount <= Rule->MaxVeinholeGrowth - 40 && monster->VeinCount <= Rule->MaxVeinholeGrowth - 100);
@@ -414,6 +466,10 @@ int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 
 int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original)
 {
+	VeinholeMonsterClass const * closed_owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	if (closed_owner != nullptr && Is_Closed(closed_owner)) {
+		return(0);
+	}
 	if (General.VeinsHurtOnlyHeavy && victim != nullptr) {
 		if (victim->RTTI != RTTI_UNIT || victim->TClass->Armor != ARMOR_STEEL) {
 			return(0);
@@ -574,6 +630,9 @@ static void For_Each_On_Zone_Veins(VeinholeMonsterClass const * monster, Action 
 
 bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 {
+	if (Is_Closed(monster)) {
+		return(true);
+	}
 	int const level = Veinhole_Level(monster);
 	if (level >= 3) {
 		return(true);
@@ -740,6 +799,13 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 
 void Veinhole_AI(VeinholeMonsterClass * monster)
 {
+	if (Is_Closed(monster)) {
+		// A closed monster keeps its mouth shut and does nothing but hold what its tentacles already caught.
+		monster->LogicTimer = 0;
+		monster->DesiredState = VeinholeMonsterClass::IDLE;
+		Run_Grabs(monster);
+		return;
+	}
 	if (Veinhole_Level(monster) >= 3) {
 		Start_Grab(monster);
 	} else if (Veinhole_Level(monster) == 2) {
@@ -806,11 +872,211 @@ static bool Is_Entwining_Vein(Cell const & cell)
 }
 
 
+void Veinhole_Cut_Veins(Cell const & cell)
+{
+	for (int pass = 0; pass < 8; pass++) {
+		CellClass & cellptr = Map[cell];
+		if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+			return;
+		}
+		int const before = cellptr.OverlayData;
+		cellptr.Reduce_Weed();
+		if (cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData == before) {
+			return;
+		}
+	}
+}
+
+
+bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass const * from)
+{
+	return(General.VeinPrice > 0 && building->Class->IsRefinery && !building->Class->IsWeeder && from != nullptr
+		&& from->RTTI == RTTI_UNIT && ((UnitClass const *)from)->Class->IsToVeinHarvest);
+}
+
+
+bool Veinhole_Sell_Veins(BuildingClass const * building, HouseClass * house, int amount)
+{
+	if (building == nullptr || !building->Class->IsRefinery || building->Class->IsWeeder || General.VeinPrice <= 0) {
+		return(false);
+	}
+	house->Refund_Money(amount * General.VeinPrice, INCOME_HARVESTED);
+	return(true);
+}
+
+
+static bool Touches_Red_Vein(Cell const & cell)
+{
+	for (int facing = FACING_FIRST; facing < FACING_COUNT; facing++) {
+		Cell const adjacent = ::Adjacent_Cell(cell, (FacingType)facing);
+		if (!Map.In_Radar(adjacent)) {
+			continue;
+		}
+		CellClass const & cellptr = Map[adjacent];
+		if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+			continue;
+		}
+		VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(adjacent);
+		if (owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 3) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+static bool Touches_Red_Tiberium(Cell const & cell)
+{
+	for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+		Cell const adjacent = ::Adjacent_Cell(cell, (FacingType)facing);
+		if (Map.In_Radar(adjacent) && Map[adjacent].Tiberium_Type_Here() == General.RedTiberium) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+static std::vector<std::pair<int, int>> & Red_Timers(void)
+{
+	static std::vector<std::pair<int, int>> timers;
+	return(timers);
+}
+
+
+static void Turn_Red(Cell const & cell)
+{
+	CellClass & cellptr = Map[cell];
+	int const data = cellptr.OverlayData;
+	cellptr.Reduce_Tiberium(data + 1);
+	cellptr.Place_Tiberium(General.RedTiberium, std::min(data, Tiberiums[General.RedTiberium]->FrameCount - 1));
+}
+
+
+// Turns Tiberium next to full veins of the last level red, and lets red fields take over the fields they touch.
+// The Tiberium types are read after [General], so the red one is looked up by name when it is first needed.
+static TiberiumType Red_Tiberium(void)
+{
+	if (General.RedTiberium == TIBERIUM_NONE && !General.RedTiberiumName.empty()) {
+		for (int index = 0; index < Tiberiums.Count(); index++) {
+			if (_stricmp(Tiberiums[index]->IniName, General.RedTiberiumName.c_str()) == 0) {
+				General.RedTiberium = (TiberiumType)index;
+			}
+		}
+	}
+	return(General.RedTiberium);
+}
+
+
+static void Update_Red_Tiberium(void)
+{
+	if (Red_Tiberium() == TIBERIUM_NONE) {
+		return;
+	}
+	bool any = false;
+	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
+		any = any || (!monster->IsDead && Veinhole_Level(monster) >= 3);
+	}
+	std::vector<std::pair<int, int>> & timers = Red_Timers();
+	std::vector<std::pair<int, int>> next;
+	if (any) {
+		Map.Reset_Iterator();
+		for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+			TiberiumType const type = cellptr->Tiberium_Type_Here();
+			if (type == TIBERIUM_NONE || type == General.RedTiberium) {
+				continue;
+			}
+			Cell const cell = cellptr->CellID;
+			int limit = 0;
+			if (Touches_Red_Vein(cell)) {
+				limit = General.RedTime * TICKS_PER_SECOND;
+			} else if (Touches_Red_Tiberium(cell)) {
+				limit = General.RedSpreadTime * TICKS_PER_SECOND;
+			} else {
+				continue;
+			}
+			int time = ENTWINE_STEP;
+			for (auto const & entry : timers) {
+				if (entry.first == Pack(cell)) {
+					time += entry.second;
+				}
+			}
+			if (time >= limit) {
+				Turn_Red(cell);
+			} else {
+				next.push_back({Pack(cell), time});
+			}
+		}
+	}
+	timers.swap(next);
+}
+
+
+bool Veinhole_Tree_Spreads_Red(Cell const & cell)
+{
+	if (Red_Tiberium() == TIBERIUM_NONE) {
+		return(false);
+	}
+	if (!Touches_Red_Vein(cell)) {
+		return(false);
+	}
+	FacingType const offset = (FacingType)(Scen->RandomNumber() % FACING_COUNT);
+	TiberiumClass * red = Tiberiums[General.RedTiberium];
+	for (int index = 0; index < FACING_COUNT; index++) {
+		Cell const adjacent = ::Adjacent_Cell(cell, (FacingType)((index + offset) % FACING_COUNT));
+		if (Map.In_Radar(adjacent) && Map[adjacent].Can_Tiberium_Germinate(red)) {
+			Map[adjacent].Place_Tiberium(General.RedTiberium, 5);
+			return(true);
+		}
+	}
+	return(true);
+}
+
+
+// Burns the veins under and next to every active firestorm wall.
+static void Update_Firestorm(void)
+{
+	for (int index = 0; index < Buildings.Count(); index++) {
+		BuildingClass const * building = Buildings[index];
+		if (!building->Class->IsFirestormWall || building->IsInLimbo || !building->House->FirestormDefenseActivated) {
+			continue;
+		}
+		Cell const cell = building->Get_Cell();
+		for (int facing = -1; facing < FACING_COUNT; facing++) {
+			Cell const target = facing < 0 ? cell : ::Adjacent_Cell(cell, (FacingType)facing);
+			if (Map.In_Radar(target) && Map[target].Overlay == OVERLAY_VEINS) {
+				Veinhole_Cut_Veins(target);
+			}
+		}
+	}
+}
+
+
+void Veinhole_EMP(VeinholeMonsterClass * monster, int duration)
+{
+	if (monster == nullptr || monster->IsDead) {
+		return;
+	}
+	int const seconds = Rules_For(Veinhole_Level(monster)).EMPTime;
+	int const frames = seconds > 0 ? seconds * TICKS_PER_SECOND : duration;
+	VeinholeData & data = Monsters().Fetch(monster);
+	data.ClosedUntil = std::max(data.ClosedUntil, Frame + frames);
+	if (Rule->EMPulseSparkles != nullptr) {
+		AnimClass * sparks = new AnimClass(Rule->EMPulseSparkles, monster->Center_Coord(), 0, std::max(1, frames / 30));
+		(void)sparks;
+	}
+	DebugString("VEINHOLE %d,%d closed for %d frames\n", monster->CellID.X, monster->CellID.Y, frames);
+}
+
+
 void Veinhole_Update_Buildings(void)
 {
 	if (Frame % ENTWINE_STEP != 0) {
 		return;
 	}
+	Update_Firestorm();
+	Update_Red_Tiberium();
 	int const full = Entwine_Full();
 	for (int index = 0; index < Buildings.Count(); index++) {
 		BuildingClass * building = Buildings[index];
@@ -880,8 +1146,67 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 }
 
 
+//---------------------------------------------------------------------------------------------
+// Crates left by killed monsters, keyed by cell.
+
+static std::vector<std::pair<int, int>> & Crates(void)
+{
+	static std::vector<std::pair<int, int>> crates;
+	return(crates);
+}
+
+
+static void Drop_Crate(VeinholeMonsterClass const * monster)
+{
+	int const money = Rules_For(Veinhole_Level(monster)).CrateMoney;
+	if (money <= 0 || Rule->WoodCrateImg == nullptr) {
+		return;
+	}
+	for (int ring = 2; ring <= 4; ring++) {
+		for (int y = -ring; y <= ring; y++) {
+			for (int x = -ring; x <= ring; x++) {
+				Cell const cell = monster->CellID + Cell(x, y);
+				if (std::max(abs(x), abs(y)) != ring || !Map.In_Radar(cell) || (Map[cell].Overlay != OVERLAY_NONE && Map[cell].Overlay != OVERLAY_VEINS)) {
+					continue;
+				}
+				if (Map[cell].Cell_Object() != nullptr) {
+					continue;
+				}
+				// The crate replaces the veins left around the dead monster, which stop growing into its cell.
+				Map[cell].Overlay = OVERLAY_NONE;
+				Map[cell].OverlayData = 0;
+				ScenarioInit++;
+				new OverlayClass(Rule->WoodCrateImg, cell);
+				ScenarioInit--;
+				Map[cell].Recalc_Attributes();
+				if (Map[cell].Overlay == OVERLAY_NONE || OverlayTypes[Map[cell].Overlay] != Rule->WoodCrateImg) {
+					continue;
+				}
+				Crates().push_back({Pack(cell), money});
+				DebugString("VEINHOLE crate %d at %d,%d\n", money, cell.X, cell.Y);
+				return;
+			}
+		}
+	}
+}
+
+
+int Veinhole_Crate_Money(Cell const & cell)
+{
+	for (auto entry = Crates().begin(); entry != Crates().end(); ++entry) {
+		if (entry->first == Pack(cell)) {
+			int const money = entry->second;
+			Crates().erase(entry);
+			return(money);
+		}
+	}
+	return(0);
+}
+
+
 void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 {
+	Drop_Crate(monster);
 	VeinholeData * data = Monsters().Find(monster);
 	if (data != nullptr) {
 		for (VeinholeGrab & grab : data->Grabs) {
@@ -1150,8 +1475,27 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 }
 
 
+static void Serialize_Pairs(SaveStreamClass & stream, std::vector<std::pair<int, int>> & pairs)
+{
+	int count = (int)pairs.size();
+	stream.Serialize(count);
+	if (stream.Is_Loading()) {
+		if (!stream.Fits(count, 8)) {
+			return;
+		}
+		pairs.assign(count, {0, 0});
+	}
+	for (auto & entry : pairs) {
+		stream.Serialize(entry.first);
+		stream.Serialize(entry.second);
+	}
+}
+
+
 void Veinhole_Serialize(SaveStreamClass & stream)
 {
+	Serialize_Pairs(stream, Crates());
+	Serialize_Pairs(stream, Red_Timers());
 	Entwined().Serialize(stream, [](SaveStreamClass & s, EntwineData & data) {
 		s.Serialize(data.Progress);
 	});
@@ -1166,6 +1510,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 			s.Serialize(grab.Hidden);
 		}
 		s.Serialize(data.NextGrab);
+		s.Serialize(data.ClosedUntil);
 		s.Serialize(data.Food);
 		s.Serialize(data.LevelFrame);
 		s.Serialize(data.NextFeed);

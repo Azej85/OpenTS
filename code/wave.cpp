@@ -8,6 +8,7 @@
  ******************************************************************************/
 
 #include "always.h"
+#include "fork/veinhole.h"
 
 #include "wave.h"
 
@@ -330,6 +331,9 @@ void WaveClass::Sonic_Damage(Coord const & coord)
 			}
 			if (optr->IsWall) {
 				cptr->Reduce_Wall(weapon->AmbientDamage);
+			}
+			if (cptr->Overlay == OVERLAY_VEINS) {
+				Veinhole_Cut_Veins(cptr->CellID);
 			}
 		}
 

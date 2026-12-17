@@ -96,6 +96,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "fork/veinhole.h"
 
 #include "unit.h"
 
@@ -3539,7 +3540,9 @@ int UnitClass::Do_MISSION_UNLOAD(void)
 							if (amount > 0) {
 								dumped = true;
 								if (Class->IsToVeinHarvest) {
-									House->Harvested_Weed(amount, slot);
+									if (!Veinhole_Sell_Veins(building, House, amount)) {
+										House->Harvested_Weed(amount, slot);
+									}
 								} else {
 									House->Harvested(amount, (TiberiumType)slot, INCOME_HARVESTED);
 								}
@@ -4237,7 +4240,7 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 							continue;
 						}
 					}
-					if (Class->IsToVeinHarvest && bptr->Class->IsWeeder &&
+					if (Class->IsToVeinHarvest && (bptr->Class->IsWeeder || Veinhole_Refinery_Buys_Veins(bptr, this)) &&
 						House->Is_Ally(bptr->House) && bptr->House->Is_Ally(House)) {
 						Cell bcell = bptr->PositionCell;
 						if (cellptr->CellID == bcell + Cell(2, 1)) {

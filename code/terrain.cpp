@@ -53,6 +53,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "always.h"
+#include "fork/veinhole.h"
 
 #include "terrain.h"
 
@@ -651,7 +652,9 @@ void TerrainClass::AI(void)
 		if (Class->IsTiberiumSpawn && Class->IsAnimated && image != NULL && Fetch_Stage() == image->Get_Count() / 2) {
 			Set_Stage(0);
 			Set_Rate(0);
-			Map[Get_Coord()].Spread_Tiberium(true);
+			if (!Veinhole_Tree_Spreads_Red(Get_Coord().As_Cell())) {
+				Map[Get_Coord()].Spread_Tiberium(true);
+			}
 		}
 	}
 
