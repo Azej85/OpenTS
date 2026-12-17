@@ -13,6 +13,7 @@
 #include "theater.hh"
 
 class AbstractClass;
+class BuildingClass;
 #include "_rect.h"
 class CCINIClass;
 class Cell;
@@ -68,6 +69,13 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect);
 
 // Number of soldiers the monster holds in its tentacles.
 int Veinhole_Grab_Count(VeinholeMonsterClass const * monster);
+
+// Buildings: veins of the second level and up entwine a building standing on them and in time switch it off.
+void Veinhole_Update_Buildings(void);
+int Veinhole_Entwine_Percent(BuildingClass const * building);
+
+// Change of the light a building is drawn with; an entwined building darkens.
+int Veinhole_Building_Light(BuildingClass const * building);
 
 void Veinhole_Detach_All(AbstractClass const * target, bool all);
 void Veinhole_Object_Destroyed(AbstractClass const * object);

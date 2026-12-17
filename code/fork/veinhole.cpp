@@ -22,6 +22,8 @@
 #include "data.h"
 #include "detmath.h"
 #include "dsurface.h"
+#include "building.h"
+#include "builtype.h"
 #include "infantry.h"
 #include "infatype.h"
 #include "particle.h"
@@ -109,6 +111,11 @@ struct VeinholeGeneral
 
 	// Gas clouds released over the patch when a monster of the last level dies.
 	int DeathGas = 24;
+
+	// Veins of the second level and up entwine a building once they cover this percent of its foundation;
+	// after the entwine time in seconds the building stops working.
+	int EntwineShare = 25;
+	int EntwineTime = 45;
 };
 
 static VeinholeGeneral General;
@@ -158,6 +165,20 @@ struct VeinholeData
 	// Cells with Tiberium within reach of the monster's veins, in the order they were found.
 	std::vector<int> FeedCells;
 };
+
+
+// How far veins have entwined a building, in frames; the building stops working at the full entwine time.
+struct EntwineData
+{
+	int Progress = 0;
+};
+
+
+static SideTable<EntwineData> & Entwined(void)
+{
+	static SideTable<EntwineData> table;
+	return(table);
+}
 
 
 static SideTable<VeinholeData> & Monsters(void)
@@ -251,6 +272,8 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.TentacleRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRate"), General.TentacleRate));
 	General.TentacleCount = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacles"), General.TentacleCount), 0, MAX_GRABS);
 	General.DeathGas = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeDeathGas"), General.DeathGas), 0, 200);
+	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
+	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
 }
 
@@ -763,8 +786,83 @@ void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength)
 }
 
 
+static int const ENTWINE_STEP = 15;
+
+
+static int Entwine_Full(void)
+{
+	return(General.EntwineTime * TICKS_PER_SECOND);
+}
+
+
+static bool Is_Entwining_Vein(Cell const & cell)
+{
+	CellClass const & cellptr = Map[cell];
+	if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+		return(false);
+	}
+	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	return(owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 2);
+}
+
+
+void Veinhole_Update_Buildings(void)
+{
+	if (Frame % ENTWINE_STEP != 0) {
+		return;
+	}
+	int const full = Entwine_Full();
+	for (int index = 0; index < Buildings.Count(); index++) {
+		BuildingClass * building = Buildings[index];
+		if (building->IsInLimbo || building->Strength <= 0 || building->Class->IsWall || building->Class->IsInvisibleInGame) {
+			continue;
+		}
+		int total = 0;
+		int covered = 0;
+		Cell const origin = building->Get_Cell();
+		for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+			total++;
+			covered += Is_Entwining_Vein(origin + *list);
+		}
+		bool const growing = total > 0 && covered * 100 >= total * General.EntwineShare;
+		EntwineData * data = Entwined().Find(building);
+		if (!growing && data == nullptr) {
+			continue;
+		}
+		EntwineData & entwine = Entwined().Fetch(building);
+		int const before = entwine.Progress;
+		entwine.Progress = std::clamp(entwine.Progress + (growing ? ENTWINE_STEP : -2 * ENTWINE_STEP), 0, full);
+		if (entwine.Progress >= full) {
+			if (before < full) {
+				building->Power_Off();
+				DebugString("VEINHOLE building %s entwined\n", (char const *)building->Class->IniName);
+			}
+			// The stun is renewed while the veins stay; once they are cut it runs out and the building powers on.
+			building->StunDuration = std::max(building->StunDuration, ENTWINE_STEP + 5);
+		}
+		if (entwine.Progress == 0) {
+			Entwined().Remove(building);
+		}
+	}
+}
+
+
+int Veinhole_Entwine_Percent(BuildingClass const * building)
+{
+	EntwineData const * data = Entwined().Find(building);
+	return(data == nullptr ? 0 : data->Progress * 100 / Entwine_Full());
+}
+
+
+int Veinhole_Building_Light(BuildingClass const * building)
+{
+	return(-Veinhole_Entwine_Percent(building) * 4);
+}
+
+
 void Veinhole_Object_Destroyed(AbstractClass const * object)
 {
+	Entwined().Remove(object);
 	Monsters().For_Each([object](AbstractClass *, VeinholeData & data) {
 		for (VeinholeGrab & grab : data.Grabs) {
 			if (grab.Victim == object) {
@@ -919,10 +1017,71 @@ static void Draw_Cocoon(Rect const & cliprect, double bx, double by, double leng
 }
 
 
+static unsigned Hash(unsigned value)
+{
+	value ^= value >> 16;
+	value *= 0x7feb352d;
+	value ^= value >> 15;
+	value *= 0x846ca68b;
+	value ^= value >> 16;
+	return(value);
+}
+
+
+static int Vein_Color(int shade)
+{
+	static RGBClass const colors[3] = {RGBClass(255, 190, 70), RGBClass(214, 104, 20), RGBClass(60, 12, 2)};
+	return(DSurface::Build_Hicolor_Pixel(colors[std::clamp(shade, 0, 2)]));
+}
+
+
+// Draws veins climbing a building from its foundation, up to three quarters of its height when fully entwined.
+static void Draw_Entwine(Rect const & cliprect, BuildingClass const * building, int percent)
+{
+	Cell const origin = building->Get_Cell();
+	int const size = building->Class->Width() + building->Class->Height();
+	double const height = (24 + 12 * size) * 0.75 * percent / 100.0;
+	int const per_cell = 3 + percent / 12;
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+		Cell const cell = origin + *list;
+		Point2D base;
+		if (!TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), base)) {
+			continue;
+		}
+		for (int vein = 0; vein < per_cell; vein++) {
+			unsigned seed = Hash((unsigned)(cell.X * 73856093) ^ (unsigned)(cell.Y * 19349663) ^ (unsigned)(vein * 83492791));
+			double x = base.X + int(seed % 40) - 20;
+			double y = base.Y + int((seed >> 8) % 16) - 8;
+			double const top = y - height * (0.4 + 0.6 * ((seed >> 16) % 100) / 100.0);
+			for (int step = 0; step < 7 && y > top; step++) {
+				seed = Hash(seed);
+				double const nx = x + int(seed % 13) - 6;
+				double const ny = std::max(top, y - 2 - int((seed >> 8) % 6));
+				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y) + 1), Point2D(int(nx), int(ny) + 1), Vein_Color(2));
+				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y)), Point2D(int(nx), int(ny)), Vein_Color((seed >> 16) % 3 == 0 ? 0 : 1));
+				if ((seed >> 20) % 3 == 0) {
+					int const side = (seed >> 24) % 2 == 0 ? -1 : 1;
+					LogicalSurface->Draw_Line(cliprect, Point2D(int(nx), int(ny)), Point2D(int(nx) + side * 5, int(ny) + 2), Vein_Color(1));
+				}
+				x = nx;
+				y = ny;
+			}
+		}
+	}
+}
+
+
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
 		return;
+	}
+	for (int index = 0; index < Buildings.Count(); index++) {
+		BuildingClass const * building = Buildings[index];
+		int const percent = Veinhole_Entwine_Percent(building);
+		if (percent > 0 && !building->IsInLimbo && !Map.Is_Fogged(building->Center_Coord())) {
+			Draw_Entwine(cliprect, building, percent);
+		}
 	}
 	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
@@ -993,6 +1152,9 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 
 void Veinhole_Serialize(SaveStreamClass & stream)
 {
+	Entwined().Serialize(stream, [](SaveStreamClass & s, EntwineData & data) {
+		s.Serialize(data.Progress);
+	});
 	Monsters().Serialize(stream, [](SaveStreamClass & s, VeinholeData & data) {
 		s.Serialize(data.Level);
 		for (VeinholeGrab & grab : data.Grabs) {
@@ -1026,6 +1188,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 
 void Veinhole_Post_Load(void)
 {
+	Entwined().Reindex();
 	Monsters().Reindex();
 	for (VeinholeLevelRules & level : General.Levels) {
 		TerrainType const type = level.TypeName.empty() ? TERRAIN_NONE : TerrainTypeClass::From_Name(level.TypeName.c_str());

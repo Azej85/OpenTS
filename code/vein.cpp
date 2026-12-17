@@ -244,6 +244,7 @@ void VeinholeMonsterClass::Update_All(void)
 		VeinholeMonsters[i]->AI();
 	}
 	Remove_Dead();
+	Veinhole_Update_Buildings();
 }
 
 
