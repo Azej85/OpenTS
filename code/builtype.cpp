@@ -74,6 +74,7 @@
 #include "findmake.h"
 #include "foot.h"
 #include "fork/barracks.h"
+#include "fork/buildup_time.h"
 #include "fork/deploy_facing.h"
 #include "fork/production_anim.h"
 #include "fork/repair_bay.h"
@@ -1010,7 +1011,7 @@ void BuildingTypeClass::Init_Buildup_Anim(void)
 		count = GateStages + 1;
 	}
 	if (count > 0) {
-		timedelay = (Rule->BuildupTime * TICKS_PER_MINUTE) / count;
+		timedelay = (Buildup_Time(this, Rule->BuildupTime) * TICKS_PER_MINUTE) / count;
 	}
 	Init_Anim(BSTATE_CONSTRUCTION, 0, count, timedelay);
 }
@@ -1393,6 +1394,7 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 		ArtINI.Get_String(Graphic_Name(), "Buildup", BuildupFilename);
 		Production_Anim_Read_Art(this, ArtINI);
 		Deploy_Facing_Read_Art(this, ArtINI);
+		Buildup_Time_Read_Art(this, ArtINI);
 
 		BuildingTypeClass::Fetch_Building_Normal_Image(Scen->Theater);
 
@@ -1821,6 +1823,7 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	Repair_Bay_Compute_CRC(this, crc);
 	Production_Anim_Compute_CRC(this, crc);
 	Deploy_Facing_Compute_CRC(this, crc);
+	Buildup_Time_Compute_CRC(this, crc);
 	Barracks_Compute_CRC(this, crc);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
