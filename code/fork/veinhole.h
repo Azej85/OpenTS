@@ -1,0 +1,53 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+
+#pragma once
+
+#include "theater.hh"
+
+class AbstractClass;
+class CCINIClass;
+class Cell;
+class ObjectTypeClass;
+class SaveStreamClass;
+class TechnoClass;
+class VeinholeMonsterClass;
+
+
+/*
+ * Veinhole levels: every veinhole monster has a level from 1 to 3. [General] Ext.VeinholeTypes=,
+ * Ext.VeinholeImages=, Ext.VeinholeMaxGrowth= and Ext.VeinholeVeinDamage= give one comma separated
+ * value per level; a level without a value uses the original rules. A map sets the level of a
+ * monster in [Ext.Veinholes] with entries "n=X,Y,level"; an entry at a cell without a monster
+ * places one there.
+ */
+
+void Veinhole_Read_General(CCINIClass const & ini);
+void Veinhole_Read_Scenario(CCINIClass const & ini);
+void Veinhole_Init_Theater(TheaterType theater);
+
+int Veinhole_Level(VeinholeMonsterClass const * monster);
+
+// Raises or lowers the level; a monster that changes level keeps its fraction of full strength.
+void Veinhole_Set_Level(VeinholeMonsterClass * monster, int level);
+
+ObjectTypeClass const * Veinhole_Type(VeinholeMonsterClass const * monster);
+void const * Veinhole_Shape(VeinholeMonsterClass const * monster, void const * original);
+
+// Whether the monster may spread further, and how many cells its growth queue may hold.
+bool Veinhole_May_Grow(VeinholeMonsterClass const * monster);
+int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster);
+
+// Damage the veins at a cell deal to an object standing on them each time they strike; 0 spares it.
+int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original);
+
+void Veinhole_Object_Destroyed(AbstractClass const * object);
+void Veinhole_Serialize(SaveStreamClass & stream);
+void Veinhole_Post_Load(void);

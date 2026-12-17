@@ -92,6 +92,7 @@
 #include "tiberium.h"
 #include "tracker.h"
 #include "fork/anim_shadow.h"
+#include "fork/veinhole.h"
 
 #include "bench.hh"
 
@@ -1420,9 +1421,9 @@ void AnimClass::Vein_Attack_AI(void)
 	if ((unsigned)Frame % 2 == 0) {
 		while (optr != NULL) {
 			ObjectClass * next = optr->Next;
-			int damage = Rule->VeinDamage;
 			TechnoClass * tech = Dynamic_Cast<TechnoClass *>(optr);
-			if (tech != NULL && !tech->TClass->IsImmuneToVeins && !tech->Has_Ability(ABILITY_VEIN_PROOF) && tech->Strength > 0 && tech->IsActive && tech->HeightAGL <= 5) {
+			int damage = Veinhole_Vein_Damage(cellptr->CellID, tech, Rule->VeinDamage);
+			if (tech != NULL && damage > 0 && !tech->TClass->IsImmuneToVeins && !tech->Has_Ability(ABILITY_VEIN_PROOF) && tech->Strength > 0 && tech->IsActive && tech->HeightAGL <= 5) {
 				tech->Take_Damage(damage, 0, Rule->VeinholeWarhead);
 			}
 			optr = next;

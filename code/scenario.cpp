@@ -101,6 +101,7 @@
 #include "enviro.h"
 #include "fork/fork.h"
 #include "fork/mod_rules.h"
+#include "fork/veinhole.h"
 #include "getcpu.h"
 #include "globals.h"
 #include "goptions.h"
@@ -2086,6 +2087,8 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 	*/
 	TerrainClass::Read_INI(ini);
 	Call_Back();
+
+	Veinhole_Read_Scenario(ini);
 
 	/*
 	**

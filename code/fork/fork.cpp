@@ -28,11 +28,12 @@
 #include "fork/vehicle_capture.h"
 #include "fork/wreck.h"
 #include "fork/trailer.h"
+#include "fork/veinhole.h"
 #include "savestream.h"
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 24;
+static constexpr int FORK_SAVE_VERSION = 25;
 
 
 /// <summary>
@@ -98,6 +99,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Hover_Idle_Serialize(stream);
 	Undeploy_Click_Serialize(stream);
 	Voxel_Depth_Serialize(stream);
+	Veinhole_Serialize(stream);
 }
 
 
@@ -121,4 +123,5 @@ void Fork_Post_Load(void)
 	Orbital_Drop_Post_Load();
 	Hover_Idle_Post_Load();
 	Voxel_Depth_Post_Load();
+	Veinhole_Post_Load();
 }

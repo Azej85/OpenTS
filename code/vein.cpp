@@ -22,6 +22,7 @@
 #include "ccrand.h"
 #include "cell.h"
 #include "detmath.h"
+#include "fork/veinhole.h"
 #include "draw.h"
 #include "globals.h"
 #include "house.h"
@@ -153,7 +154,7 @@ VeinholeMonsterClass::VeinholeMonsterClass(Cell const & cell) :
 		coord.Z = Map.Get_Height_GL(coord);
 		Unlimbo(coord);
 
-		Strength = Rule->VeinholeTypeClass->MaxStrength;
+		Strength = Veinhole_Type(this)->MaxStrength;
 
 		TargetTracker.Add_Index(Fetch_ID(), this);
 	}
@@ -192,6 +193,7 @@ VeinholeMonsterClass::~VeinholeMonsterClass(void)
 	IsDown = false;
 
 	Detach_This_From_All(this);
+	Veinhole_Object_Destroyed(this);
 
 	Clear_Growth();
 
@@ -393,6 +395,7 @@ void VeinholeMonsterClass::Init(TheaterType theater)
 	char buffer[32];
 	sprintf(buffer, "VEINHOLE.%s", TheaterClass::As_Reference(theater).Suffix.c_str());
 	MonsterShape = (ShapeSet *)MixFileClass::Retrieve(buffer);
+	Veinhole_Init_Theater(theater);
 }
 
 
@@ -405,7 +408,7 @@ void VeinholeMonsterClass::Init(TheaterType theater)
 void VeinholeMonsterClass::Draw_It(void)
 {
 	if (!IsDead) {
-		ShapeSet const * shape = (ShapeSet const *)MonsterShape;
+		ShapeSet const * shape = (ShapeSet const *)Veinhole_Shape(this, MonsterShape);
 		int frame = ShapeFrame;
 
 		Coord coord = CellID.As_Coord();
@@ -521,7 +524,7 @@ void VeinholeMonsterClass::Grow(void)
 {
 	static const int _mod = 5;
 
-	if (GrowthCount <= Rule->MaxVeinholeGrowth - 40 && VeinCount <= Rule->MaxVeinholeGrowth - 100 && Scen->IsVeinGrowth) {
+	if (Veinhole_May_Grow(this) && Scen->IsVeinGrowth) {
 
 		int index = 0;
 		int count = (abs(Scen->RandomNumber) % _mod) + 1;
@@ -554,7 +557,7 @@ void VeinholeMonsterClass::Grow(void)
 						if (abs(adj_cell.Height - cell.Height) < 2) {
 							int cindex = Map_Cell_Index(adjacent);
 							if (cindex >= 0 && cindex < Map_Cell_Count()) {
-								if (adj_cell.Can_Place_Veins() && !GlobalGrowthState[cindex] && GrowthCount < Rule->MaxVeinholeGrowth) {
+								if (adj_cell.Can_Place_Veins() && !GlobalGrowthState[cindex] && GrowthCount < Veinhole_Queue_Limit(this)) {
 									float score = float(Frame / 50 + abs(Scen->RandomNumber() % 50) + 1);
 									GlobalGrowthState[cindex] = true;
 									GrowthQueue.Insert(CellNode(adjacent, score));
@@ -989,7 +992,7 @@ bool VeinholeMonsterClass::Save_All(SaveStreamClass & stream)
 /// <returns>Returns with a pointer to the veinhole type as specified by the rules.</returns>
 ObjectTypeClass const * VeinholeMonsterClass::Class_Of(void) const
 {
-	return(Rule->VeinholeTypeClass);
+	return(Veinhole_Type(this));
 }
 
 

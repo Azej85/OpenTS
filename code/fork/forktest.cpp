@@ -29,6 +29,7 @@
 #include "fork/trailer.h"
 #include "fork/undeploy_click.h"
 #include "fork/orbital_drop.h"
+#include "fork/veinhole.h"
 #include "globals.h"
 #include "house.h"
 #include "houstype.h"
@@ -44,6 +45,7 @@
 #include "suprtype.h"
 #include "unit.h"
 #include "unittype.h"
+#include "vein.h"
 #include "warhead.h"
 #include "weapon.h"
 
@@ -188,6 +190,13 @@ namespace
 				unit->PositionCoord.X, unit->PositionCoord.Y, unit->PositionCoord.Z, (int)unit->PrimaryFacing.Current().As_Dir256(),
 				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
 				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend, unit->Status, (int)unit->Locomotion->Is_Moving(), (int)(unit->NavCom != NULL), Prisoners_Held(unit));
+		}
+		for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
+			VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+			ObjectTypeClass const * type = Veinhole_Type(monster);
+			DebugString("FTEST f=%d veinhole %d,%d level=%d type=%s str=%d/%d armor=%d veins=%d queued=%d state=%d dead=%d\n", frame,
+				monster->CellID.X, monster->CellID.Y, Veinhole_Level(monster), (char const *)type->IniName, monster->Strength, type->MaxStrength,
+				(int)type->Armor, monster->VeinCount, monster->GrowthCount, monster->CurrentState, (int)monster->IsDead);
 		}
 		for (int i = 0; LogAllUnits && i < Buildings.Count(); i++) {
 			BuildingClass const * building = Buildings[i];
