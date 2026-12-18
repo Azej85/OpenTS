@@ -431,6 +431,14 @@ void VeinholeMonsterClass::Draw_It(void)
 		TacticalMap->Add_To_Selectables(this, Point2D(drawpoint.X, TacticalRect.Y + drawpoint.Y + 49));
 		ConvertClass * drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
 		Draw_Shape(*LogicalSurface, *drawer, shape, frame, drawpoint, TacticalRect, ShapeFlags_Type(SHAPE_CENTER|SHAPE_WIN_REL|SHAPE_ALPHA|SHAPE_ZGRAD), 0, -2 - LEVEL_PIXEL_H_1 - height, ZGRAD_GROUND, Map[coord].TileBrightness);
+		// The veins painted into the artwork of the higher levels take the red of the monster's own cells.
+		if (shape != MonsterShape) {
+			for (int y = -1; y <= 1; y++) {
+				for (int x = -1; x <= 1; x++) {
+					Veinhole_Tint_Vein(Map[CellID + Cell(x, y)], TacticalRect);
+				}
+			}
+		}
 	}
 }
 

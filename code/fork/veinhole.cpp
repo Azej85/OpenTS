@@ -2017,21 +2017,38 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			dead_owner = monster;
 		}
 	}
-	if (owner == nullptr && dead_owner == nullptr) {
+	// From the second level the veins on the monster's own 3x3 cells redden, fully at the mouth and fading to the edge.
+	VeinholeMonsterClass const * hole = nullptr;
+	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+		if (!monster->IsDead && Veinhole_Level(monster) >= 2 && abs(monster->CellID.X - cell.CellID.X) <= 1 && abs(monster->CellID.Y - cell.CellID.Y) <= 1) {
+			hole = monster;
+		}
+	}
+	if (owner == nullptr && dead_owner == nullptr && hole == nullptr) {
+		return;
+	}
+	if (owner == nullptr && hole == nullptr) {
+		Wither_Vein(cell, cliprect, dead_owner);
 		return;
 	}
 	if (owner == nullptr) {
-		Wither_Vein(cell, cliprect, dead_owner);
-		return;
+		owner = hole;
 	}
 	VeinholeData const * data = Monsters().Find(owner);
 	bool const under = Veinhole_Vein_Under(cell);
 	TiberiumType const type = cell.Tiberium_Type_Here();
 	// A field being sucked shows its color in the veins under the crystals; the last level shows red all over.
 	bool const sucking = under && type != TIBERIUM_NONE && data != nullptr && Is_Sucking(owner, *data);
-	bool const red = !sucking && Veinhole_Level(owner) >= 3;
+	bool const red = !sucking && (Veinhole_Level(owner) >= 3 || hole != nullptr);
 	if (!sucking && !red) {
 		return;
+	}
+	Point2D mouth;
+	if (hole != nullptr && !sucking) {
+		TacticalMap->Coord_To_Pixel(hole->Center_Coord(), mouth);
+		// The artwork sits higher than the floor of the crater: the middle of its mouth is about 16 pixels up.
+		mouth += TacticalRect.Top_Left() - Point2D(0, 16);
 	}
 	ColorScheme const * scheme = sucking ? ColorSchemes[Tiberiums[type]->Color] : nullptr;
 	double const strength = sucking ? 0.7 : 0.3;
@@ -2061,13 +2078,18 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				continue;
 			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
-			if (!Is_Vein_Orange(rgb, false)) {
+			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && Veinhole_Level(hole) == 2)) {
 				continue;
 			}
 			// Pieces are hashed in map pixels, so they stay put when the view scrolls.
 			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
 			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
-			if (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= strength || Hash_Fraction(6, mx, my, 0) >= 0.8) {
+			double chance = Veinhole_Level(owner) >= 3 || sucking ? strength : 0.0;
+			if (hole != nullptr && !sucking) {
+				double const d = abs(x - mouth.X) / 72.0 + abs(y - mouth.Y) / 36.0;
+				chance = std::max(chance, std::min(1.0, 2.0 * (1.0 - d)));
+			}
+			if (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= chance || Hash_Fraction(6, mx, my, 0) >= 0.8) {
 				continue;
 			}
 			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
