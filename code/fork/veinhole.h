@@ -11,6 +11,7 @@
 #pragma once
 
 #include "theater.hh"
+#include "tiberium.hh"
 
 class AbstractClass;
 class BuildingClass;
@@ -164,6 +165,12 @@ bool Veinhole_Sell_Veins(BuildingClass const * building, HouseClass * house, int
 
 // A Tiberium tree next to veins of the last level spreads red Tiberium; returns true when it did instead of its own.
 bool Veinhole_Tree_Spreads_Red(Cell const & cell);
+// New Tiberium may grow over a full vein of the last level; it sinks the vein and grows red.
+bool Veinhole_Takes_Tiberium(CellClass const & cell);
+TiberiumType Veinhole_Tiberium_Onto_Vein(CellClass & cell, TiberiumType type);
+// Red Tiberium poisons every infantry, Tiberium-proof ones too, and harvesters do not seek it out.
+bool Veinhole_Poisons_All(TiberiumType type);
+bool Veinhole_Shuns_Tiberium(CellClass const & cell);
 
 // An electromagnetic pulse closes the monster for the time its level sets.
 void Veinhole_EMP(VeinholeMonsterClass * monster, int duration);

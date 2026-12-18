@@ -1044,8 +1044,9 @@ void InfantryClass::Per_Cell_Process(PCPType why)
 			return;
 		}
 
-		if (!Class->IsTiberiumProof && !Has_Ability(ABILITY_TIBERIUM_PROOF) && Strength > 0) {
-			TiberiumType tiberium = Map[Get_Coord()].Tiberium_Type_Here();
+		TiberiumType const underfoot = Map[Get_Coord()].Tiberium_Type_Here();
+		if ((Veinhole_Poisons_All(underfoot) || (!Class->IsTiberiumProof && !Has_Ability(ABILITY_TIBERIUM_PROOF))) && Strength > 0) {
+			TiberiumType tiberium = underfoot;
 			if (tiberium != TIBERIUM_NONE) {
 				int damage = Tiberiums[tiberium]->Damage_To_Infantry();
 

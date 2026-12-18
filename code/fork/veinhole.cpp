@@ -1320,6 +1320,55 @@ static void Update_Red_Tiberium(void)
 }
 
 
+// A full vein of a living monster of the last level, which new Tiberium may grow over.
+static VeinholeMonsterClass * Red_Vein_Owner(CellClass const & cell)
+{
+	if (!General.VeinsTouchTiberium || Red_Tiberium() == TIBERIUM_NONE || cell.Overlay != OVERLAY_VEINS || cell.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+		return(nullptr);
+	}
+	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell.CellID);
+	return(owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 3 ? owner : nullptr);
+}
+
+
+bool Veinhole_Takes_Tiberium(CellClass const & cell)
+{
+	return(Red_Vein_Owner(cell) != nullptr);
+}
+
+
+TiberiumType Veinhole_Tiberium_Onto_Vein(CellClass & cell, TiberiumType type)
+{
+	VeinholeMonsterClass * owner = Red_Vein_Owner(cell);
+	if (owner == nullptr) {
+		return(type);
+	}
+	// The vein sinks under the new crystals, which grow red from the monster's flesh at once.
+	cell.Overlay = OVERLAY_NONE;
+	cell.OverlayData = 0;
+	int const packed = Pack_Cell(cell.CellID);
+	Under()[packed] = Pack_Cell(owner->CellID);
+	int const index = Map_Cell_Index(cell.CellID);
+	if (owner->GrowthState != nullptr && index >= 0 && index < Map_Cell_Count()) {
+		owner->GrowthState[index] = true;
+	}
+	DebugString("VEINHOLE red grows over vein %d,%d\n", cell.CellID.X, cell.CellID.Y);
+	return(General.RedTiberium);
+}
+
+
+bool Veinhole_Poisons_All(TiberiumType type)
+{
+	return(type != TIBERIUM_NONE && type == Red_Tiberium());
+}
+
+
+bool Veinhole_Shuns_Tiberium(CellClass const & cell)
+{
+	return(Veinhole_Poisons_All(cell.Tiberium_Type_Here()));
+}
+
+
 bool Veinhole_Tree_Spreads_Red(Cell const & cell)
 {
 	if (Red_Tiberium() == TIBERIUM_NONE) {

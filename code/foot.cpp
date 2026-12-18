@@ -104,6 +104,7 @@
 #include "ddist.h"
 #include "fork/repair_bay.h"
 #include "fork/trailer.h"
+#include "fork/veinhole.h"
 #include "goptions.h"
 #include "house.h"
 #include "incdec.h"
@@ -3240,7 +3241,8 @@ void FootClass::AI(void)
 
 		if (TClass->IsTiberiumHeal || Has_Ability(ABILITY_TIBERIUM_HEAL)) {
 			if (Strength > 0 && HealthRatio < Rule->ConditionGreen) {
-				if (Map[Center_Coord()].Land_Type() == LAND_TIBERIUM) {
+				// Red Tiberium only poisons, it never heals.
+				if (Map[Center_Coord()].Land_Type() == LAND_TIBERIUM && !Veinhole_Shuns_Tiberium(Map[Center_Coord()])) {
 					if ((Frame % int(Rule->TiberiumHeal * TICKS_PER_MINUTE)) == 0) {
 						int step = TClass->Repair_Step();
 						step = std::max(step, 1);
@@ -4049,7 +4051,7 @@ bool FootClass::Tiberium_Check(Cell & center)
 	if ((Session.Type != GAME_NORMAL || (!IsOwnedByPlayer || !Map.Is_Shrouded(center.As_Coord(Map.Get_Height_GL(center)), House)))) {
 		if (!Map.Is_Same_Cell_Zone(Destination_Coord().As_Cell(), center, TClass->MZone, Is_Moving_Onto_Bridge(), false, false)) return(false);
 		CellClass * cptr = &Map[center];
-		if (!Can_Enter_Cell(cptr) && cptr->Land_Type() == LAND_TIBERIUM) {
+		if (!Can_Enter_Cell(cptr) && cptr->Land_Type() == LAND_TIBERIUM && !Veinhole_Shuns_Tiberium(*cptr)) {
 			return(true);
 		}
 	}

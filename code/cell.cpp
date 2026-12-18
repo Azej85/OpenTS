@@ -4458,9 +4458,11 @@ bool CellClass::Can_Tiberium_Germinate(TiberiumClass const * tiberium) const
 	TerrainClass * terrain = Cell_Terrain();
 	if (terrain != NULL && terrain->Class->IsTiberiumSpawn) return(false);
 
-	if (!Rule->Ground[Land_Type()].Build) return(false);
+	bool const vein = Veinhole_Takes_Tiberium(*this);
 
-	if (Overlay != OVERLAY_NONE) return(false);
+	if (!vein && !Rule->Ground[Land_Type()].Build) return(false);
+
+	if (Overlay != OVERLAY_NONE && !vein) return(false);
 
 	if (Ramp > RAMP_SOUTH || (Ramp != RAMP_NONE && tiberium != NULL && tiberium->RampVariety == 0)) return(false);
 
@@ -6298,6 +6300,11 @@ bool CellClass::Place_Tiberium(TiberiumType tib, int data)
 	TiberiumClass * tiberium = Tiberiums[tib];
 	if (data < tiberium->FrameCount) {
 		if (Can_Tiberium_Germinate(tiberium)) {
+			if (Veinhole_Takes_Tiberium(*this)) {
+				tib = Veinhole_Tiberium_Onto_Vein(*this, tib);
+				tiberium = Tiberiums[tib];
+				data = std::min(data, tiberium->FrameCount - 1);
+			}
 			if (Ramp != RAMP_NONE) {
 				new OverlayClass(OverlayTypes[tiberium->Overlay->HeapID + tiberium->Variety + 2 * Ramp + (Random_Pick(0, 1) - 2)], Fetch_CellID());
 			} else {
