@@ -210,6 +210,7 @@
 #include "unittype.h"
 #include "vanim.h"
 #include "vein.h"
+#include "fork/veinhole.h"
 #include "voc.h"
 #include "vox.h"
 #include "voxdrsys.h"
@@ -7197,6 +7198,9 @@ bool TechnoClass::Is_Allowed_To_Retaliate(TechnoClass const * source, WarheadTyp
 	if (House->Is_Human_Player() && TarCom != NULL) return(false);
 
 	bool has_navqueue = Is_Foot() && ((FootClass const *)this)->NavCom != NULL;
+	if (warhead != NULL && warhead->IsVeinhole && !Veinhole_Provokes_At(Get_Cell())) {
+		return(false);
+	}
 	if (warhead != NULL && warhead->IsVeinhole && (!has_navqueue || !House->Is_Human_Player())) {
 		return(true);
 	}

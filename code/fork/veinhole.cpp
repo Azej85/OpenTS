@@ -102,6 +102,13 @@ struct VeinholeLevelRules
 	// Damage per strike its veins drain from units made of Tiberium; 0 leaves them alone.
 	int AbsorbDamage = 0;
 
+	// Only every this many vein strikes drains, and never below this percent of the unit's full strength.
+	int AbsorbEvery = 1;
+	int AbsorbFloor = 0;
+
+	// Whether units its veins hurt fire back at it; a passive monster provokes no one.
+	bool Provokes = true;
+
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
@@ -379,6 +386,24 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeAbsorbDamage")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].AbsorbDamage = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeAbsorbEvery"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeAbsorbEvery")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].AbsorbEvery = std::max(1, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeAbsorbFloor"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeAbsorbFloor")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].AbsorbFloor = std::clamp(atoi(values[i].c_str()), 0, 99);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeProvokes"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeProvokes")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].Provokes = values[i].empty() || strchr("yYtT1", values[i][0]) != nullptr;
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsTiberium"))) {
@@ -732,6 +757,30 @@ static bool Is_Tiberium_Unit(TechnoClass const * victim)
 }
 
 
+// What one strike drains from a unit made of Tiberium: a passive level bites seldom and stops short of killing.
+static int Absorb_Bite(VeinholeLevelRules const & rules, TechnoClass const * victim)
+{
+	if (rules.AbsorbDamage <= 0 || victim == nullptr) {
+		return(0);
+	}
+	if (rules.AbsorbEvery > 1 && (Frame / 2) % rules.AbsorbEvery != 0) {
+		return(0);
+	}
+	int const floor = victim->TClass->MaxStrength * rules.AbsorbFloor / 100;
+	return(std::max(0, std::min(rules.AbsorbDamage, victim->Strength - floor)));
+}
+
+
+bool Veinhole_Provokes_At(Cell const & cell)
+{
+	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	if (owner == nullptr) {
+		owner = VeinholeMonsterClass::Get_Monster_At(cell);
+	}
+	return(owner == nullptr || Rules_For(Veinhole_Level(owner)).Provokes);
+}
+
+
 int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original)
 {
 	VeinholeMonsterClass const * closed_owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
@@ -745,7 +794,7 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 	// The first two levels draw units made of Tiberium into themselves; the last level leaves them be.
 	if (Is_Tiberium_Unit(victim)) {
 		VeinholeMonsterClass const * eater = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
-		return(eater != nullptr ? Rules_For(Veinhole_Level(eater)).AbsorbDamage : 0);
+		return(eater != nullptr ? Absorb_Bite(Rules_For(Veinhole_Level(eater)), victim) : 0);
 	}
 	if (General.VeinsHurtOnlyHeavy && victim != nullptr) {
 		if (victim->RTTI != RTTI_UNIT || victim->TClass->Armor != ARMOR_STEEL) {
@@ -852,7 +901,7 @@ static bool Is_Ground_Target(TechnoClass const * techno);
 
 
 // The body is no vein, so the veins never strike there; units of Tiberium standing on it are drained all the same.
-static void Drain_Body(VeinholeMonsterClass * monster, int damage)
+static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const & rules)
 {
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
@@ -864,8 +913,11 @@ static void Drain_Body(VeinholeMonsterClass * monster, int damage)
 				ObjectClass * next = object->Next;
 				TechnoClass * techno = object->Is_Techno() ? (TechnoClass *)object : nullptr;
 				if (techno != nullptr && Is_Ground_Target(techno) && Is_Tiberium_Unit(techno)) {
-					Veinhole_Drained(monster->CellID, techno, damage);
-					techno->Take_Damage(damage, 0, Rule->VeinholeWarhead);
+					int bite = Absorb_Bite(rules, techno);
+					if (bite > 0) {
+						Veinhole_Drained(monster->CellID, techno, bite);
+						techno->Take_Damage(bite, 0, Rule->VeinholeWarhead);
+					}
 				}
 				object = next;
 			}
@@ -1188,7 +1240,7 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 		}
 	}
 	if (rules.AbsorbDamage > 0 && Frame % 2 == 0) {
-		Drain_Body(monster, rules.AbsorbDamage);
+		Drain_Body(monster, rules);
 	}
 	Promote(monster, data);
 
