@@ -2185,6 +2185,21 @@ static void Char_Vein(CellClass const & cell, Rect const & cliprect, int walls, 
 }
 
 
+// Smooth noise 0..1 over map pixels: hashed corners of a grid of the given size, blended in between.
+static double Smooth_Noise(int seed, int mx, int my, int size)
+{
+	int const gx = (int)std::floor(double(mx) / size);
+	int const gy = (int)std::floor(double(my) / size);
+	double const fx = double(mx) / size - gx;
+	double const fy = double(my) / size - gy;
+	double const sx = fx * fx * (3 - 2 * fx);
+	double const sy = fy * fy * (3 - 2 * fy);
+	double const top = Hash_Fraction(seed, gx, gy, 0) * (1 - sx) + Hash_Fraction(seed, gx + 1, gy, 0) * sx;
+	double const bottom = Hash_Fraction(seed, gx, gy + 1, 0) * (1 - sx) + Hash_Fraction(seed, gx + 1, gy + 1, 0) * sx;
+	return(top * (1 - sy) + bottom * sy);
+}
+
+
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
 	if (TacticalMap != nullptr && LogicalSurface != nullptr && LogicalSurface->Bytes_Per_Pixel() == 2 && !Charred().empty()) {
@@ -2245,7 +2260,7 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count() && !sucking; i++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
 		if (!monster->IsDead && Veinhole_Level(monster) >= 3 && !Is_Closed(monster) &&
-			abs(monster->CellID.X - cell.CellID.X) <= 3 && abs(monster->CellID.Y - cell.CellID.Y) <= 3) {
+			abs(monster->CellID.X - cell.CellID.X) <= 5 && abs(monster->CellID.Y - cell.CellID.Y) <= 5) {
 			glow = monster;
 		}
 	}
@@ -2295,7 +2310,9 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			if (glow != nullptr) {
 				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
-				zone = std::clamp((3.6 - std::max(std::abs(gx), std::abs(gy))) / 1.1, 0.0, 1.0);
+				// A round zone with a ragged edge that wanders in and out, so it never shows the square of the cells.
+				double const edge = 3.5 + 1.7 * (Smooth_Noise(21, mx, my, 44) - 0.5) + 0.7 * (Smooth_Noise(22, mx, my, 15) - 0.5);
+				zone = std::clamp((edge - std::sqrt(gx * gx + gy * gy)) / 1.1, 0.0, 1.0);
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && Veinhole_Level(hole) == 2)) {
 				// A red haze over the bare ground of the zone, in fine dark red grains.
