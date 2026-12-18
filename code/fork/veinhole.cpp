@@ -607,11 +607,11 @@ bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell)
 	if (found != Under().end()) {
 		return(found->second == Pack_Cell(monster->CellID));
 	}
-	if (!Veinhole_May_Grow_Under(cell) || !Veinhole_May_Grow(monster)) {
+	// Veins under Tiberium do not count toward the monster's limit, so whole fields can be covered.
+	if (!Veinhole_May_Grow_Under(cell) || Is_Closed(monster)) {
 		return(false);
 	}
 	Under()[packed] = Pack_Cell(monster->CellID);
-	monster->VeinCount++;
 	int const index = Map_Cell_Index(cell);
 	if (monster->GrowthState != nullptr && index >= 0 && index < Map_Cell_Count()) {
 		monster->GrowthState[index] = true;
@@ -1009,7 +1009,6 @@ void Veinhole_Cut_Veins(Cell const & cell)
 		Under().erase(under);
 		Red_Progress().erase(Pack_Cell(cell));
 		if (owner != nullptr) {
-			owner->VeinCount = std::max(0, owner->VeinCount - 1);
 			owner->Requeue_Growth_At(cell);
 		}
 		Dirty_Cell(cell);
@@ -1270,13 +1269,66 @@ static void Update_Under(void)
 		entry = Under().erase(entry);
 		if (cellptr.Overlay == OVERLAY_NONE && cellptr.Can_Place_Veins()) {
 			cellptr.Place_Veins();
-			if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
-				owner->VeinCount = std::max(0, owner->VeinCount - 1);
+			if (cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+				owner->VeinCount++;
 			}
-		} else {
-			owner->VeinCount = std::max(0, owner->VeinCount - 1);
 		}
 		Dirty_Cell(cell);
+	}
+}
+
+
+// Grows veins under the Tiberium cells that touch a monster's veins, a few cells per monster each step, so that
+// fields next to the veins are covered first and whole, whatever the monster's vein limit.
+static void Spread_Under(void)
+{
+	static int const PER_STEP = 2;
+	if (!General.VeinsTouchTiberium || !Scen->IsVeinGrowth || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
+		return;
+	}
+	int const count = VeinholeMonsterClass::VeinholeMonsters.Count();
+	std::vector<std::vector<Cell>> candidates(count);
+	Map.Reset_Iterator();
+	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+		if (cellptr->Overlay == OVERLAY_NONE || !Veinhole_May_Grow_Under(cellptr->CellID)) {
+			continue;
+		}
+		for (int side = 0; side < 4; side++) {
+			Cell const adjacent = Adjacent_Cell(cellptr->CellID, FacingType(FACING_N + side * 2));
+			if (!Map.In_Local_Radar(adjacent)) {
+				continue;
+			}
+			CellClass const & adjptr = Map[adjacent];
+			if (abs(adjptr.Height - cellptr->Height) >= 2) {
+				continue;
+			}
+			bool const solid = (adjptr.Overlay == OVERLAY_VEINS && adjptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) || Veinhole_Vein_Under(adjptr);
+			int const index = Map_Cell_Index(adjacent);
+			if (!solid || index < 0 || index >= Map_Cell_Count()) {
+				continue;
+			}
+			int found = -1;
+			for (int i = 0; i < count; i++) {
+				VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+				if (!monster->IsDead && monster->GrowthState != nullptr && monster->GrowthState[index]) {
+					found = i;
+					break;
+				}
+			}
+			if (found >= 0) {
+				candidates[found].push_back(cellptr->CellID);
+				break;
+			}
+		}
+	}
+	for (int i = 0; i < count; i++) {
+		std::vector<Cell> & list = candidates[i];
+		for (int grown = 0; grown < PER_STEP && !list.empty(); grown++) {
+			int const pick = abs(Scen->RandomNumber()) % (int)list.size();
+			Veinhole_Grow_Under(VeinholeMonsterClass::VeinholeMonsters[i], list[pick]);
+			list[pick] = list.back();
+			list.pop_back();
+		}
 	}
 }
 
@@ -1310,6 +1362,7 @@ void Veinhole_Update_Buildings(void)
 		return;
 	}
 	Update_Under();
+	Spread_Under();
 	Update_Firestorm();
 	Update_Red_Tiberium();
 	int const full = Entwine_Full();
