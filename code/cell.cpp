@@ -2365,6 +2365,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 		} else {
 			Draw_Shape(*LogicalSurface, *scheme->Converter, tibshape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, NORMAL_LIGHT);
 		}
+		Veinhole_Tint_Turning(*this, cliprect);
 	} else if (otype->IsWall) {
 		Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_90DEG, Brightness);
 	} else if (otype->HeapID == OVERLAY_VEINS) {

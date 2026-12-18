@@ -1143,13 +1143,13 @@ static void Update_Red_Under(void)
 			continue;
 		}
 		int & time = progress[entry.first];
-		int const before = time * 3 / limit;
+		int const before = time * 24 / limit;
 		time += ENTWINE_STEP;
 		if (time >= limit) {
 			Turn_Red(cell);
 			progress.erase(entry.first);
 			Dirty_Cell(cell);
-		} else if (time * 3 / limit != before) {
+		} else if (time * 24 / limit != before) {
 			Dirty_Cell(cell);
 		}
 	}
@@ -1911,21 +1911,8 @@ static void Draw_Entwine(Rect const & cliprect, BuildingClass const * building, 
 
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original)
 {
-	if (Red_Progress().empty()) {
-		return(original);
-	}
-	auto const found = Red_Progress().find(Pack_Cell(cell.CellID));
-	if (found == Red_Progress().end()) {
-		return(original);
-	}
-	int const stage = found->second * 3 / std::max(1, General.RedTime * TICKS_PER_SECOND);
-	if (stage <= 0) {
-		return(original);
-	}
-	bool const blue = original != nullptr && original->Name != nullptr && strstr(original->Name, "Blue") != nullptr;
-	static char const * const steps[2][2] = {{"Gold", "DarkOrange"}, {"Purple", "Magenta"}};
-	ColorScheme * scheme = Fetch_Scheme_By_Name(steps[blue ? 1 : 0][std::min(stage, 2) - 1], NUM_INTENSITY_LEVELS);
-	return(scheme != nullptr ? scheme : original);
+	(void)cell;
+	return(original);
 }
 
 
@@ -2734,4 +2721,82 @@ void Veinhole_Post_Load(void)
 		TerrainType const type = level.TypeName.empty() ? TERRAIN_NONE : TerrainTypeClass::From_Name(level.TypeName.c_str());
 		level.Type = type != TERRAIN_NONE ? TerrainTypes[type] : nullptr;
 	}
+}
+
+
+// Crystals over veins of the last level turn red one by one: each first dulls (green to olive, blue to violet),
+// then darkens to blood red and at last glows the red of the new Tiberium.
+void Veinhole_Tint_Turning(CellClass const & cell, Rect const & cliprect)
+{
+	if (Red_Progress().empty() || TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	auto const found = Red_Progress().find(Pack_Cell(cell.CellID));
+	if (found == Red_Progress().end()) {
+		return;
+	}
+	double const progress = std::clamp(double(found->second) / std::max(1, General.RedTime * TICKS_PER_SECOND), 0.0, 1.0);
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		return;
+	}
+	center += TacticalRect.Top_Left();
+	Rect const area = Intersect(Intersect(Rect(center.X - 26, center.Y - 34, 52, 48), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = area.Y; y < area.Y + area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + y * stride);
+		for (int x = area.X; x < area.X + area.Width; x++) {
+			// Only the crystals standing on this cell: the column of the diamond, up to their height.
+			int const dx = x - center.X;
+			int const dy = y - center.Y;
+			if (abs(dx) / 24.0 + std::max(0, dy) / 12.0 > 1.0 || dy < -34 + abs(dx) / 2) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+			int const r = rgb.Get_Red();
+			int const g = rgb.Get_Green();
+			int const b = rgb.Get_Blue();
+			bool const green = g > r + 18 && g > b + 8;
+			bool const blue = b > r + 18 && b + 10 > g;
+			if (!green && !blue) {
+				continue;
+			}
+			// Each crystal, a small block of map pixels, has its own moment to turn.
+			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
+			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
+			double const start = Hash_Fraction(41, mx / 6, my / 5, 0) * 0.65;
+			double const stage = std::clamp((progress - start) / 0.35, 0.0, 1.0);
+			if (stage <= 0) {
+				continue;
+			}
+			int const lit = std::max({r, g, b});
+			int nr, ng, nb;
+			if (stage < 0.34) {
+				double const t = stage / 0.34;
+				int const dr = blue ? int(lit * 0.62 + 18) : int(lit * 0.58 + 10);
+				int const dg = blue ? int(lit * 0.36) : int(lit * 0.66 + 6);
+				int const db = blue ? int(lit * 0.78 + 12) : int(lit * 0.26);
+				nr = int(r + (dr - r) * t);
+				ng = int(g + (dg - g) * t);
+				nb = int(b + (db - b) * t);
+			} else if (stage < 0.7) {
+				nr = int(lit * 0.72 + 14);
+				ng = int(lit * 0.2);
+				nb = int(lit * 0.18);
+			} else {
+				nr = std::min(255, int(lit * 1.05 + 30));
+				ng = int(lit * 0.3);
+				nb = int(lit * 0.24);
+			}
+			row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(nr, ng, nb);
+		}
+	}
+	LogicalSurface->Unlock();
 }

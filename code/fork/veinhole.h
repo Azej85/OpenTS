@@ -107,6 +107,7 @@ bool Veinhole_In_Pit(Cell const & cell);
 
 // Color scheme for the crystals of a cell that is turning red under veins of the last level.
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original);
+void Veinhole_Tint_Turning(CellClass const & cell, Rect const & cliprect);
 
 
 // Selling: a refinery takes the load of a vein harvester and pays Ext.VeinPrice= per load unit.
