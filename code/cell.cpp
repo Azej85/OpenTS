@@ -2293,7 +2293,8 @@ void CellClass::Draw_Under_Veins(Point2D const & xpoint, Rect const & cliprect)
 	if (veins == NULL) {
 		return;
 	}
-	Point2D point = Overlay_Draw_Offset() + xpoint;
+	// A tree cell has no overlay of its own, so its veins sit where vein overlays do.
+	Point2D point = (Overlay == OVERLAY_NONE ? Point2D(ISO_TILE_PIXEL_W / 2, ISO_TILE_PIXEL_H / 2 - 12 + TacticalRect.Y - LEVEL_PIXEL_H_1 * Height) : Overlay_Draw_Offset()) + xpoint;
 	int yoffset = LEVEL_PIXEL_H_1 * Height;
 	point -= cliprect.Top_Left();
 	Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, veins, OVERLAYDATA_FIRST_SOLID_VEIN + (CellID.X + CellID.Y) % 3, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);

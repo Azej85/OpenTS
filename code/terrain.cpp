@@ -439,6 +439,13 @@ void TerrainClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 		if (!Is_Animating()) {
 			flags = ShapeFlags_Type(flags | SHAPE_ZWRITE);
 		}
+		// A tree taken by the veins stands on veins of its own cell.
+		if (Class->IsTiberiumSpawn && cellptr.Overlay == OVERLAY_NONE && Veinhole_Vein_Under(cellptr)) {
+			Point2D cellpoint;
+			TacticalMap->Coord_To_Pixel(Coord_Whole(cell), cellpoint);
+			cellpoint.X += ISO_TILE_PIXEL_W / -2;
+			cellptr.Draw_Under_Veins(cellpoint, cliprect);
+		}
 		std::vector<unsigned short> before;
 		Rect const area = Veinhole_Tree_Begin(drawpoint, shapedata->Get_Width(), shapedata->Get_Height(), cliprect, before);
 		Draw_Shape(*LogicalSurface, *drawer, shapedata, shapenum, drawpoint, cliprect, flags, NULL, zadjust - 12, ZGRAD_90DEG, tint);

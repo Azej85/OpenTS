@@ -30,6 +30,8 @@
 #include "infantry.h"
 #include "overlay.h"
 #include "unit.h"
+#include "terrain.h"
+#include "terrtype.h"
 #include "unittype.h"
 #include "infatype.h"
 #include "particle.h"
@@ -532,7 +534,11 @@ static VeinholeMonsterClass * Under_Owner(int packed_owner)
 
 bool Veinhole_Vein_Under(CellClass const & cell)
 {
-	return(!Under().empty() && Under().count(Pack_Cell(cell.CellID)) != 0);
+	if (!Under().empty() && Under().count(Pack_Cell(cell.CellID)) != 0) {
+		return(true);
+	}
+	TerrainClass const * tree = VeinholeMonsterClass::VeinholeMonsters.Count() > 0 ? cell.Cell_Terrain() : nullptr;
+	return(tree != nullptr && tree->Class->IsTiberiumSpawn && Veinhole_Tree_Infested(cell.CellID));
 }
 
 
@@ -1355,92 +1361,31 @@ void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & be
 		}
 	}
 
-	// Veins climbing the trunk: each strand starts at the foot and winds up a part of the trunk.
+	// Veins wrap round the foot of the trunk: slanted bands that climb a third of the tree and thin out upwards.
 	int const reach = bottom - top;
-	std::vector<unsigned char> vein(size_t(area.Width) * area.Height, 0);
-	for (int strand = 0; strand < 2; strand++) {
-		double const side = (strand * 2 - 1) * 0.55 + (Hash_Fraction(61, cell.X, cell.Y, strand) - 0.5) * 0.25;
-		double const length = reach * (0.3 + 0.2 * Hash_Fraction(62, cell.X, cell.Y, strand));
-		double const phase = Hash_Fraction(63, cell.X, cell.Y, strand) * 6.28;
-		for (int up = 0; up < length; up++) {
-			int const y = bottom - up;
-			if (middle[y] < 0) {
-				continue;
-			}
-			double const fade = 1.0 - up / length;
-			double const x = middle[y] + half[y] * (side * (0.4 + 0.6 * fade) + 0.35 * sin(up * 0.3 + phase));
-			int const ix = int(floor(x + 0.5));
-			// A one pixel vein with a dark edge on its shaded side, thinning out as it climbs.
-			for (int dx = 0; dx <= 1; dx++) {
-				if (tree(ix + dx, y) && (dx == 0 || (fade > 0.6 && half[y] > 2))) {
-					unsigned char & mark = vein[size_t(y) * area.Width + ix + dx];
-					mark = std::max<unsigned char>(mark, dx == 0 ? 2 : 1);
-				}
-			}
+	int const height = std::max(4, reach * 2 / 5);
+	double const offset = Hash_Fraction(61, cell.X, cell.Y, 0) * 6.0;
+	for (int up = 0; up < height; up++) {
+		int const y = bottom - up;
+		if (middle[y] < 0) {
+			continue;
 		}
-	}
-
-	for (int y = top; y <= bottom; y++) {
+		double const fade = 1.0 - double(up) / height;
+		// Bands lie closer together at the foot, so the trunk is held tight there and loosely higher up.
+		double const period = 4.0 + 4.0 * (1.0 - fade);
 		for (int x = 0; x < area.Width; x++) {
 			if (!tree(x, y)) {
 				continue;
 			}
+			double const across = (x - middle[y]) / std::max(1.0, half[y]);
+			double const band = fmod(up + across * 2.2 + offset + 100.0, period);
 			unsigned short & color = pixel(x, y);
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(color);
-			int const r = rgb.Get_Red();
-			int const g = rgb.Get_Green();
-			int const b = rgb.Get_Blue();
-			int const lit = std::max({r, g, b});
-			unsigned char const mark = vein[size_t(y) * area.Width + x];
-			if (mark == 2) {
+			int const lit = std::max({rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()});
+			if (band < 1.8 && (up < 2 || Hash_Fraction(62, x, y, cell.X) < 0.75 + 0.25 * fade)) {
 				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 150 + lit / 2), std::min(255, 60 + lit * 2 / 5), lit / 10);
-			} else if (mark == 1) {
+			} else if (band < 2.5 && fade > 0.3) {
 				color = (unsigned short)DSurface::Build_Hicolor_Pixel(90 + lit / 4, 28 + lit / 8, 8);
-			} else if ((g > r + 18 && g > b + 8) || (b > r + 18 && b + 10 > g)) {
-				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, int(lit * 1.05 + 30)), int(lit * 0.3), int(lit * 0.24));
-			}
-		}
-	}
-
-	// A cluster of red crystals sprouts around the crown, wider than the tree's top.
-	double crown_x = 0;
-	int crown_rows = 0;
-	for (int y = top; y < top + reach / 3; y++) {
-		for (int x = 0; x < area.Width; x++) {
-			if (tree(x, y)) {
-				crown_x += x;
-				crown_rows++;
-			}
-		}
-	}
-	crown_x = crown_rows > 0 ? crown_x / crown_rows : area.Width / 2.0;
-	double const crown_y = top + reach * 0.3;
-	auto const put = [&](int x, int y, int r, int g, int b) {
-		if (x >= 0 && y >= 0 && x < area.Width && y < area.Height) {
-			pixel(x, y) = (unsigned short)DSurface::Build_Hicolor_Pixel(r, g, b);
-			Drawn_Terrain().back().Mask[size_t(y) * area.Width + x] = 1;
-		}
-	};
-	// Dark outlines first, then the bright bodies, so neighbouring crystals keep their shine.
-	for (int pass = 0; pass < 2; pass++) {
-		for (int crystal = 0; crystal < 10; crystal++) {
-			double const angle = (crystal + Hash_Fraction(64 + crystal * 13, cell.X * 7 + crystal, cell.Y * 5, crystal * 31) * 0.6) * 6.28 / 10;
-			double const spread = 0.45 + 0.55 * Hash_Fraction(65 + crystal * 17, cell.Y * 3, cell.X + crystal * 11, crystal);
-			int const cx = int(crown_x + cos(angle) * spread * 7);
-			int const cy = int(crown_y + sin(angle) * spread * 5);
-			int const tall = 3 + int(Hash_Fraction(66 + crystal * 19, cell.X, crystal * 23, cell.Y) * 2);
-			for (int step = 0; step < tall; step++) {
-				int const y = cy - step;
-				if (pass == 0) {
-					put(cx - 1, y, 60, 6, 8);
-					put(cx + 1, y, 60, 6, 8);
-					if (step == tall - 1) {
-						put(cx, y - 1, 60, 6, 8);
-					}
-				} else {
-					int const shine = step * 255 / std::max(1, tall - 1);
-					put(cx, y, std::min(255, 170 + shine / 3), 30 + shine / 4, 30 + shine / 5);
-				}
 			}
 		}
 	}
