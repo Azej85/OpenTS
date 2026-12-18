@@ -2210,9 +2210,9 @@ static std::unordered_map<int, CrushData> & Crushed(void)
 }
 
 
-// Crushed veins lie as grit for twenty seconds; the dust hangs in the air for the first six.
+// Crushed veins lie as grit for twenty seconds; the dust hangs on a while after the wave itself fades.
 static constexpr int CRUSH_TIME = TICKS_PER_SECOND * 20;
-static constexpr int CRUSH_DUST = TICKS_PER_SECOND * 6;
+static constexpr int CRUSH_DUST = TICKS_PER_SECOND * 12;
 
 
 // The straight scar a sonic wave leaves: the wave that cuts it, its line and the frame it last cut.
@@ -2491,13 +2491,18 @@ void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect 
 	}
 	if (DustShape != nullptr && age < CRUSH_DUST) {
 		int const frame = age * 10 / CRUSH_DUST;
-		Point2D const above = point - Point2D(0, 6);
+		// The cloud's art sits high in its frame; lowered, the dust hangs over the scar itself and stays inside it.
+		Point2D const above = point + Point2D(0, 14);
 		ShapeFlags_Type const haze = ShapeFlags_Type(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_TRANSLUCENT50);
+		bool const clip = Keep_Scar_Pixels(cell, cliprect, false);
 		if (crush.Veins) {
 			Draw_Shape(*LogicalSurface, *dirt, (ShapeSet const *)DustShape, frame, above, cliprect, haze, 0, 0, ZGRAD_GROUND, cell.TileBrightness);
 		}
 		if (crystal != nullptr) {
 			Draw_Shape(*LogicalSurface, *crystal, (ShapeSet const *)DustShape, 10 + frame, above, cliprect, haze, 0, 0, ZGRAD_GROUND, cell.TileBrightness);
+		}
+		if (clip) {
+			Restore_Kept_Pixels();
 		}
 	}
 }
