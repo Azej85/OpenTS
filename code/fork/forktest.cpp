@@ -316,6 +316,18 @@ namespace
 		} else if (what == "entwineall") {
 			// Sets every building's entwining to the percent given, to show the look without waiting for the veins.
 			Veinhole_Test_Entwine(std::atoi(arg(1).c_str()));
+		} else if (what == "veinreport") {
+			Veinhole_Test_Report();
+		} else if (what == "store") {
+			// Puts N bails of the first Tiberium into the store of building X, as a harvester would.
+			BuildingClass * building = dynamic_cast<BuildingClass *>(Find(arg(1)));
+			ok = building != NULL;
+			if (ok) {
+				int const amount = building->Storage.Increase_Amount(std::atoi(arg(2).c_str()), 0);
+				building->House->Tiberium.Increase_Amount(amount, 0);
+				DebugString("FTEST f=%d store %s +%d total=%d house=%d\n", frame, arg(1).c_str(), amount,
+					building->Storage.Get_Total_Amount(), building->House->Tiberium.Get_Total_Amount());
+			}
 		} else if (what == "hovercell") {
 			// Logs the action and cursor the unit would get over cell X,Y; "click" as the fifth argument also gives the order.
 			TechnoClass * unit = Find(arg(1));

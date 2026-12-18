@@ -123,6 +123,12 @@ struct VeinholeGeneral
 	// Frames between two bites of Tiberium.
 	int FeedRate = 45;
 
+	// Credits of Tiberium eaten that let the veins grow one cell past the limit of the level; 0 keeps the limit fixed.
+	int FoodPerVein = 25;
+
+	// Bails a monster sucks from the store of an entwined silo or refinery at every bite.
+	int SiloBite = 4;
+
 	// Frames between two self repairs of one percent of full strength; 0 turns self repair off.
 	int HealRate = 90;
 
@@ -198,6 +204,9 @@ struct VeinholeData
 	int Food = 0;
 	int LevelFrame = 0;
 
+	// Credits worth of Tiberium eaten in all; every bit of it lets the veins grow past the limit of the level.
+	int Grown = 0;
+
 	int NextFeed = 0;
 	int NextHeal = 0;
 
@@ -219,11 +228,22 @@ struct VeinholeData
 	// Fields the monster sucks from through the veins under them: the middle of each, in cells times 16, and
 	// its Tiberium. Worked out again every few frames and not saved.
 	std::vector<std::array<int, 3>> Fields;
+
+	// Entwined silos and refineries the monster sucks from, the same way; not saved.
+	std::vector<std::array<int, 3>> Silos;
 };
 
 
 // Set by the test hook at full entwining: every building is held as if veins stood under it.
 static bool TestHold = false;
+
+
+// Frame the player was last told a monster drains his Tiberium stores.
+static int & Store_Warned(void)
+{
+	static int frame = -100000;
+	return(frame);
+}
 
 
 // How far veins have entwined a building, in frames; the building stops working at the full entwine time.
@@ -327,6 +347,8 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		}
 	}
 	General.FeedRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeFeedRate"), General.FeedRate));
+	General.FoodPerVein = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeFoodPerVein"), General.FoodPerVein));
+	General.SiloBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeSiloBite"), General.SiloBite));
 	General.HealRate = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeHealRate"), General.HealRate));
 	General.KillHeal = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeKillHeal"), General.KillHeal), 0, 100);
 	General.TentacleRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRange"), General.TentacleRange), 0, 10);
@@ -563,12 +585,25 @@ bool Veinhole_May_Grow_Under(Cell const & cell)
 }
 
 
+// Vein cells the monster may own: what its level grows by itself, and one more for every bit of Tiberium it ate.
+static int Vein_Limit(VeinholeMonsterClass const * monster)
+{
+	int const limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
+	if (limit <= 0 || General.FoodPerVein <= 0) {
+		return(limit);
+	}
+	VeinholeData const * data = Monsters().Find(monster);
+	int const extra = data != nullptr ? data->Grown / General.FoodPerVein : 0;
+	return(std::min(limit + extra, Rule->MaxVeinholeGrowth - 100));
+}
+
+
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 {
 	if (Is_Closed(monster)) {
 		return(false);
 	}
-	int const limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
+	int const limit = Vein_Limit(monster);
 	if (limit <= 0) {
 		return(monster->GrowthCount <= Rule->MaxVeinholeGrowth - 40 && monster->VeinCount <= Rule->MaxVeinholeGrowth - 100);
 	}
@@ -578,7 +613,7 @@ bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 
 int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 {
-	int const limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
+	int const limit = Vein_Limit(monster);
 	// The queue also holds cells that never mature, so it needs room beyond the vein limit itself.
 	return(limit <= 0 ? Rule->MaxVeinholeGrowth : std::min(limit * 2, Rule->MaxVeinholeGrowth));
 }
@@ -715,6 +750,7 @@ static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
 	CellClass & cellptr = Map[cell];
 	TiberiumType const type = cellptr.Tiberium_Type_Here();
 	data.Food += Tiberiums[type]->CreditValue;
+	data.Grown += Tiberiums[type]->CreditValue;
 	data.FeedFrom = Pack_Cell(cell);
 	data.FeedType = type;
 	data.FeedUntil = Frame + General.FeedRate + TICKS_PER_SECOND * 2;
@@ -2335,12 +2371,14 @@ static void Dirty_Feeding(void)
 			TacticalMap->Coord_To_Pixel(monster->Center_Coord(), c);
 			TacticalMap->Register_Dirty_Area(Rect(c.X - 84, c.Y - 76, 168, 120) - TacticalRect.Top_Left());
 		}
-		if (monster->IsDead || data.Fields.empty() || !Rules_For(Veinhole_Level(monster)).EatsTiberium) {
+		if (monster->IsDead || ((data.Fields.empty() || !Rules_For(Veinhole_Level(monster)).EatsTiberium) && data.Silos.empty())) {
 			return;
 		}
 		Point2D b;
 		TacticalMap->Coord_To_Pixel(Coord(monster->CellID, Map.Get_Height_GL(Coord(monster->CellID, 0))), b);
-		for (std::array<int, 3> const & field : data.Fields) {
+		std::vector<std::array<int, 3>> all = data.Fields;
+		all.insert(all.end(), data.Silos.begin(), data.Silos.end());
+		for (std::array<int, 3> const & field : all) {
 			Cell const from(short(field[0] / 16), short(field[1] / 16));
 			Point2D a;
 			TacticalMap->Coord_To_Pixel(Coord(from, Map.Get_Height_GL(Coord(from, 0))), a);
@@ -2349,6 +2387,51 @@ static void Dirty_Feeding(void)
 			TacticalMap->Register_Dirty_Area(area - TacticalRect.Top_Left());
 		}
 	});
+}
+
+
+// A monster whose veins hold a silo or refinery sucks the Tiberium stored in it, which feeds it as a field would.
+static void Feed_On_Store(BuildingClass * building, int full)
+{
+	EntwineData const * entwine = Entwined().Find(building);
+	if (entwine == nullptr || entwine->Progress < full || General.SiloBite <= 0 || building->Storage.Get_Total_Amount() <= 0) {
+		return;
+	}
+	VeinholeMonsterClass * owner = nullptr;
+	Cell const origin = building->Get_Cell();
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL && owner == nullptr; list++) {
+		if (Is_Entwining_Vein(origin + *list)) {
+			owner = VeinholeMonsterClass::Get_Vein_Owner_At(origin + *list);
+		}
+	}
+	if (owner == nullptr || owner->IsDead || Is_Closed(owner)) {
+		return;
+	}
+	int const slot = building->Storage.First_Used_Slot();
+	if (slot < 0 || slot >= Tiberiums.Count()) {
+		return;
+	}
+	VeinholeData & data = Monsters().Fetch(owner);
+	Coord const center = building->Center_Coord();
+	data.Silos.push_back({int(center.X * 16 / CELL_LEPTON_W), int(center.Y * 16 / CELL_LEPTON_H), slot});
+	if (Frame % General.FeedRate >= ENTWINE_STEP) {
+		return;
+	}
+	HouseClass * house = building->House;
+	int const amount = building->Storage.Decrease_Amount(General.SiloBite, slot);
+	house->Tiberium.Decrease_Amount(amount, slot);
+	// The silo shows how full it is, so it is drawn again.
+	building->Mark(MARK_CHANGE);
+	int const value = amount * Tiberiums[slot]->CreditValue;
+	data.Food += value;
+	data.Grown += value;
+	DebugString("VEINHOLE %d,%d ate %d from the store of %s\n", owner->CellID.X, owner->CellID.Y, value, (char const *)building->Class->IniName);
+	if (house == PlayerPtr && value > 0 && Frame - Store_Warned() > TICKS_PER_MINUTE) {
+		Store_Warned() = Frame;
+		Session.Messages.Add_Message(NULL, 0, "Tiberium stores draining.", PlayerPtr->Scheme,
+			TextPrintType(TPF_6PT_GRAD | TPF_USE_GRAD_PAL | TPF_FULLSHADOW), 1200);
+		Submit_Radar_Event(RADAREVENT_ENEMY_SENSED, building->Get_Cell());
+	}
 }
 
 
@@ -2367,11 +2450,15 @@ void Veinhole_Update_Buildings(void)
 	Update_Severed();
 	Update_Red_Tiberium();
 	int const full = Entwine_Full();
+	Monsters().For_Each([](AbstractClass *, VeinholeData & data) {
+		data.Silos.clear();
+	});
 	for (int index = 0; index < Buildings.Count(); index++) {
 		BuildingClass * building = Buildings[index];
 		if (building->IsInLimbo || building->Strength <= 0 || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame) {
 			continue;
 		}
+		Feed_On_Store(building, full);
 		int total = 0;
 		int covered = 0;
 		Cell const origin = building->Get_Cell();
@@ -2433,6 +2520,18 @@ void Veinhole_Test_Entwine(int percent)
 	TestHold = percent >= 100;
 	for (int index = 0; index < Buildings.Count(); index++) {
 		Entwined().Fetch(Buildings[index]).Progress = Entwine_Full() * std::clamp(percent, 0, 100) / 100;
+	}
+}
+
+
+void Veinhole_Test_Report(void)
+{
+	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
+		VeinholeData const * data = Monsters().Find(monster);
+		DebugString("VEINHOLE report %d,%d level=%d food=%d grown=%d veins=%d limit=%d silos=%d\n", monster->CellID.X, monster->CellID.Y,
+			Veinhole_Level(monster), data != nullptr ? data->Food : 0, data != nullptr ? data->Grown : 0, monster->VeinCount, Vein_Limit(monster),
+			data != nullptr ? (int)data->Silos.size() : 0);
 	}
 }
 
@@ -2941,7 +3040,7 @@ static void Draw_Corridor(Rect const & cliprect, VeinholeMonsterClass const * mo
 // Whether a monster is sucking Tiberium now: it eats at its level, is open and has veins under a field.
 static bool Is_Sucking(VeinholeMonsterClass const * monster, VeinholeData const & data)
 {
-	return(!monster->IsDead && !Is_Closed(monster) && Rules_For(Veinhole_Level(monster)).EatsTiberium && !data.Fields.empty());
+	return(!monster->IsDead && !Is_Closed(monster) && ((Rules_For(Veinhole_Level(monster)).EatsTiberium && !data.Fields.empty()) || !data.Silos.empty()));
 }
 
 
@@ -2951,7 +3050,9 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 	if (!Is_Sucking(monster, data)) {
 		return;
 	}
-	for (std::array<int, 3> const & field : data.Fields) {
+	std::vector<std::array<int, 3>> all = Rules_For(Veinhole_Level(monster)).EatsTiberium ? data.Fields : std::vector<std::array<int, 3>>();
+	all.insert(all.end(), data.Silos.begin(), data.Silos.end());
+	for (std::array<int, 3> const & field : all) {
 		Cell const cell(short(field[0] / 16), short(field[1] / 16));
 		Point2D pixel;
 		if (field[2] < 0 || field[2] >= Tiberiums.Count() || !TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), pixel)) {
@@ -3662,6 +3763,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.FeedType);
 		s.Serialize(data.FeedUntil);
 		s.Serialize(data.Food);
+		s.Serialize(data.Grown);
 		s.Serialize(data.LevelFrame);
 		s.Serialize(data.NextFeed);
 		s.Serialize(data.NextHeal);

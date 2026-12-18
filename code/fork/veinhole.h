@@ -111,6 +111,8 @@ void Veinhole_Sonic_Clear(Cell const & cell);
 bool Veinhole_Tree_Infested(Cell const & cell);
 // Test hook: sets the entwining of every building to the percent given.
 void Veinhole_Test_Entwine(int percent);
+// Test hook: logs the level, food and vein count of every monster.
+void Veinhole_Test_Report(void);
 // Winds veins over a building: its concrete is overgrown and strands climb its walls from the ground on every side.
 void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect);
 Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect const & cliprect, std::vector<unsigned short> & before);
