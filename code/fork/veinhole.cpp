@@ -1206,6 +1206,8 @@ static void Update_Red_Under(void)
 		int const before = time * 24 / limit;
 		time += ENTWINE_STEP;
 		if (time >= limit) {
+			// The last level digests a field by turning it red: the red is its own flesh, so it grows as if it had eaten it.
+			Monsters().Fetch(owner).Grown += (Map[cell].OverlayData + 1) * Tiberiums[type]->CreditValue;
 			Turn_Red(cell);
 			progress.erase(entry.first);
 			Dirty_Cell(cell);
@@ -2412,8 +2414,12 @@ static void Feed_On_Store(BuildingClass * building, int full)
 		return;
 	}
 	VeinholeData & data = Monsters().Fetch(owner);
-	Coord const center = building->Center_Coord();
-	data.Silos.push_back({int(center.X * 16 / CELL_LEPTON_W), int(center.Y * 16 / CELL_LEPTON_H), slot});
+	// The lower levels suck the store to the mouth; the last one lets it rot red where it lies, which feeds it all the same.
+	bool const sucks = Rules_For(data.Level).EatsTiberium;
+	if (sucks) {
+		Coord const center = building->Center_Coord();
+		data.Silos.push_back({int(center.X * 16 / CELL_LEPTON_W), int(center.Y * 16 / CELL_LEPTON_H), slot});
+	}
 	if (Frame % General.FeedRate >= ENTWINE_STEP) {
 		return;
 	}
@@ -2423,9 +2429,11 @@ static void Feed_On_Store(BuildingClass * building, int full)
 	// The silo shows how full it is, so it is drawn again.
 	building->Mark(MARK_CHANGE);
 	int const value = amount * Tiberiums[slot]->CreditValue;
-	data.Food += value;
+	if (sucks) {
+		data.Food += value;
+	}
 	data.Grown += value;
-	DebugString("VEINHOLE %d,%d ate %d from the store of %s\n", owner->CellID.X, owner->CellID.Y, value, (char const *)building->Class->IniName);
+	DebugString("VEINHOLE %d,%d %s %d of the store of %s\n", owner->CellID.X, owner->CellID.Y, sucks ? "ate" : "rotted", value, (char const *)building->Class->IniName);
 	if (house == PlayerPtr && value > 0 && Frame - Store_Warned() > TICKS_PER_MINUTE) {
 		Store_Warned() = Frame;
 		Session.Messages.Add_Message(NULL, 0, "Tiberium stores draining.", PlayerPtr->Scheme,
