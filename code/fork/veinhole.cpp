@@ -180,6 +180,9 @@ struct VeinholeGeneral
 	// Gas clouds released over the patch when a monster of the last level dies.
 	int DeathGas = 24;
 
+	// Damage per second a tentacle crushes a light vehicle with.
+	int CrushDamage = 40;
+
 	// Veins of the second level and up entwine a building once they cover this percent of its foundation;
 	// after the entwine time in seconds the building stops working.
 	int EntwineShare = 25;
@@ -224,6 +227,13 @@ struct VeinholeGrab
 
 static int const MAX_GRABS = 3;
 
+// A light vehicle a tentacle holds and crushes where it stands; it is too big to drag into the mouth.
+struct VeinholeCrush
+{
+	UnitClass * Victim = nullptr;
+	int Start = 0;
+};
+
 // Frames of a grab: the tentacle reaches, wraps, lays the cocoon down, drags it and swallows it.
 static int const GRAB_REACH = 10;
 static int const GRAB_WRAP = 30;
@@ -236,6 +246,7 @@ struct VeinholeData
 	int Level = 1;
 
 	VeinholeGrab Grabs[MAX_GRABS];
+	VeinholeCrush Crushes[MAX_GRABS];
 	int NextGrab = 0;
 
 	// Credits worth of Tiberium eaten since the monster reached its level, and the frame it did.
@@ -479,6 +490,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.TentacleRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRate"), General.TentacleRate));
 	General.TentacleCount = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacles"), General.TentacleCount), 0, MAX_GRABS);
 	General.DeathGas = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeDeathGas"), General.DeathGas), 0, 200);
+	General.CrushDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeCrushDamage"), General.CrushDamage), 0, 10000);
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEMPTime"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEMPTime")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
@@ -1195,12 +1207,33 @@ static bool Is_Grabbed(InfantryClass const * soldier)
 
 static bool Can_Grab(VeinholeMonsterClass const * monster, InfantryClass const * soldier)
 {
-	if (!Is_Ground_Target(soldier) || soldier->Class->IsTiberiumHeal) {
+	if (!Is_Ground_Target(soldier)) {
 		return(false);
 	}
 	Cell const cell = soldier->Get_Cell();
 	int const reach = General.TentacleRange;
 	return(abs(cell.X - monster->CellID.X) <= reach && abs(cell.Y - monster->CellID.Y) <= reach && !Is_Grabbed(soldier));
+}
+
+
+// Light vehicles on the ground within reach; heavy ones are left to the veins, aircraft are out of reach.
+static bool Can_Crush(VeinholeMonsterClass const * monster, UnitClass const * unit)
+{
+	if (!Is_Ground_Target(unit) || unit->Class->Armor == ARMOR_STEEL || unit->HeightAGL > 5) {
+		return(false);
+	}
+	Cell const cell = unit->Get_Cell();
+	int const reach = General.TentacleRange;
+	if (abs(cell.X - monster->CellID.X) > reach || abs(cell.Y - monster->CellID.Y) > reach) {
+		return(false);
+	}
+	bool held = false;
+	Monsters().For_Each([unit, &held](AbstractClass *, VeinholeData & data) {
+		for (VeinholeCrush const & crush : data.Crushes) {
+			held = held || crush.Victim == unit;
+		}
+	});
+	return(!held);
 }
 
 
@@ -1219,8 +1252,29 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 			free_grab = &grab;
 		}
 	}
-	if (free_grab == nullptr || busy >= General.TentacleCount) {
+	VeinholeCrush * free_crush = nullptr;
+	for (VeinholeCrush & crush : data.Crushes) {
+		if (crush.Victim != nullptr) {
+			busy++;
+		} else if (free_crush == nullptr) {
+			free_crush = &crush;
+		}
+	}
+	if (busy >= General.TentacleCount) {
 		return;
+	}
+	UnitClass * best_unit = nullptr;
+	int best_unit_distance = 0;
+	for (int index = 0; free_crush != nullptr && index < Units.Count(); index++) {
+		UnitClass * unit = Units[index];
+		if (!Can_Crush(monster, unit)) {
+			continue;
+		}
+		int const distance = monster->Distance(unit);
+		if (best_unit == nullptr || distance < best_unit_distance) {
+			best_unit = unit;
+			best_unit_distance = distance;
+		}
 	}
 	InfantryClass * best = nullptr;
 	int best_distance = 0;
@@ -1235,7 +1289,14 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 			best_distance = distance;
 		}
 	}
-	if (best == nullptr) {
+	if (best_unit != nullptr && (best == nullptr || free_grab == nullptr || best_unit_distance < best_distance)) {
+		free_crush->Victim = best_unit;
+		free_crush->Start = Frame;
+		data.NextGrab = Frame + General.TentacleRate;
+		DebugString("VEINHOLE %d,%d crushes %s\n", monster->CellID.X, monster->CellID.Y, (char const *)best_unit->Class->IniName);
+		return;
+	}
+	if (best == nullptr || free_grab == nullptr) {
 		return;
 	}
 	// Stunning detaches the soldier from every holder, so it happens before the grab records it.
@@ -1307,6 +1368,26 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 			delete soldier;
 			int const full = Veinhole_Type(monster)->MaxStrength;
 			monster->Strength = std::min(full, monster->Strength + strength * General.KillHeal / 100);
+		}
+	}
+	for (int index = 0; index < MAX_GRABS; index++) {
+		VeinholeCrush & crush = Monsters().Fetch(monster).Crushes[index];
+		UnitClass * unit = crush.Victim;
+		if (unit == nullptr) {
+			continue;
+		}
+		if (unit->IsInLimbo || unit->Strength <= 0) {
+			crush = VeinholeCrush();
+			continue;
+		}
+		// Held fast: it neither drives off nor fires while the tentacle squeezes it.
+		unit->Assign_Target(nullptr);
+		unit->Assign_Destination(nullptr);
+		unit->Stop_Driver();
+		int const age = Frame - crush.Start;
+		if (age >= GRAB_REACH && (age - GRAB_REACH) % TICKS_PER_SECOND == 0 && General.CrushDamage > 0) {
+			int damage = General.CrushDamage;
+			unit->Take_Damage(damage, 0, Rule->VeinholeWarhead);
 		}
 	}
 }
@@ -3442,6 +3523,11 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 				grab = VeinholeGrab();
 			}
 		}
+		for (VeinholeCrush & crush : data.Crushes) {
+			if (crush.Victim == object) {
+				crush = VeinholeCrush();
+			}
+		}
 	});
 	VeinholeData * data = Monsters().Find(object);
 	if (data != nullptr) {
@@ -3591,6 +3677,9 @@ void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 		for (VeinholeGrab & grab : data->Grabs) {
 			Release(grab);
 		}
+		for (VeinholeCrush & crush : data->Crushes) {
+			crush = VeinholeCrush();
+		}
 	}
 	Veinhole_Death_Gas(monster);
 }
@@ -3602,6 +3691,7 @@ int Veinhole_Grab_Count(VeinholeMonsterClass const * monster)
 	int count = 0;
 	for (int index = 0; data != nullptr && index < MAX_GRABS; index++) {
 		count += data->Grabs[index].Victim != nullptr;
+		count += data->Crushes[index].Victim != nullptr;
 	}
 	return(count);
 }
@@ -3614,6 +3704,11 @@ void Veinhole_Detach_All(AbstractClass const * target, bool)
 			// A wrapped soldier is held in limbo, so it is dropped only when it is deleted.
 			if (grab.Victim == target && !grab.Hidden) {
 				grab = VeinholeGrab();
+			}
+		}
+		for (VeinholeCrush & crush : data.Crushes) {
+			if (crush.Victim == target) {
+				crush = VeinholeCrush();
 			}
 		}
 	});
@@ -4502,6 +4597,35 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 				Draw_Cocoon(cliprect, bx, by, length, radius, tilt, gx, gy, age);
 			}
 		}
+		for (VeinholeCrush const & crush : data->Crushes) {
+			if (crush.Victim == nullptr || crush.Victim->IsInLimbo) {
+				continue;
+			}
+			Point2D hull;
+			if (!TacticalMap->Coord_To_Pixel(crush.Victim->Center_Coord(), hull)) {
+				continue;
+			}
+			double dx = hull.X - center.X;
+			double dy = (hull.Y - center.Y) * 2;
+			double const d = std::max(1.0, std::hypot(dx, dy));
+			dx /= d;
+			dy /= d;
+			double const rootx = center.X + dx * 26;
+			double const rooty = center.Y + dy * 13;
+			int const age = Frame - crush.Start;
+			if (age < GRAB_REACH) {
+				double const t = Smooth(double(age) / GRAB_REACH);
+				Draw_Tentacle(cliprect, rootx, rooty, rootx + (hull.X - rootx) * t, rooty + (hull.Y - rooty) * t);
+				continue;
+			}
+			// Three coils round the hull, each pulled a little in turn as the tentacle squeezes.
+			for (int coil = 0; coil < 3; coil++) {
+				double const phase = (age + coil * 5) * 0.35;
+				double const ox = std::sin(phase + coil * 2.1) * 9;
+				double const oy = (coil - 1) * 5 + std::cos(phase) * 2;
+				Draw_Tentacle(cliprect, rootx, rooty, hull.X + ox, hull.Y + oy);
+			}
+		}
 	}
 }
 
@@ -4580,6 +4704,10 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 			s.Serialize(grab.FeetY);
 			s.Serialize(grab.FeetZ);
 			s.Serialize(grab.Hidden);
+		}
+		for (VeinholeCrush & crush : data.Crushes) {
+			s.Serialize(crush.Victim);
+			s.Serialize(crush.Start);
 		}
 		s.Serialize(data.NextGrab);
 		s.Serialize(data.ClosedUntil);
