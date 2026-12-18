@@ -117,6 +117,9 @@ struct VeinholeLevelRules
 	int HoldSeconds = 0;
 	int FreeSeconds = 0;
 
+	// Seconds between pulls: units made of Tiberium standing idle on its veins slide a cell toward the mouth.
+	int PullSeconds = 0;
+
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
@@ -430,6 +433,12 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeFreeSeconds")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].FreeSeconds = std::clamp(atoi(values[i].c_str()), 0, 60);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePullSeconds"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePullSeconds")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PullSeconds = std::clamp(atoi(values[i].c_str()), 0, 600);
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeProvokes"))) {
@@ -806,6 +815,16 @@ static VeinholeMonsterClass const * Hunter_At(Cell const & cell, bool & in_zone)
 }
 
 
+// Units made of Tiberium are prey on all the veins; around the body every soldier is food.
+static bool Is_Prey(TechnoClass const * victim, bool in_zone, VeinholeLevelRules const & rules)
+{
+	if (victim == nullptr) {
+		return(false);
+	}
+	return(Is_Tiberium_Unit(victim) || (in_zone && rules.ZoneDamage > 0 && victim->RTTI == RTTI_INFANTRY));
+}
+
+
 // What one strike drains from a unit made of Tiberium: away from the body it bites seldom and stops short of killing;
 // in the zone around the body it drains to death.
 static int Absorb_Bite(VeinholeLevelRules const & rules, TechnoClass const * victim, bool in_zone)
@@ -847,11 +866,16 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 	if (Char_Level(cell) > 0.3) {
 		return(0);
 	}
-	// The first two levels draw units made of Tiberium into themselves; the last level leaves them be.
-	if (Is_Tiberium_Unit(victim)) {
+	// The first two levels draw units made of Tiberium into themselves, and soldiers near the body; the last level leaves them be.
+	{
 		bool in_zone = false;
 		VeinholeMonsterClass const * eater = Hunter_At(cell, in_zone);
-		return(eater != nullptr ? Absorb_Bite(Rules_For(Veinhole_Level(eater)), victim, in_zone) : 0);
+		if (eater != nullptr && Is_Prey(victim, in_zone, Rules_For(Veinhole_Level(eater)))) {
+			return(Absorb_Bite(Rules_For(Veinhole_Level(eater)), victim, in_zone));
+		}
+		if (Is_Tiberium_Unit(victim)) {
+			return(0);
+		}
 	}
 	if (General.VeinsHurtOnlyHeavy && victim != nullptr) {
 		if (victim->RTTI != RTTI_UNIT || victim->TClass->Armor != ARMOR_STEEL) {
@@ -969,7 +993,7 @@ static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const 
 			for (ObjectClass * object = Map[cell].Cell_Occupier(); object != nullptr; ) {
 				ObjectClass * next = object->Next;
 				TechnoClass * techno = object->Is_Techno() ? (TechnoClass *)object : nullptr;
-				if (techno != nullptr && Is_Ground_Target(techno) && Is_Tiberium_Unit(techno)) {
+				if (techno != nullptr && Is_Ground_Target(techno) && Is_Prey(techno, true, rules)) {
 					int bite = Absorb_Bite(rules, techno, true);
 					if (bite > 0) {
 						Veinhole_Drained(monster->CellID, techno, bite);
@@ -979,6 +1003,32 @@ static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const 
 				object = next;
 			}
 		}
+	}
+}
+
+
+static void Pull_Prey(VeinholeMonsterClass * monster)
+{
+	auto pull = [monster](FootClass * foot) {
+		if (foot->IsInLimbo || foot->Strength <= 0 || foot->HeightAGL > 5 || foot->NavCom != nullptr || !Is_Tiberium_Unit(foot)) {
+			return;
+		}
+		bool in_zone = false;
+		Cell const cell = foot->Get_Cell();
+		if (Hunter_At(cell, in_zone) != monster || in_zone) {
+			return;
+		}
+		Cell const step((short)(cell.X + (monster->CellID.X > cell.X) - (monster->CellID.X < cell.X)),
+			(short)(cell.Y + (monster->CellID.Y > cell.Y) - (monster->CellID.Y < cell.Y)));
+		foot->Assign_Mission(MISSION_MOVE);
+		foot->Assign_Destination(&Map[step]);
+		DebugString("VEINHOLE pulls %s to %d,%d\n", (char const *)foot->TClass->IniName, step.X, step.Y);
+	};
+	for (int index = 0; index < Infantry.Count(); index++) {
+		pull(Infantry[index]);
+	}
+	for (int index = 0; index < Units.Count(); index++) {
+		pull(Units[index]);
 	}
 }
 
@@ -1296,8 +1346,11 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 			Feed(monster, data);
 		}
 	}
-	if (rules.AbsorbDamage > 0 && Frame % 2 == 0) {
+	if ((rules.AbsorbDamage > 0 || rules.ZoneDamage > 0) && Frame % 2 == 0) {
 		Drain_Body(monster, rules);
+	}
+	if (rules.PullSeconds > 0 && Frame % (rules.PullSeconds * TICKS_PER_SECOND) == 0) {
+		Pull_Prey(monster);
 	}
 	Promote(monster, data);
 
@@ -1326,7 +1379,7 @@ bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
 
 int Veinhole_Speed_Percent(FootClass const * foot)
 {
-	if (foot == nullptr || foot->HeightAGL > 5 || !Is_Tiberium_Unit(foot)) {
+	if (foot == nullptr || foot->HeightAGL > 5) {
 		return(100);
 	}
 	bool in_zone = false;
@@ -1335,23 +1388,27 @@ int Veinhole_Speed_Percent(FootClass const * foot)
 		return(100);
 	}
 	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(owner));
+	if (!Is_Prey(foot, in_zone, rules)) {
+		return(100);
+	}
 	if (in_zone && rules.HoldSeconds > 0) {
 		int const cycle = (rules.HoldSeconds + rules.FreeSeconds) * TICKS_PER_SECOND;
 		if (Frame % cycle < rules.HoldSeconds * TICKS_PER_SECOND) {
 			return(0);
 		}
 	}
-	return(rules.VeinSpeed);
+	return(Is_Tiberium_Unit(foot) ? rules.VeinSpeed : 100);
 }
 
 
 void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage)
 {
-	if (!Is_Tiberium_Unit(victim) || damage <= 0) {
+	if (damage <= 0) {
 		return;
 	}
-	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
-	if (owner == nullptr || owner->IsDead) {
+	bool in_zone = false;
+	VeinholeMonsterClass * owner = const_cast<VeinholeMonsterClass *>(Hunter_At(cell, in_zone));
+	if (owner == nullptr || !Is_Prey(victim, in_zone, Rules_For(Veinhole_Level(owner)))) {
 		return;
 	}
 	// What the veins drain counts as Tiberium eaten, and the veins glow green on the way to the mouth.
