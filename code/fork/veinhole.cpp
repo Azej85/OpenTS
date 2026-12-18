@@ -51,6 +51,7 @@
 #include "overtype.h"
 #include "revent.h"
 #include "weapon.h"
+#include "shapeset.h"
 #include "scenario.h"
 #include "session.h"
 #include "scheme.h"
@@ -1293,6 +1294,167 @@ Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect 
 }
 
 
+// Distance between the two nearest seeds of a jittered grid: small along the borders between seeds, so the
+// borders form a net of strands like the veins on the ground.
+static double Vein_Net(double x, double y)
+{
+	int const gx = int(std::floor(x));
+	int const gy = int(std::floor(y));
+	double first = 9.0;
+	double second = 9.0;
+	for (int dy = -1; dy <= 1; dy++) {
+		for (int dx = -1; dx <= 1; dx++) {
+			double const sx = gx + dx + Hash_Fraction(71, gx + dx, gy + dy, 0);
+			double const sy = gy + dy + Hash_Fraction(72, gx + dx, gy + dy, 0);
+			double const d = std::sqrt((sx - x) * (sx - x) + (sy - y) * (sy - y));
+			if (d < first) {
+				second = first;
+				first = d;
+			} else if (d < second) {
+				second = d;
+			}
+		}
+	}
+	return(second - first);
+}
+
+
+// Opaque pixels of one shape, from its stored rows; a compressed row is a two byte length and then pixels, where a
+// zero is followed by the count of transparent pixels.
+static std::vector<unsigned char> Shape_Mask(ShapeSet const * shapefile, int shapenum, Rect & rect)
+{
+	rect = shapefile->Get_Rect(shapenum);
+	std::vector<unsigned char> mask;
+	unsigned char const * data = (unsigned char const *)shapefile->Get_Data(shapenum);
+	if (data == nullptr || rect.Width <= 0 || rect.Height <= 0) {
+		return(mask);
+	}
+	mask.assign(size_t(rect.Width) * rect.Height, 0);
+	if (!shapefile->Is_RLE_Compressed(shapenum)) {
+		for (size_t at = 0; at < mask.size(); at++) {
+			mask[at] = data[at] != 0;
+		}
+		return(mask);
+	}
+	for (int y = 0; y < rect.Height; y++) {
+		int const length = data[0] | (data[1] << 8);
+		unsigned char const * read = data + 2;
+		unsigned char const * const end = data + length;
+		int x = 0;
+		while (read < end && x < rect.Width) {
+			if (*read == 0) {
+				x += read + 1 < end ? read[1] : rect.Width;
+				read += 2;
+			} else {
+				mask[size_t(y) * rect.Width + x++] = 1;
+				read++;
+			}
+		}
+		data = end;
+	}
+	return(mask);
+}
+
+
+void Veinhole_Building_Entwine(ShapeSet const * shapefile, int shapenum, Point2D const & drawpoint, Rect const & cliprect, int percent)
+{
+	if (percent <= 0 || shapefile == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	Rect shape;
+	std::vector<unsigned char> const mask = Shape_Mask(shapefile, shapenum, shape);
+	if (mask.empty()) {
+		return;
+	}
+	// Screen place of the shape's top left pixel; pattern coordinates are tied to the building, so the veins stay
+	// put while the view scrolls.
+	Point2D const center = drawpoint + TacticalRect.Top_Left();
+	int const left = center.X - shapefile->Get_Width() / 2 + shape.X;
+	int const top = center.Y - shapefile->Get_Height() / 2 + shape.Y;
+	Rect const clip = Intersect(cliprect, LogicalSurface->Get_Rect());
+	auto const body = [&](int x, int y) {
+		return(x >= 0 && y >= 0 && x < shape.Width && y < shape.Height && mask[size_t(y) * shape.Width + x] != 0);
+	};
+	// Reach as a share of the building height in each column: a fifth early on, three quarters when fully taken.
+	double const reach = 0.2 + 0.55 * std::clamp(percent, 0, 100) / 100.0;
+	bool const late = percent >= 45;
+	std::vector<unsigned char> covered(mask.size(), 0);
+	std::vector<int> painted(mask.size(), -1);
+	for (int x = 0; x < shape.Width; x++) {
+		int high = -1;
+		int low = -1;
+		for (int y = 0; y < shape.Height; y++) {
+			if (body(x, y)) {
+				high = high < 0 ? y : high;
+				low = y;
+			}
+		}
+		if (low < 0) {
+			continue;
+		}
+		double const limit = std::max(8.0, (low - high) * reach);
+		for (int y = high; y <= low; y++) {
+			if (!body(x, y)) {
+				continue;
+			}
+			int const lx = x + shape.X + 4096;
+			int const ly = y + shape.Y + 4096;
+			double p = std::pow(std::max(0.0, 1.0 - (low - y) / limit), late ? 0.7 : 1.1);
+			// Patches and tongues rather than an even edge.
+			p *= 0.75 + 0.5 * Hash_Fraction(73, lx / 6, ly / 7, 0);
+			if (Hash_Fraction(74, lx / 2, ly / 2, 0) >= p * 1.6) {
+				continue;
+			}
+			covered[size_t(y) * shape.Width + x] = 1;
+			// Strands are lit a little less towards the foot, as the building around them.
+			double const shade = 0.85 + 0.25 * Hash_Fraction(77, lx / 3, ly / 3, 0);
+			// The net is bent by slow waves and broken in places, so the strands wind like the veins on the ground.
+			double const wx = lx / 10.0 + 0.35 * std::sin(ly * 0.45 + lx * 0.13);
+			double const wy = ly / 5.5 + 0.35 * std::sin(lx * 0.4 - ly * 0.17);
+			double const net = Vein_Net(wx, wy);
+			bool const broken = Hash_Fraction(78, int(std::floor(wx * 2.0)), int(std::floor(wy * 2.0)), 0) < 0.22;
+			if (net < 0.13 && !broken) {
+				double const core = 1.0 - net / 0.13;
+				painted[size_t(y) * shape.Width + x] = DSurface::Build_Hicolor_Pixel(std::min(255, int((214 + 41 * core) * shade)),
+					std::min(255, int((104 + 86 * core) * shade)), std::min(255, int((20 + 50 * core) * shade)));
+			} else if (late && p > 0.55 && Hash_Fraction(75, lx / 2, ly / 2, 1) < 0.6) {
+				// Close to the ground the flesh of the veins fills the gaps between the strands.
+				double const dim = 0.7 * (0.35 + 0.3 * Hash_Fraction(76, lx, ly, 0));
+				painted[size_t(y) * shape.Width + x] = DSurface::Build_Hicolor_Pixel(int(214 * dim), int(104 * dim), int(20 * dim));
+			}
+		}
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = 0; y < shape.Height; y++) {
+		int const sy = top + y;
+		if (sy < clip.Y || sy >= clip.Y + clip.Height) {
+			continue;
+		}
+		for (int x = 0; x < shape.Width; x++) {
+			int const sx = left + x;
+			int color = painted[size_t(y) * shape.Width + x];
+			if (color < 0 || sx < clip.X || sx >= clip.X + clip.Width) {
+				continue;
+			}
+			// A dark rim where the veins end on the bare building.
+			bool const rim = (body(x, y - 1) && !covered[size_t(y - 1) * shape.Width + x])
+				|| (body(x + 1, y) && !covered[size_t(y) * shape.Width + x + 1])
+				|| (body(x - 1, y) && !covered[size_t(y) * shape.Width + x - 1]);
+			if (rim) {
+				RGBClass const c = DSurface::Deconstruct_Hicolor_Pixel((unsigned short)color);
+				color = DSurface::Build_Hicolor_Pixel(c.Get_Red() * 6 / 10, c.Get_Green() * 6 / 10, c.Get_Blue() * 6 / 10);
+			}
+			((unsigned short *)(bits + sy * stride))[sx] = (unsigned short)color;
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
 // A tree taken by the veins: its crystals turn red and veins climb up the lower trunk. Only the pixels the tree
 // itself just drew are touched.
 void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & before, Cell const & cell, bool infested)
@@ -2339,42 +2501,6 @@ static int Vein_Color(int shade)
 }
 
 
-// Draws veins climbing a building from its foundation, up to three quarters of its height when fully entwined.
-static void Draw_Entwine(Rect const & cliprect, BuildingClass const * building, int percent)
-{
-	Cell const origin = building->Get_Cell();
-	int const size = building->Class->Width() + building->Class->Height();
-	double const height = (24 + 12 * size) * 0.75 * percent / 100.0;
-	int const per_cell = 3 + percent / 12;
-	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
-		Cell const cell = origin + *list;
-		Point2D base;
-		if (!TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), base)) {
-			continue;
-		}
-		for (int vein = 0; vein < per_cell; vein++) {
-			unsigned seed = Hash((unsigned)(cell.X * 73856093) ^ (unsigned)(cell.Y * 19349663) ^ (unsigned)(vein * 83492791));
-			double x = base.X + int(seed % 40) - 20;
-			double y = base.Y + int((seed >> 8) % 16) - 8;
-			double const top = y - height * (0.4 + 0.6 * ((seed >> 16) % 100) / 100.0);
-			for (int step = 0; step < 7 && y > top; step++) {
-				seed = Hash(seed);
-				double const nx = x + int(seed % 13) - 6;
-				double const ny = std::max(top, y - 2 - int((seed >> 8) % 6));
-				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y) + 1), Point2D(int(nx), int(ny) + 1), Vein_Color(2));
-				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y)), Point2D(int(nx), int(ny)), Vein_Color((seed >> 16) % 3 == 0 ? 0 : 1));
-				if ((seed >> 20) % 3 == 0) {
-					int const side = (seed >> 24) % 2 == 0 ? -1 : 1;
-					LogicalSurface->Draw_Line(cliprect, Point2D(int(nx), int(ny)), Point2D(int(nx) + side * 5, int(ny) + 2), Vein_Color(1));
-				}
-				x = nx;
-				y = ny;
-			}
-		}
-	}
-}
-
-
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original)
 {
 	(void)cell;
@@ -3077,13 +3203,6 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 	Drawn_Terrain().clear();
 	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
 		return;
-	}
-	for (int index = 0; index < Buildings.Count(); index++) {
-		BuildingClass const * building = Buildings[index];
-		int const percent = Veinhole_Entwine_Percent(building);
-		if (percent > 0 && !building->IsInLimbo && !Map.Is_Fogged(building->Center_Coord())) {
-			Draw_Entwine(cliprect, building, percent);
-		}
 	}
 	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];

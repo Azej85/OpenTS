@@ -22,6 +22,8 @@ class HouseClass;
 #include "point.h"
 #include "rect.h"
 #include <vector>
+
+class ShapeSet;
 class CCINIClass;
 class Cell;
 class ObjectTypeClass;
@@ -94,6 +96,8 @@ void Veinhole_Release_Cell(Cell const & cell);
 void Veinhole_Vein_Reduced(Cell const & cell);
 void Veinhole_Sonic_Clear(Cell const & cell);
 bool Veinhole_Tree_Infested(Cell const & cell);
+// Winds veins over the pixels of a building body shape, thick at the foot and thinning upwards.
+void Veinhole_Building_Entwine(ShapeSet const * shapefile, int shapenum, Point2D const & drawpoint, Rect const & cliprect, int percent);
 Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect const & cliprect, std::vector<unsigned short> & before);
 void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & before, Cell const & cell, bool infested);
 void Veinhole_Vein_Grew(Cell const & cell);
