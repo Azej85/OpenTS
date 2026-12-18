@@ -1383,9 +1383,9 @@ void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & be
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(color);
 			int const lit = std::max({rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()});
 			if (band < 1.8 && (up < 2 || Hash_Fraction(62, x, y, cell.X) < 0.75 + 0.25 * fade)) {
-				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 150 + lit / 2), std::min(255, 60 + lit * 2 / 5), lit / 10);
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 120 + lit / 2), 20 + lit / 8, 16 + lit / 10);
 			} else if (band < 2.5 && fade > 0.3) {
-				color = (unsigned short)DSurface::Build_Hicolor_Pixel(90 + lit / 4, 28 + lit / 8, 8);
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(50 + lit / 6, 10, 8);
 			}
 		}
 	}

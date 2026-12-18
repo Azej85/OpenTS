@@ -426,8 +426,7 @@ void TerrainClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 		ConvertClass * drawer;
 
 		if (Class->IsTiberiumSpawn) {
-			// Tiberium trees are painted in the terrain palette, like every other tree; the unit palette turned their grey trunks orange.
-			drawer = cellptr.Drawer;
+			drawer = TiberiumDrawer;
 			tint = cellptr.Brightness;
 			drawpoint -= Point2D(0,16);
 		} else {
@@ -499,8 +498,7 @@ void TerrainClass::Editor_Draw_It(Point2D const & point, Rect const & cliprect) 
 		ConvertClass * drawer;
 
 		if (Class->IsTiberiumSpawn) {
-			// Tiberium trees are painted in the terrain palette, like every other tree; the unit palette turned their grey trunks orange.
-			drawer = cellptr.Drawer;
+			drawer = TiberiumDrawer;
 			tint = cellptr.Brightness;
 			drawpoint -= Point2D(0,16);
 		} else {
