@@ -2494,13 +2494,6 @@ static unsigned Hash(unsigned value)
 }
 
 
-static int Vein_Color(int shade)
-{
-	static RGBClass const colors[3] = {RGBClass(255, 190, 70), RGBClass(214, 104, 20), RGBClass(60, 12, 2)};
-	return(DSurface::Build_Hicolor_Pixel(colors[std::clamp(shade, 0, 2)]));
-}
-
-
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original)
 {
 	(void)cell;
