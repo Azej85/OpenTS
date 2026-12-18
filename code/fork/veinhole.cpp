@@ -672,30 +672,36 @@ static void Scan_Start_Veins(VeinholeMonsterClass * monster, VeinholeData & data
 }
 
 
-// Eats one bail from the first cell on the list that still has Tiberium; a cell eaten bare opens to the veins.
+// Eats one bail from the fullest cell on the list, so every crystal of a field shrinks evenly as if sucked
+// from below; a cell eaten bare opens to the veins.
 static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
 {
-	while (!data.FeedCells.empty()) {
-		Cell const cell = Unpack(data.FeedCells.front());
-		CellClass & cellptr = Map[cell];
-		TiberiumType const type = cellptr.Tiberium_Type_Here();
-		if (type == TIBERIUM_NONE) {
-			data.FeedCells.erase(data.FeedCells.begin());
-			continue;
-		}
-		data.Food += Tiberiums[type]->CreditValue;
-		data.FeedFrom = Pack_Cell(cell);
-		data.FeedType = type;
-		data.FeedUntil = Frame + General.FeedRate + TICKS_PER_SECOND * 2;
-		cellptr.Reduce_Tiberium(1);
-		if (cellptr.Tiberium_Type_Here() == TIBERIUM_NONE) {
-			data.FeedCells.erase(data.FeedCells.begin());
-			monster->Queue_Growth_At(cell);
-			for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
-				monster->Queue_Growth_At(::Adjacent_Cell(cell, (FacingType)facing));
-			}
-		}
+	data.FeedCells.erase(std::remove_if(data.FeedCells.begin(), data.FeedCells.end(), [](int packed) {
+		return(Map[Unpack(packed)].Tiberium_Type_Here() == TIBERIUM_NONE);
+	}), data.FeedCells.end());
+	if (data.FeedCells.empty()) {
 		return;
+	}
+	auto fullest = data.FeedCells.begin();
+	for (auto entry = data.FeedCells.begin(); entry != data.FeedCells.end(); ++entry) {
+		if (Map[Unpack(*entry)].OverlayData > Map[Unpack(*fullest)].OverlayData) {
+			fullest = entry;
+		}
+	}
+	Cell const cell = Unpack(*fullest);
+	CellClass & cellptr = Map[cell];
+	TiberiumType const type = cellptr.Tiberium_Type_Here();
+	data.Food += Tiberiums[type]->CreditValue;
+	data.FeedFrom = Pack_Cell(cell);
+	data.FeedType = type;
+	data.FeedUntil = Frame + General.FeedRate + TICKS_PER_SECOND * 2;
+	cellptr.Reduce_Tiberium(1);
+	if (cellptr.Tiberium_Type_Here() == TIBERIUM_NONE) {
+		data.FeedCells.erase(fullest);
+		monster->Queue_Growth_At(cell);
+		for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+			monster->Queue_Growth_At(::Adjacent_Cell(cell, (FacingType)facing));
+		}
 	}
 }
 
@@ -2234,6 +2240,20 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	if (!sucking && !red) {
 		return;
 	}
+	// The last level glows red over its whole 7x7 tentacle zone, strongest near the body and fading at the edge.
+	VeinholeMonsterClass const * glow = nullptr;
+	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count() && !sucking; i++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+		if (!monster->IsDead && Veinhole_Level(monster) >= 3 && !Is_Closed(monster) &&
+			abs(monster->CellID.X - cell.CellID.X) <= 3 && abs(monster->CellID.Y - cell.CellID.Y) <= 3) {
+			glow = monster;
+		}
+	}
+	Point2D body;
+	if (glow != nullptr) {
+		TacticalMap->Coord_To_Pixel(glow->Center_Coord(), body);
+		body += TacticalRect.Top_Left() - Point2D(0, 16);
+	}
 	Point2D mouth;
 	if (hole != nullptr && !sucking) {
 		TacticalMap->Coord_To_Pixel(hole->Center_Coord(), mouth);
@@ -2268,13 +2288,34 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				continue;
 			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
-			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && Veinhole_Level(hole) == 2)) {
-				continue;
-			}
 			// Pieces are hashed in map pixels, so they stay put when the view scrolls.
 			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
 			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
+			double zone = 0;
+			if (glow != nullptr) {
+				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
+				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
+				zone = std::clamp((3.6 - std::max(std::abs(gx), std::abs(gy))) / 1.1, 0.0, 1.0);
+			}
+			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && Veinhole_Level(hole) == 2)) {
+				// A red haze over the bare ground of the zone, in fine dark red grains.
+				int const r = rgb.Get_Red();
+				int const g = rgb.Get_Green();
+				int const b = rgb.Get_Blue();
+				int const lit = (r + g + b) / 3;
+				if (zone <= 0 || lit < 28 || lit > 150 || std::max({r, g, b}) - std::min({r, g, b}) > 60) {
+					continue;
+				}
+				if (Hash_Fraction(7, mx, my, 0) < 0.3 * zone) {
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 70 + lit), lit / 3, lit / 4);
+				} else {
+					double const a = 0.24 * zone;
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (170 - r) * a), int(g * (1 - a)), int(b * (1 - a)));
+				}
+				continue;
+			}
 			double chance = Veinhole_Level(owner) >= 3 || sucking ? strength : 0.0;
+			chance = std::max(chance, strength + 0.45 * zone);
 			if (hole != nullptr && !sucking) {
 				double const d = abs(x - mouth.X) / 72.0 + abs(y - mouth.Y) / 36.0;
 				chance = std::max(chance, std::min(1.0, 2.0 * (1.0 - d)));
