@@ -19,6 +19,9 @@ class UnitClass;
 class ColorScheme;
 class HouseClass;
 #include "_rect.h"
+#include "point.h"
+#include "rect.h"
+#include <vector>
 class CCINIClass;
 class Cell;
 class ObjectTypeClass;
@@ -90,6 +93,9 @@ bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cel
 void Veinhole_Release_Cell(Cell const & cell);
 void Veinhole_Vein_Reduced(Cell const & cell);
 void Veinhole_Sonic_Clear(Cell const & cell);
+bool Veinhole_Tree_Infested(Cell const & cell);
+Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect const & cliprect, std::vector<unsigned short> & before);
+void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & before, Cell const & cell, bool infested);
 void Veinhole_Vein_Grew(Cell const & cell);
 
 // Whether Ext.VeinsTouchTiberium= lets veins grow on cells next to Tiberium.

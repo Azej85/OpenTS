@@ -426,7 +426,8 @@ void TerrainClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 		ConvertClass * drawer;
 
 		if (Class->IsTiberiumSpawn) {
-			drawer = TiberiumDrawer;
+			// Tiberium trees are painted in the terrain palette, like every other tree; the unit palette turned their grey trunks orange.
+			drawer = cellptr.Drawer;
 			tint = cellptr.Brightness;
 			drawpoint -= Point2D(0,16);
 		} else {
@@ -438,7 +439,10 @@ void TerrainClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 		if (!Is_Animating()) {
 			flags = ShapeFlags_Type(flags | SHAPE_ZWRITE);
 		}
+		std::vector<unsigned short> before;
+		Rect const area = Veinhole_Tree_Begin(drawpoint, shapedata->Get_Width(), shapedata->Get_Height(), cliprect, before);
 		Draw_Shape(*LogicalSurface, *drawer, shapedata, shapenum, drawpoint, cliprect, flags, NULL, zadjust - 12, ZGRAD_90DEG, tint);
+		Veinhole_Tree_End(area, before, cell, Class->IsTiberiumSpawn && Veinhole_Tree_Infested(cell));
 		if (DrawShapeShadows) {
 			Draw_Shape(*LogicalSurface, *cellptr.Drawer, shapedata, shapenum + shapedata->Get_Count() / 2, drawpoint, cliprect, ShapeFlags_Type(flags|SHAPE_DARKEN), NULL, zadjust - 2);
 		}
@@ -488,7 +492,8 @@ void TerrainClass::Editor_Draw_It(Point2D const & point, Rect const & cliprect) 
 		ConvertClass * drawer;
 
 		if (Class->IsTiberiumSpawn) {
-			drawer = TiberiumDrawer;
+			// Tiberium trees are painted in the terrain palette, like every other tree; the unit palette turned their grey trunks orange.
+			drawer = cellptr.Drawer;
 			tint = cellptr.Brightness;
 			drawpoint -= Point2D(0,16);
 		} else {

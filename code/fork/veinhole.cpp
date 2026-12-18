@@ -1237,6 +1237,217 @@ bool Veinhole_Tree_Spreads_Red(Cell const & cell)
 }
 
 
+static double Hash_Fraction(int a, int b, int c, int d);
+
+// Pixels of terrain objects drawn in this frame. The veins painted afterwards on the cells behind them leave these
+// pixels alone, as the vein artwork itself would through the depth buffer.
+struct DrawnTerrain
+{
+	Rect Area;
+	std::vector<unsigned char> Mask;
+};
+
+
+static std::vector<DrawnTerrain> & Drawn_Terrain(void)
+{
+	static std::vector<DrawnTerrain> drawn;
+	return(drawn);
+}
+
+
+bool Veinhole_Tree_Infested(Cell const & cell)
+{
+	return(Red_Tiberium() != TIBERIUM_NONE && Touches_Red_Vein(cell));
+}
+
+
+Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect const & cliprect, std::vector<unsigned short> & before)
+{
+	before.clear();
+	if (VeinholeMonsterClass::VeinholeMonsters.Count() == 0 || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return(Rect(0, 0, 0, 0));
+	}
+	Point2D const center = drawpoint + TacticalRect.Top_Left();
+	Rect const area = Intersect(Intersect(Rect(center.X - width / 2, center.Y - height / 2, width, height), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return(Rect(0, 0, 0, 0));
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return(Rect(0, 0, 0, 0));
+	}
+	int const stride = LogicalSurface->Stride();
+	before.resize(size_t(area.Width) * area.Height);
+	for (int y = 0; y < area.Height; y++) {
+		memcpy(&before[size_t(y) * area.Width], bits + (area.Y + y) * stride + area.X * 2, size_t(area.Width) * 2);
+	}
+	LogicalSurface->Unlock();
+	return(area);
+}
+
+
+// A tree taken by the veins: its crystals turn red and veins climb up the lower trunk. Only the pixels the tree
+// itself just drew are touched.
+void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & before, Cell const & cell, bool infested)
+{
+	if (!area.Is_Valid() || before.size() != size_t(area.Width) * area.Height) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	auto const pixel = [&](int x, int y) -> unsigned short & {
+		return(((unsigned short *)(bits + (area.Y + y) * stride))[area.X + x]);
+	};
+	auto const tree = [&](int x, int y) {
+		return(x >= 0 && y >= 0 && x < area.Width && y < area.Height && pixel(x, y) != before[size_t(y) * area.Width + x]);
+	};
+	int top = area.Height;
+	int bottom = -1;
+	for (int y = 0; y < area.Height; y++) {
+		for (int x = 0; x < area.Width; x++) {
+			if (tree(x, y)) {
+				top = std::min(top, y);
+				bottom = std::max(bottom, y);
+			}
+		}
+	}
+	if (bottom < top) {
+		LogicalSurface->Unlock();
+		return;
+	}
+	DrawnTerrain drawn;
+	drawn.Area = area;
+	drawn.Mask.resize(before.size());
+	for (int y = top; y <= bottom; y++) {
+		for (int x = 0; x < area.Width; x++) {
+			drawn.Mask[size_t(y) * area.Width + x] = tree(x, y) ? 1 : 0;
+		}
+	}
+	Drawn_Terrain().push_back(std::move(drawn));
+	if (!infested || bottom < top + 8) {
+		LogicalSurface->Unlock();
+		return;
+	}
+
+	// The trunk's middle and half width on each row, from the tree's own pixels that are not crystals.
+	std::vector<double> middle(area.Height, -1.0);
+	std::vector<double> half(area.Height, 0.0);
+	for (int y = top; y <= bottom; y++) {
+		int left = -1;
+		int right = -1;
+		for (int x = 0; x < area.Width; x++) {
+			if (!tree(x, y)) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(pixel(x, y));
+			if (rgb.Get_Green() > rgb.Get_Red() + 18 || rgb.Get_Blue() > rgb.Get_Red() + 18) {
+				continue;
+			}
+			left = left < 0 ? x : left;
+			right = x;
+		}
+		if (left >= 0) {
+			middle[y] = (left + right) / 2.0;
+			half[y] = (right - left) / 2.0;
+		}
+	}
+
+	// Veins climbing the trunk: each strand starts at the foot and winds up a part of the trunk.
+	int const reach = bottom - top;
+	std::vector<unsigned char> vein(size_t(area.Width) * area.Height, 0);
+	for (int strand = 0; strand < 2; strand++) {
+		double const side = (strand * 2 - 1) * 0.55 + (Hash_Fraction(61, cell.X, cell.Y, strand) - 0.5) * 0.25;
+		double const length = reach * (0.3 + 0.2 * Hash_Fraction(62, cell.X, cell.Y, strand));
+		double const phase = Hash_Fraction(63, cell.X, cell.Y, strand) * 6.28;
+		for (int up = 0; up < length; up++) {
+			int const y = bottom - up;
+			if (middle[y] < 0) {
+				continue;
+			}
+			double const fade = 1.0 - up / length;
+			double const x = middle[y] + half[y] * (side * (0.4 + 0.6 * fade) + 0.35 * sin(up * 0.3 + phase));
+			int const ix = int(floor(x + 0.5));
+			// A one pixel vein with a dark edge on its shaded side, thinning out as it climbs.
+			for (int dx = 0; dx <= 1; dx++) {
+				if (tree(ix + dx, y) && (dx == 0 || (fade > 0.6 && half[y] > 2))) {
+					unsigned char & mark = vein[size_t(y) * area.Width + ix + dx];
+					mark = std::max<unsigned char>(mark, dx == 0 ? 2 : 1);
+				}
+			}
+		}
+	}
+
+	for (int y = top; y <= bottom; y++) {
+		for (int x = 0; x < area.Width; x++) {
+			if (!tree(x, y)) {
+				continue;
+			}
+			unsigned short & color = pixel(x, y);
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(color);
+			int const r = rgb.Get_Red();
+			int const g = rgb.Get_Green();
+			int const b = rgb.Get_Blue();
+			int const lit = std::max({r, g, b});
+			unsigned char const mark = vein[size_t(y) * area.Width + x];
+			if (mark == 2) {
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 150 + lit / 2), std::min(255, 60 + lit * 2 / 5), lit / 10);
+			} else if (mark == 1) {
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(90 + lit / 4, 28 + lit / 8, 8);
+			} else if ((g > r + 18 && g > b + 8) || (b > r + 18 && b + 10 > g)) {
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, int(lit * 1.05 + 30)), int(lit * 0.3), int(lit * 0.24));
+			}
+		}
+	}
+
+	// A cluster of red crystals sprouts around the crown, wider than the tree's top.
+	double crown_x = 0;
+	int crown_rows = 0;
+	for (int y = top; y < top + reach / 3; y++) {
+		for (int x = 0; x < area.Width; x++) {
+			if (tree(x, y)) {
+				crown_x += x;
+				crown_rows++;
+			}
+		}
+	}
+	crown_x = crown_rows > 0 ? crown_x / crown_rows : area.Width / 2.0;
+	double const crown_y = top + reach * 0.3;
+	auto const put = [&](int x, int y, int r, int g, int b) {
+		if (x >= 0 && y >= 0 && x < area.Width && y < area.Height) {
+			pixel(x, y) = (unsigned short)DSurface::Build_Hicolor_Pixel(r, g, b);
+			Drawn_Terrain().back().Mask[size_t(y) * area.Width + x] = 1;
+		}
+	};
+	// Dark outlines first, then the bright bodies, so neighbouring crystals keep their shine.
+	for (int pass = 0; pass < 2; pass++) {
+		for (int crystal = 0; crystal < 10; crystal++) {
+			double const angle = (crystal + Hash_Fraction(64 + crystal * 13, cell.X * 7 + crystal, cell.Y * 5, crystal * 31) * 0.6) * 6.28 / 10;
+			double const spread = 0.45 + 0.55 * Hash_Fraction(65 + crystal * 17, cell.Y * 3, cell.X + crystal * 11, crystal);
+			int const cx = int(crown_x + cos(angle) * spread * 7);
+			int const cy = int(crown_y + sin(angle) * spread * 5);
+			int const tall = 3 + int(Hash_Fraction(66 + crystal * 19, cell.X, crystal * 23, cell.Y) * 2);
+			for (int step = 0; step < tall; step++) {
+				int const y = cy - step;
+				if (pass == 0) {
+					put(cx - 1, y, 60, 6, 8);
+					put(cx + 1, y, 60, 6, 8);
+					if (step == tall - 1) {
+						put(cx, y - 1, 60, 6, 8);
+					}
+				} else {
+					int const shine = step * 255 / std::max(1, tall - 1);
+					put(cx, y, std::min(255, 170 + shine / 3), 30 + shine / 4, 30 + shine / 5);
+				}
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
 // Cells charred by a firestorm wall: the packed cell, its char level 0..100 and the frame it was last burnt.
 static std::unordered_map<int, std::pair<int, int>> & Charred(void)
 {
@@ -2556,7 +2767,7 @@ static double Glow_Zone(Cell const & monster, double gx, double gy)
 }
 
 
-void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
+static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
 	if (TacticalMap != nullptr && LogicalSurface != nullptr && LogicalSurface->Bytes_Per_Pixel() == 2 && !Charred().empty()) {
 		auto const found = Charred().find(Pack_Cell(cell.CellID));
@@ -2707,6 +2918,51 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 		}
 	}
 	LogicalSurface->Unlock();
+}
+
+
+void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
+{
+	if (Drawn_Terrain().empty() || TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		Tint_Vein(cell, cliprect);
+		return;
+	}
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		Tint_Vein(cell, cliprect);
+		return;
+	}
+	center += TacticalRect.Top_Left();
+	Rect const around(center.X - 32, center.Y - 20, 64, 40);
+	std::vector<std::pair<unsigned short *, unsigned short>> kept;
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (DrawnTerrain const & drawn : Drawn_Terrain()) {
+		Rect const overlap = Intersect(drawn.Area, around);
+		if (!overlap.Is_Valid()) {
+			continue;
+		}
+		for (int y = overlap.Y; y < overlap.Y + overlap.Height; y++) {
+			for (int x = overlap.X; x < overlap.X + overlap.Width; x++) {
+				if (drawn.Mask[size_t(y - drawn.Area.Y) * drawn.Area.Width + (x - drawn.Area.X)] != 0) {
+					unsigned short * pixel = (unsigned short *)(bits + y * stride) + x;
+					kept.push_back({pixel, *pixel});
+				}
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+	Tint_Vein(cell, cliprect);
+	if (!kept.empty()) {
+		LogicalSurface->Lock(Point2D(0, 0));
+		for (auto const & entry : kept) {
+			*entry.first = entry.second;
+		}
+		LogicalSurface->Unlock();
+	}
 }
 
 
@@ -2865,6 +3121,7 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
+	Drawn_Terrain().clear();
 	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
 		return;
 	}
