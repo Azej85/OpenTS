@@ -561,10 +561,16 @@ int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 }
 
 
+static double Char_Level(Cell const & cell);
+
 int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original)
 {
 	VeinholeMonsterClass const * closed_owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
 	if (closed_owner != nullptr && Is_Closed(closed_owner)) {
+		return(0);
+	}
+	// Veins charred by a firestorm wall are dead.
+	if (Char_Level(cell) > 0.3) {
 		return(0);
 	}
 	if (General.VeinsHurtOnlyHeavy && victim != nullptr) {
@@ -1230,6 +1236,7 @@ static std::unordered_map<int, std::pair<int, int>> & Charred(void)
 static constexpr int CHAR_FADE = TICKS_PER_SECOND * 90;
 
 
+// How far the charring of a cell has faded: 1 while the wall burns, 0 a minute and a half after it stops.
 static double Char_Level(Cell const & cell)
 {
 	auto const found = Charred().find(Pack_Cell(cell));
@@ -1237,11 +1244,29 @@ static double Char_Level(Cell const & cell)
 		return(0);
 	}
 	double const fade = 1.0 - double(Frame - found->second.second) / CHAR_FADE;
-	return(std::clamp(fade, 0.0, 1.0) * found->second.first / 100.0);
+	return(std::clamp(fade, 0.0, 1.0));
 }
 
 
-// Burns the veins under and next to every active firestorm wall.
+// Heat at a point of a charred cell, given in cell units from its center: full on the side of a wall, none at the far edge.
+static double Char_Heat(int walls, double x, double y)
+{
+	double heat = 0;
+	for (int bit = 0; bit < 9; bit++) {
+		if ((walls & (1 << bit)) == 0) {
+			continue;
+		}
+		double const wx = bit % 3 - 1;
+		double const wy = bit / 3 - 1;
+		double const distance = std::max(std::abs(x - wx), std::abs(y - wy));
+		heat = std::max(heat, std::clamp((1.45 - distance) / 0.75, 0.0, 1.0));
+	}
+	return(heat);
+}
+
+
+// A firestorm wall burns the veins on its own cell away. The veins on the cells next to it die and stay charred,
+// black on the side of the wall and scorched further away; a cell without veins keeps its ground.
 static void Update_Firestorm(void)
 {
 	for (auto entry = Charred().begin(); entry != Charred().end();) {
@@ -1253,26 +1278,25 @@ static void Update_Firestorm(void)
 			continue;
 		}
 		Cell const cell = building->Get_Cell();
-		for (int facing = -1; facing < FACING_COUNT; facing++) {
-			Cell const target = facing < 0 ? cell : ::Adjacent_Cell(cell, (FacingType)facing);
-			if (Map.In_Radar(target) && Map[target].Overlay == OVERLAY_VEINS) {
-				Veinhole_Cut_Veins(target);
-			}
+		if (Map.In_Radar(cell) && (Map[cell].Overlay == OVERLAY_VEINS || Under().count(Pack_Cell(cell)) != 0)) {
+			Veinhole_Cut_Veins(cell);
 		}
-		// Black at the wall, scorched a little further, then alive: the level falls with the distance.
-		for (int y = -3; y <= 3; y++) {
-			for (int x = -3; x <= 3; x++) {
-				Cell const target = cell + Cell(x, y);
-				if (!Map.In_Radar(target)) {
-					continue;
-				}
-				int const distance = std::max(abs(x), abs(y));
-				int const level = distance <= 1 ? 100 : distance == 2 ? 60 : 30;
-				std::pair<int, int> & charred = Charred()[Pack_Cell(target)];
-				int const now = int(Char_Level(target) * 100);
-				charred.first = std::max(level, now);
-				charred.second = Frame;
+		for (int facing = 0; facing < FACING_COUNT; facing++) {
+			Cell const target = ::Adjacent_Cell(cell, (FacingType)facing);
+			if (!Map.In_Radar(target)) {
+				continue;
 			}
+			CellClass const & cellptr = Map[target];
+			int const packed = Pack_Cell(target);
+			auto const found = Charred().find(packed);
+			bool const veins = cellptr.Overlay == OVERLAY_VEINS || Under().count(packed) != 0;
+			if (found == Charred().end() && (!veins || cellptr.Cell_Building() != nullptr)) {
+				continue;
+			}
+			Cell const offset = cell - target;
+			std::pair<int, int> & charred = Charred()[packed];
+			charred.first |= 1 << ((offset.Y + 1) * 3 + offset.X + 1);
+			charred.second = Frame;
 		}
 	}
 }
@@ -2097,7 +2121,8 @@ static void Wither_Vein(CellClass const & cell, Rect const & cliprect, VeinholeM
 }
 
 
-static void Char_Vein(CellClass const & cell, Rect const & cliprect, double level)
+// Charred veins: the orange turns to charcoal near the wall and darkens to a scorched brown further away.
+static void Char_Vein(CellClass const & cell, Rect const & cliprect, int walls, double level)
 {
 	Point2D center;
 	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
@@ -2121,18 +2146,24 @@ static void Char_Vein(CellClass const & cell, Rect const & cliprect, double leve
 			if (abs(dx) / 24.0 + abs(dy) / 12.0 > 1.0) {
 				continue;
 			}
+			double const heat = level * Char_Heat(walls, dx / 48.0 + dy / 24.0, dy / 24.0 - dx / 48.0);
+			if (heat <= 0.02) {
+				continue;
+			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
 			if (!Is_Vein_Orange(rgb, true)) {
 				continue;
 			}
 			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
 			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
-			if (Hash_Fraction(10, mx >> 2, my >> 2, 0) >= level * 1.2 || Hash_Fraction(11, mx, my, 0) >= 0.9) {
-				continue;
-			}
 			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
-			int const coal = 18 + shade / 5 + int(Hash_Fraction(12, mx, my, 1) * 10);
-			row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(coal + 4, coal + 1, coal);
+			if (Hash_Fraction(10, mx >> 2, my >> 2, 0) < heat * 1.3 - 0.15) {
+				int const coal = 18 + shade / 5 + int(Hash_Fraction(12, mx, my, 1) * 10);
+				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(coal + 4, coal + 1, coal);
+			} else {
+				double const dark = 1.0 - 0.55 * heat;
+				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(int(rgb.Get_Red() * dark), int(rgb.Get_Green() * dark * dark), int(rgb.Get_Blue() * dark * dark));
+			}
 		}
 	}
 	LogicalSurface->Unlock();
@@ -2142,9 +2173,10 @@ static void Char_Vein(CellClass const & cell, Rect const & cliprect, double leve
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
 	if (TacticalMap != nullptr && LogicalSurface != nullptr && LogicalSurface->Bytes_Per_Pixel() == 2 && !Charred().empty()) {
+		auto const found = Charred().find(Pack_Cell(cell.CellID));
 		double const level = Char_Level(cell.CellID);
-		if (level > 0) {
-			Char_Vein(cell, cliprect, level);
+		if (found != Charred().end() && level > 0) {
+			Char_Vein(cell, cliprect, found->second.first, level);
 		}
 	}
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
@@ -2250,6 +2282,7 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 }
 
 
+// A thin soot on the ground of a charred cell, only on the side of the wall.
 static void Draw_Soot(Rect const & cliprect)
 {
 	if (Charred().empty()) {
@@ -2263,9 +2296,8 @@ static void Draw_Soot(Rect const & cliprect)
 	for (auto const & entry : Charred()) {
 		Cell const cell = Unpack_Cell(entry.first);
 		double const level = Char_Level(cell);
-		// Only bare ground next to the wall: the wall itself and any crystals stay as they are.
 		CellClass const & cellptr = Map[cell];
-		if (level < 0.9 || cellptr.IsFogged || cellptr.Cell_Building() != nullptr || (cellptr.Overlay != OVERLAY_NONE && cellptr.Overlay != OVERLAY_VEINS)) {
+		if (level < 0.5 || cellptr.IsFogged || cellptr.Cell_Building() != nullptr) {
 			continue;
 		}
 		Point2D center;
@@ -2282,19 +2314,18 @@ static void Draw_Soot(Rect const & cliprect)
 			for (int x = area.X; x < area.X + area.Width; x++) {
 				int const dx = x - center.X;
 				int const dy = y - center.Y;
-				double const edge = abs(dx) / 24.0 + abs(dy) / 12.0;
-				if (edge > 1.0) {
+				if (abs(dx) / 24.0 + abs(dy) / 12.0 > 1.0) {
 					continue;
 				}
+				double const heat = level * Char_Heat(entry.second.first, dx / 48.0 + dy / 24.0, dy / 24.0 - dx / 48.0);
 				int const mx = cell.X * 24 - cell.Y * 24 + dx;
 				int const my = cell.X * 12 + cell.Y * 12 + dy;
-				// Thick in the middle of the cell and thin at its edges, so the soot has no hard border.
-				if (Hash_Fraction(13, mx, my, 0) >= (level - 0.85) * 4.0 * (1.05 - 0.85 * edge)) {
+				if (Hash_Fraction(13, mx, my, 0) >= (heat - 0.55) * 1.4) {
 					continue;
 				}
 				RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
 				int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
-				int const soot = 14 + shade / 6;
+				int const soot = 16 + shade / 5;
 				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(soot + 3, soot + 1, soot);
 			}
 		}
