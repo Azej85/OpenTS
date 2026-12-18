@@ -54,6 +54,9 @@
 #include "overlay.hh"
 #include "convert.h"
 #include "ramp.hh"
+#include "_palette.h"
+#include "hsv.h"
+#include "lightcon.h"
 #include "tiberium.h"
 #include "rules.h"
 #include "savestream.h"
@@ -1285,7 +1288,7 @@ static void Update_Under(void)
 static void Dirty_Feeding(void)
 {
 	Monsters().For_Each([](AbstractClass * object, VeinholeData & data) {
-		if (Frame >= data.FeedUntil || data.FeedType < 0) {
+		if (Frame > data.FeedUntil + 1 || data.FeedType < 0) {
 			return;
 		}
 		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
@@ -1651,34 +1654,72 @@ ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * ori
 }
 
 
-static RGBClass Feed_Color(int type, int shade)
+// Family of a Tiberium's color: 0 green, 1 blue, 2 red.
+static int Feed_Family(int type)
 {
 	char const * name = type >= 0 && type < Tiberiums.Count() ? ColorSchemes[Tiberiums[type]->Color]->Name : "";
-	bool const blue = strstr(name, "Blue") != nullptr;
-	bool const red = strstr(name, "Red") != nullptr;
-	static RGBClass const green_colors[3] = {RGBClass(170, 255, 120), RGBClass(70, 190, 60), RGBClass(20, 80, 20)};
-	static RGBClass const blue_colors[3] = {RGBClass(170, 215, 255), RGBClass(70, 130, 230), RGBClass(20, 40, 110)};
-	static RGBClass const red_colors[3] = {RGBClass(255, 120, 100), RGBClass(200, 30, 20), RGBClass(90, 5, 5)};
-	RGBClass const * colors = blue ? blue_colors : red ? red_colors : green_colors;
-	return(colors[std::clamp(shade, 0, 2)]);
+	if (strstr(name, "Blue") != nullptr) {
+		return(1);
+	}
+	if (strstr(name, "Red") != nullptr || strstr(name, "Burgandy") != nullptr) {
+		return(2);
+	}
+	return(0);
 }
 
 
-void Veinhole_Draw_Feeding(CellClass const & cell, Rect const & cliprect)
+// Builds the vein converters of the three Tiberium colors from the player's scheme, turning the orange of the veins.
+static ConvertClass * Feed_Converter(int family)
 {
-	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
-		return;
+	static ConvertClass * converters[3] = {nullptr, nullptr, nullptr};
+	static ConvertClass const * built_from = nullptr;
+	ConvertClass const * original = ColorSchemes[PlayerPtr->Scheme]->Converter;
+	if (built_from != original) {
+		for (ConvertClass *& converter : converters) {
+			delete converter;
+			converter = nullptr;
+		}
+		built_from = original;
 	}
-	Monsters().For_Each([&cell, &cliprect](AbstractClass * object, VeinholeData & data) {
+	if (converters[family] == nullptr) {
+		extern bool _indexes[256];
+		PaletteClass base = SchemePalette;
+		for (int index = 0; index < 256; index++) {
+			int const r = base[index].Get_Red();
+			int const g = base[index].Get_Green();
+			int const b = base[index].Get_Blue();
+			// Only the bright orange of the veins takes the new color; the soil around them keeps its brown.
+			if (r - b <= 110 || r < g) {
+				continue;
+			}
+			if (family == 0) {
+				base[index] = RGBClass((unsigned char)(g * 0.55), (unsigned char)std::min(255, r), (unsigned char)(b * 0.5));
+			} else if (family == 1) {
+				base[index] = RGBClass((unsigned char)(b * 0.6), (unsigned char)(g * 0.85), (unsigned char)std::min(255, r));
+			} else {
+				base[index] = RGBClass((unsigned char)r, (unsigned char)(g * 0.25), (unsigned char)(b * 0.4));
+			}
+		}
+		HSVClass hsv = ColorSchemes[PlayerPtr->Scheme]->HSV;
+		static PaletteClass remapped;
+		converters[family] = Build_Light_Converter(hsv, base, GamePalette, &remapped, *VisibleSurface, NUM_INTENSITY_LEVELS, NORMAL_LIGHT, NORMAL_LIGHT, NORMAL_LIGHT, _indexes);
+	}
+	return(converters[family]);
+}
+
+
+ConvertClass * Veinhole_Vein_Converter(CellClass const & cell, ConvertClass * original)
+{
+	ConvertClass * result = original;
+	Monsters().For_Each([&cell, &result](AbstractClass * object, VeinholeData & data) {
+		if (result != nullptr && result != ColorSchemes[PlayerPtr->Scheme]->Converter) {
+			return;
+		}
 		if (Frame >= data.FeedUntil || data.FeedType < 0) {
 			return;
 		}
 		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
-		int const index = Map_Cell_Index(cell.CellID);
-		if (monster->GrowthState == nullptr || index < 0 || index >= Map_Cell_Count() || !monster->GrowthState[index]) {
-			return;
-		}
-		// Only pieces of the veins near the line from the eaten field to the mouth take its color.
+		// The veins from the eaten field to the mouth carry the color of the food.
 		Cell const from = Unpack_Cell(data.FeedFrom);
 		double const fx = from.X - monster->CellID.X;
 		double const fy = from.Y - monster->CellID.Y;
@@ -1687,35 +1728,15 @@ void Veinhole_Draw_Feeding(CellClass const & cell, Rect const & cliprect)
 		double const length2 = std::max(1.0, fx * fx + fy * fy);
 		double const along = std::clamp((cx * fx + cy * fy) / length2, 0.0, 1.0);
 		double const off = std::hypot(cx - along * fx, cy - along * fy);
+		double const near_field = std::hypot(cell.CellID.X - from.X, cell.CellID.Y - from.Y);
 		unsigned const seed = Hash((unsigned)(cell.CellID.X * 73856093) ^ (unsigned)(cell.CellID.Y * 19349663));
-		if (off > 1.6 || (off > 0.7 && seed % 3 != 0)) {
-			return;
-		}
-		Point2D base;
-		if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), base)) {
-			return;
-		}
-		// A brighter wave runs from the field to the mouth.
-		double const distance = along * std::sqrt(length2);
-		int const wave = int(distance * 6 + Frame) % 24;
-		int const pieces = 2 + seed % 3;
-		unsigned piece_seed = seed;
-		for (int piece = 0; piece < pieces; piece++) {
-			piece_seed = Hash(piece_seed + 17);
-			double x = base.X + int(piece_seed % 36) - 18;
-			double y = base.Y + int((piece_seed >> 8) % 16) - 8;
-			int const shade = wave < 6 ? 0 : 1;
-			for (int step = 0; step < 3; step++) {
-				piece_seed = Hash(piece_seed);
-				double const nx = x + int(piece_seed % 9) - 4;
-				double const ny = y + int((piece_seed >> 8) % 5) - 2;
-				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y) + 1), Point2D(int(nx), int(ny) + 1), DSurface::Build_Hicolor_Pixel(Feed_Color(data.FeedType, 2)));
-				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y)), Point2D(int(nx), int(ny)), DSurface::Build_Hicolor_Pixel(Feed_Color(data.FeedType, shade)));
-				x = nx;
-				y = ny;
-			}
+		bool const on_path = off <= 0.8 || (off <= 1.6 && seed % 2 == 0);
+		bool const by_field = near_field <= 1.5 || (near_field <= 2.5 && seed % 3 == 0);
+		if (on_path || by_field) {
+			result = Feed_Converter(Feed_Family(data.FeedType));
 		}
 	});
+	return(result);
 }
 
 

@@ -2150,14 +2150,14 @@ void Tactical::Draw_Overlays(Rect const & area)
 
 	int ix, iy;
 
-	// Veins under Tiberium go below every overlay, so no cell's crystals are covered by the next cell's veins.
+	// Veins under Tiberium and under a veinhole go below every overlay, so nothing is covered by the next cell's veins.
 	for (iy = ycount - 1; iy >= 0; iy--) {
 		Cell step(iy / 2, (iy + 1) / 2);
 		Cell cell = base + step;
 		for (ix = xcount; ix > 0; ix--) {
 			if (Map.In_Radar(cell)) {
 				CellClass * cellptr = &Map[cell];
-				if (cellptr->Overlay != OVERLAY_NONE && Veinhole_Vein_Under(*cellptr)) {
+				if (cellptr->Overlay == OVERLAY_VEINHOLE || cellptr->Overlay == OVERLAY_VEINHOLE_DUMMY || (cellptr->Overlay != OVERLAY_NONE && Veinhole_Vein_Under(*cellptr))) {
 					Point2D pixel;
 					Coord_To_Pixel(Coord_Whole(cell), pixel);
 					pixel.X += ISO_TILE_PIXEL_W / -2;
