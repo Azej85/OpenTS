@@ -332,7 +332,7 @@ void WaveClass::Sonic_Damage(Coord const & coord)
 			if (optr->IsWall) {
 				cptr->Reduce_Wall(weapon->AmbientDamage);
 			}
-			if (cptr->Overlay == OVERLAY_VEINS) {
+			if (cptr->Overlay == OVERLAY_VEINS || (cptr->Overlay != OVERLAY_NONE && OverlayTypes[cptr->Overlay]->IsTiberium)) {
 				Veinhole_Sonic_Clear(cptr->CellID);
 			}
 		}

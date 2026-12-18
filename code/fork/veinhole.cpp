@@ -132,6 +132,9 @@ struct VeinholeGeneral
 	// Percent of the land of the map one monster's veins may cover at most, however much it eats; 0 sets no share.
 	int MaxShare = 25;
 
+	// Does a sonic wave shatter the Tiberium on its way as well as the veins?
+	bool SonicCrushTiberium = false;
+
 	// Frames between two self repairs of one percent of full strength; 0 turns self repair off.
 	int HealRate = 90;
 
@@ -353,6 +356,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.FoodPerVein = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeFoodPerVein"), General.FoodPerVein));
 	General.SiloBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeSiloBite"), General.SiloBite));
 	General.MaxShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeMaxShare"), General.MaxShare), 0, 100);
+	General.SonicCrushTiberium = ini.Get_Bool("General", FORK_INI_KEY("SonicCrushTiberium"), General.SonicCrushTiberium);
 	General.HealRate = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeHealRate"), General.HealRate));
 	General.KillHeal = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeKillHeal"), General.KillHeal), 0, 100);
 	General.TentacleRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRange"), General.TentacleRange), 0, 10);
@@ -2175,14 +2179,65 @@ static void Clear_Thin_Vein(Cell const & cell, VeinholeMonsterClass * owner)
 }
 
 
+// Cells a sonic wave crushed: when, whether veins lay there and the color scheme of the Tiberium it shattered (-1 for none).
+struct CrushData {
+	int Frame;
+	bool Veins;
+	int Scheme;
+};
+
+
+static std::unordered_map<int, CrushData> & Crushed(void)
+{
+	static std::unordered_map<int, CrushData> crushed;
+	return(crushed);
+}
+
+
+// Crushed veins lie as grit for twenty seconds; the dust hangs in the air for the first six.
+static constexpr int CRUSH_TIME = TICKS_PER_SECOND * 20;
+static constexpr int CRUSH_DUST = TICKS_PER_SECOND * 6;
+
+
 void Veinhole_Sonic_Clear(Cell const & cell)
 {
+	CellClass & cellptr = Map[cell];
+	bool const veins = cellptr.Overlay == OVERLAY_VEINS || Under().count(Pack_Cell(cell)) != 0;
+	TiberiumType const type = cellptr.Tiberium_Type_Here();
+	bool const crystals = General.SonicCrushTiberium && type != TIBERIUM_NONE;
+	if (!veins && !crystals) {
+		return;
+	}
 	Veinhole_Cut_Veins(cell);
-	CellClass const & cellptr = Map[cell];
 	// Cutting a solid vein leaves a thin link behind; the sonic wave shatters that too, leaving bare ground.
 	if (cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
 		Clear_Thin_Vein(cell, VeinholeMonsterClass::Get_Vein_Owner_At(cell));
 		Veinhole_Vein_Reduced(cell);
+	}
+	if (crystals && cellptr.Tiberium_Type_Here() == type) {
+		cellptr.Reduce_Tiberium(cellptr.OverlayData + 1);
+	}
+	if (Crushed().count(Pack_Cell(cell)) == 0) {
+		DebugString("VEINHOLE crushed %d,%d veins=%d tiberium=%d\n", cell.X, cell.Y, veins, crystals);
+	}
+	CrushData & crushed = Crushed()[Pack_Cell(cell)];
+	auto const old = crushed;
+	crushed.Frame = Frame;
+	crushed.Veins = veins || (old.Frame > 0 && old.Veins && Frame - old.Frame < CRUSH_TIME);
+	crushed.Scheme = crystals ? Tiberiums[type]->Color : (old.Frame > 0 && Frame - old.Frame < CRUSH_TIME ? old.Scheme : -1);
+	Dirty_Cell(cell);
+}
+
+
+static void Update_Crushed(void)
+{
+	for (auto entry = Crushed().begin(); entry != Crushed().end();) {
+		int const age = Frame - entry->second.Frame;
+		// Dust drifts every other frame; the settled grit fades a little every second.
+		if (age <= CRUSH_TIME + 1 && (age <= CRUSH_DUST + 1 ? Frame % 2 == 0 : Frame % TICKS_PER_SECOND == 0)) {
+			Dirty_Cell(Unpack_Cell(entry->first));
+		}
+		entry = age > CRUSH_TIME + 1 || age < 0 ? Crushed().erase(entry) : std::next(entry);
 	}
 }
 
@@ -2484,6 +2539,7 @@ void Veinhole_Update_Buildings(void)
 	Spread_Under();
 	Find_Fields();
 	Update_Firestorm();
+	Update_Crushed();
 	Update_Severed();
 	Update_Red_Tiberium();
 	int const full = Entwine_Full();
@@ -3569,12 +3625,145 @@ static void Draw_Soot(Rect const & cliprect)
 }
 
 
+// Smooth value noise in map pixels, so the dust drifts in soft clouds.
+static double Soft_Noise(int seed, double x, double y)
+{
+	int const x0 = int(std::floor(x));
+	int const y0 = int(std::floor(y));
+	double fx = x - x0;
+	double fy = y - y0;
+	fx = fx * fx * (3 - 2 * fx);
+	fy = fy * fy * (3 - 2 * fy);
+	double const a = Hash_Fraction(seed, x0, y0, 0) * (1 - fx) + Hash_Fraction(seed, x0 + 1, y0, 0) * fx;
+	double const b = Hash_Fraction(seed, x0, y0 + 1, 0) * (1 - fx) + Hash_Fraction(seed, x0 + 1, y0 + 1, 0) * fx;
+	return(a * (1 - fy) + b * fy);
+}
+
+
+// A sonic wave shatters veins into dead, grey-pink shards and crystals into glittering dust. Dust hangs in the air
+// for a few seconds, then the grit settles and fades into bare ground.
+static void Draw_Crushed(Rect const & cliprect)
+{
+	if (Crushed().empty()) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	double const SHARD = 5.0;
+	for (auto const & entry : Crushed()) {
+		Cell const cell = Unpack_Cell(entry.first);
+		CrushData const & crush = entry.second;
+		int const age = Frame - crush.Frame;
+		CellClass const & cellptr = Map[cell];
+		// A thin link the monster pushes back at once does not hide the grit; a regrown vein or new crystals do.
+		bool const thin = cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN;
+		if (age < 0 || age > CRUSH_TIME || cellptr.IsFogged || cellptr.Cell_Building() != nullptr || (cellptr.Overlay != OVERLAY_NONE && !thin)) {
+			continue;
+		}
+		Point2D center;
+		if (!TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), center)) {
+			continue;
+		}
+		center += TacticalRect.Top_Left();
+		// The dust rises above its cell, so it gets a taller area than the ground.
+		Rect const area = Intersect(Intersect(Rect(center.X - 30, center.Y - 26, 60, 40), cliprect), LogicalSurface->Get_Rect());
+		if (!area.Is_Valid()) {
+			continue;
+		}
+		double const t = double(age) / CRUSH_TIME;
+		double const keep = 0.88 * std::clamp((1.0 - t) / 0.85, 0.0, 1.0);
+		double const settle = 0.45 * std::clamp((t - 0.15) / 0.85, 0.0, 1.0);
+		double const glitter = crush.Scheme >= 0 ? 0.22 * std::clamp(1.0 - t / 0.5, 0.0, 1.0) : 0.0;
+		double const dust = age < CRUSH_DUST ? 0.75 * (1.0 - double(age) / CRUSH_DUST) : 0.0;
+		ColorScheme const * scheme = crush.Scheme >= 0 && crush.Scheme < ColorSchemes.Count() ? ColorSchemes[crush.Scheme] : nullptr;
+		for (int y = area.Y; y < area.Y + area.Height; y++) {
+			unsigned short * row = (unsigned short *)(bits + y * stride);
+			for (int x = area.X; x < area.X + area.Width; x++) {
+				int const dx = x - center.X;
+				int const dy = y - center.Y;
+				bool const ground = abs(dx) / 24.0 + abs(dy) / 12.0 <= 1.0;
+				double const cloud = std::max(0.0, 1.0 - (dx / 30.0) * (dx / 30.0) - ((dy + 7) / 19.0) * ((dy + 7) / 19.0));
+				if (!ground && (dust <= 0 || cloud <= 0)) {
+					continue;
+				}
+				int const mx = cell.X * 24 - cell.Y * 24 + dx;
+				int const my = cell.X * 12 + cell.Y * 12 + dy;
+				RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+				double r = rgb.Get_Red();
+				double g = rgb.Get_Green();
+				double b = rgb.Get_Blue();
+				if (ground && crush.Veins) {
+					// The shards follow a broken net, like the strands of the veins they were.
+					double const strand = std::max(1.0 - std::abs(Soft_Noise(41, mx / 5.0, my / 3.0) - 0.5) / 0.28, 1.0 - std::abs(Soft_Noise(49, mx / 7.0, my / 3.5) - 0.5) / 0.2);
+					if (strand > 0) {
+						int const gx = int(std::floor(mx / SHARD));
+						int const gy = int(std::floor(my / SHARD));
+						double first = 1e9;
+						double second = 1e9;
+						int si = gx;
+						int sj = gy;
+						for (int i = gx - 1; i <= gx + 1; i++) {
+							for (int j = gy - 1; j <= gy + 1; j++) {
+								double const d = std::hypot(mx - (i + Hash_Fraction(42, i, j, 0)) * SHARD, my - (j + Hash_Fraction(42, i, j, 1)) * SHARD);
+								if (d < first) {
+									second = first;
+									first = d;
+									si = i;
+									sj = j;
+								} else if (d < second) {
+									second = d;
+								}
+							}
+						}
+						if (second - first < 0.8) {
+							if (t < 0.2) {
+								r *= 0.78;
+								g *= 0.78;
+								b *= 0.78;
+							}
+						} else if (Hash_Fraction(43, si, sj, 0) < keep) {
+							double const lit = 130 + 90 * Hash_Fraction(44, si, sj, 0) + 25 * (strand - 0.5) + 14 * Hash_Fraction(45, mx, my, 0);
+							r = (lit * 0.50 + 52) * (1 - settle) + r * settle;
+							g = (lit * 0.40 + 42) * (1 - settle) + g * settle;
+							b = (lit * 0.38 + 40) * (1 - settle) + b * settle;
+						}
+					}
+				}
+				if (ground && glitter > 0 && Hash_Fraction(46, mx, my, age < CRUSH_DUST ? age / 4 : 0) < glitter) {
+					RGBClass const spark = Feed_Ramp(scheme, 16 + int(Hash_Fraction(47, mx, my, 0) * 4));
+					double const a = age < CRUSH_DUST ? 1.0 : 0.65;
+					r = r * (1 - a) + spark.Get_Red() * a;
+					g = g * (1 - a) + spark.Get_Green() * a;
+					b = b * (1 - a) + spark.Get_Blue() * a;
+				}
+				if (dust > 0) {
+					// Dust rises slowly, dirty brown over veins and pale green over shattered crystals.
+					double const a = dust * std::min(1.0, cloud * 1.8) * std::clamp(Soft_Noise(48, mx / 7.0, (my + age * 0.3) / 4.0) * 1.6 - 0.2, 0.0, 1.0);
+					double const dr = crush.Scheme >= 0 ? 160 : 200;
+					double const dg = crush.Scheme >= 0 ? 215 : 172;
+					double const db = crush.Scheme >= 0 ? 130 : 140;
+					r = r * (1 - a) + dr * a;
+					g = g * (1 - a) + dg * a;
+					b = b * (1 - a) + db * a;
+				}
+				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(std::clamp(int(r), 0, 255), std::clamp(int(g), 0, 255), std::clamp(int(b), 0, 255));
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
 void Veinhole_Draw_Pits(Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
 	}
 	Draw_Soot(cliprect);
+	Draw_Crushed(cliprect);
 	if (Pits().empty()) {
 		return;
 	}
