@@ -120,6 +120,10 @@ struct VeinholeLevelRules
 	// Seconds between pulls: units made of Tiberium standing idle on its veins slide a cell toward the mouth.
 	int PullSeconds = 0;
 
+	// Cells from the center the zone around the body reaches, and the vein damage per strike to light vehicles in it.
+	int ZoneRadius = 2;
+	int ZoneVehicleDamage = 0;
+
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
@@ -444,6 +448,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeFreeSeconds")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].FreeSeconds = std::clamp(atoi(values[i].c_str()), 0, 60);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeZoneRadius"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeZoneRadius")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].ZoneRadius = std::clamp(atoi(values[i].c_str()), 1, 10);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeZoneVehicleDamage"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeZoneVehicleDamage")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].ZoneVehicleDamage = std::clamp(atoi(values[i].c_str()), 0, 1000);
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePullSeconds"))) {
@@ -822,12 +838,19 @@ static VeinholeMonsterClass const * Hunter_At(Cell const & cell, bool & in_zone)
 			}
 		}
 	}
-	in_zone = owner != nullptr && abs(cell.X - owner->CellID.X) <= 2 && abs(cell.Y - owner->CellID.Y) <= 2;
+	int const radius = owner != nullptr ? Rules_For(Veinhole_Level(owner)).ZoneRadius : 0;
+	in_zone = owner != nullptr && abs(cell.X - owner->CellID.X) <= radius && abs(cell.Y - owner->CellID.Y) <= radius;
 	return(owner != nullptr && !owner->IsDead && owner->Strength > 0 ? owner : nullptr);
 }
 
 
 // Units made of Tiberium are prey on all the veins; around the body every soldier is food.
+static bool Is_Zone_Vehicle(TechnoClass const * victim, bool in_zone, VeinholeLevelRules const & rules)
+{
+	return(victim != nullptr && in_zone && rules.ZoneVehicleDamage > 0 && victim->RTTI == RTTI_UNIT && victim->TClass->Armor != ARMOR_STEEL);
+}
+
+
 static bool Is_Prey(TechnoClass const * victim, bool in_zone, VeinholeLevelRules const & rules)
 {
 	if (victim == nullptr) {
@@ -882,6 +905,9 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 	{
 		bool in_zone = false;
 		VeinholeMonsterClass const * eater = Hunter_At(cell, in_zone);
+		if (eater != nullptr && Is_Zone_Vehicle(victim, in_zone, Rules_For(Veinhole_Level(eater)))) {
+			return(Rules_For(Veinhole_Level(eater)).ZoneVehicleDamage);
+		}
 		if (eater != nullptr && Is_Prey(victim, in_zone, Rules_For(Veinhole_Level(eater)))) {
 			return(Absorb_Bite(Rules_For(Veinhole_Level(eater)), victim, in_zone));
 		}
@@ -1219,7 +1245,7 @@ static bool Can_Grab(VeinholeMonsterClass const * monster, InfantryClass const *
 // Light vehicles on the ground within reach; heavy ones are left to the veins, aircraft are out of reach.
 static bool Can_Crush(VeinholeMonsterClass const * monster, UnitClass const * unit)
 {
-	if (!Is_Ground_Target(unit) || unit->Class->Armor == ARMOR_STEEL || unit->HeightAGL > 5) {
+	if (General.CrushDamage <= 0 || !Is_Ground_Target(unit) || unit->Class->Armor == ARMOR_STEEL || unit->HeightAGL > 5) {
 		return(false);
 	}
 	Cell const cell = unit->Get_Cell();
@@ -1445,15 +1471,18 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 
 bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
 {
-	if (!Is_Tiberium_Unit(victim)) {
-		return(false);
-	}
 	bool in_zone = false;
 	VeinholeMonsterClass const * owner = Hunter_At(cell, in_zone);
 	if (owner == nullptr) {
 		return(false);
 	}
 	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(owner));
+	if (Is_Zone_Vehicle(victim, in_zone, rules)) {
+		return(true);
+	}
+	if (!Is_Tiberium_Unit(victim)) {
+		return(false);
+	}
 	return(rules.AbsorbDamage > 0 || (in_zone && rules.ZoneDamage > 0));
 }
 
