@@ -129,6 +129,9 @@ struct VeinholeGeneral
 	// Bails a monster sucks from the store of an entwined silo or refinery at every bite.
 	int SiloBite = 4;
 
+	// Percent of the land of the map one monster's veins may cover at most, however much it eats; 0 sets no share.
+	int MaxShare = 25;
+
 	// Frames between two self repairs of one percent of full strength; 0 turns self repair off.
 	int HealRate = 90;
 
@@ -349,6 +352,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.FeedRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeFeedRate"), General.FeedRate));
 	General.FoodPerVein = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeFoodPerVein"), General.FoodPerVein));
 	General.SiloBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeSiloBite"), General.SiloBite));
+	General.MaxShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeMaxShare"), General.MaxShare), 0, 100);
 	General.HealRate = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeHealRate"), General.HealRate));
 	General.KillHeal = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeKillHeal"), General.KillHeal), 0, 100);
 	General.TentacleRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRange"), General.TentacleRange), 0, 10);
@@ -585,16 +589,41 @@ bool Veinhole_May_Grow_Under(Cell const & cell)
 }
 
 
-// Vein cells the monster may own: what its level grows by itself, and one more for every bit of Tiberium it ate.
+// Cells of the playable map where veins could lie, counted again now and then as the map is the same all game.
+static int Land_Cells(void)
+{
+	static int count = 0;
+	static int counted = -1;
+	if (counted < 0 || Frame < counted || Frame - counted > TICKS_PER_MINUTE) {
+		count = 0;
+		Map.Reset_Iterator();
+		for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+			LandType const land = cellptr->Land_Type();
+			count += Map.In_Local_Radar(cellptr->CellID) && land != LAND_WATER && land != LAND_ROCK && land != LAND_ICE && land != LAND_BEACH;
+		}
+		counted = Frame;
+	}
+	return(count);
+}
+
+
+// Vein cells the monster may own: what its level grows by itself, and one more for every bit of Tiberium it ate,
+// never past a share of the land of the map.
 static int Vein_Limit(VeinholeMonsterClass const * monster)
 {
-	int const limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
-	if (limit <= 0 || General.FoodPerVein <= 0) {
+	int limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
+	if (limit <= 0) {
 		return(limit);
 	}
-	VeinholeData const * data = Monsters().Find(monster);
-	int const extra = data != nullptr ? data->Grown / General.FoodPerVein : 0;
-	return(std::min(limit + extra, Rule->MaxVeinholeGrowth - 100));
+	if (General.FoodPerVein > 0) {
+		VeinholeData const * data = Monsters().Find(monster);
+		limit += data != nullptr ? data->Grown / General.FoodPerVein : 0;
+	}
+	limit = std::min(limit, Rule->MaxVeinholeGrowth - 100);
+	if (General.MaxShare > 0) {
+		limit = std::min(limit, std::max(1, Land_Cells() * General.MaxShare / 100));
+	}
+	return(limit);
 }
 
 
@@ -2564,9 +2593,9 @@ void Veinhole_Test_Report(void)
 	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
 		VeinholeData const * data = Monsters().Find(monster);
-		DebugString("VEINHOLE report %d,%d level=%d food=%d grown=%d veins=%d limit=%d silos=%d\n", monster->CellID.X, monster->CellID.Y,
+		DebugString("VEINHOLE report %d,%d level=%d food=%d grown=%d veins=%d limit=%d silos=%d land=%d\n", monster->CellID.X, monster->CellID.Y,
 			Veinhole_Level(monster), data != nullptr ? data->Food : 0, data != nullptr ? data->Grown : 0, monster->VeinCount, Vein_Limit(monster),
-			data != nullptr ? (int)data->Silos.size() : 0);
+			data != nullptr ? (int)data->Silos.size() : 0, Land_Cells());
 	}
 }
 
