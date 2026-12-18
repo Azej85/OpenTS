@@ -2089,6 +2089,7 @@ bool BuildingClass::Unlimbo(Coord const & coord, Dir256 dir)
 			House->Update_Factories(*Class);
 		}
 
+		Veinhole_Building_Placed(this);
 		return(true);
 	}
 	return(false);

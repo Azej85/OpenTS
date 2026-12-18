@@ -282,6 +282,33 @@ static SideTable<EntwineData> & Entwined(void)
 }
 
 
+static SideTable<VeinholeData> & Monsters(void);
+
+
+static bool Is_Entwining_Vein(Cell const & cell);
+static int Entwine_Full(void);
+
+
+void Veinhole_Building_Placed(BuildingClass * building)
+{
+	if (ScenarioInit || building == nullptr || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame) {
+		return;
+	}
+	int total = 0;
+	int covered = 0;
+	Cell const origin = building->Get_Cell();
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+		total++;
+		covered += Is_Entwining_Vein(origin + *list);
+	}
+	if (total > 0 && covered * 100 >= total * General.EntwineShare) {
+		// One step short of full, so the next pass turns it off and says so.
+		Entwined().Fetch(building).Progress = Entwine_Full() - 1;
+		DebugString("VEINHOLE %s placed on veins\n", (char const *)building->Class->IniName);
+	}
+}
+
+
 static SideTable<VeinholeData> & Monsters(void)
 {
 	static SideTable<VeinholeData> * table = new SideTable<VeinholeData>;
