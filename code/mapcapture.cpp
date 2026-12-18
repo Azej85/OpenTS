@@ -41,6 +41,7 @@
 #include "tactical.h"
 #include "tracker.h"
 
+#include <chrono>
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -386,7 +387,9 @@ namespace MapCapture
 			TacticalMap->Reset_Dirty_Rectangles();
 
 			LogicalSurface = CompositeSurface;
+			auto const started = std::chrono::steady_clock::now();
 			TacticalMap->Render(*CompositeSurface, true, DRAW_PASS_FULL);
+			DebugString("MapCapture: frame %d drawn in %.1f ms\n", Frame, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
 
 			DSurface const * surface = (DSurface const *)CompositeSurface;
 			unsigned short const * pixels = (unsigned short const *)surface->Get_Buffer();

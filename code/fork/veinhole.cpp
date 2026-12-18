@@ -2532,6 +2532,33 @@ void Veinhole_Test_Entwine(int percent)
 }
 
 
+int Veinhole_Test_Fill(Cell const & center, int count)
+{
+	int placed = 0;
+	for (int ring = 1; ring < 256 && placed < count; ring++) {
+		for (int dy = -ring; dy <= ring && placed < count; dy++) {
+			for (int dx = -ring; dx <= ring && placed < count; dx++) {
+				if (std::max(abs(dx), abs(dy)) != ring) {
+					continue;
+				}
+				Cell const cell(short(center.X + dx), short(center.Y + dy));
+				if (!Map.In_Local_Radar(cell)) {
+					continue;
+				}
+				CellClass & cellptr = Map[cell];
+				if (cellptr.Overlay != OVERLAY_NONE || cellptr.Cell_Building() != nullptr || cellptr.Cell_Terrain() != nullptr || !cellptr.Can_Place_Veins()) {
+					continue;
+				}
+				cellptr.Place_Veins();
+				placed += cellptr.Overlay == OVERLAY_VEINS;
+			}
+		}
+	}
+	VeinholeMonsterClass::Init_Vein_Growth_System(true);
+	return(placed);
+}
+
+
 void Veinhole_Test_Report(void)
 {
 	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {

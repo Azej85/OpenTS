@@ -49,6 +49,7 @@
 #include "warhead.h"
 #include "weapon.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -318,6 +319,18 @@ namespace
 			Veinhole_Test_Entwine(std::atoi(arg(1).c_str()));
 		} else if (what == "veinreport") {
 			Veinhole_Test_Report();
+		} else if (what == "veinfill") {
+			int const placed = Veinhole_Test_Fill(Cell(short(std::atoi(arg(1).c_str())), short(std::atoi(arg(2).c_str()))), std::atoi(arg(3).c_str()));
+			DebugString("FTEST f=%d veinfill placed %d\n", frame, placed);
+		} else if (what == "perf") {
+			// Logs the mean time of a frame since the previous perf order.
+			static auto last = std::chrono::steady_clock::now();
+			static int lastframe = 0;
+			auto const now = std::chrono::steady_clock::now();
+			double const ms = std::chrono::duration<double, std::milli>(now - last).count();
+			DebugString("FTEST f=%d perf %s %.2f ms per frame over %d frames\n", frame, arg(1).c_str(), frame > lastframe ? ms / (frame - lastframe) : 0.0, frame - lastframe);
+			last = now;
+			lastframe = frame;
 		} else if (what == "store") {
 			// Puts N bails of the first Tiberium into the store of building X, as a harvester would.
 			BuildingClass * building = dynamic_cast<BuildingClass *>(Find(arg(1)));
