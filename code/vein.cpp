@@ -575,6 +575,7 @@ void VeinholeMonsterClass::Grow(void)
 			}
 
 			bool const under = Veinhole_Grow_Under(this, node->Element);
+			Veinhole_Vein_Grew(node->Element);
 			if (cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN || under) {
 				Veinhole_Vein_Matured(this, node->Element);
 
@@ -1046,6 +1047,9 @@ void VeinholeMonsterClass::Reduce_Veins_At(CellClass * cellptr)
 
 		cellptr->Redraw_Veins();
 		VeinCount--;
+		if (!IsDead) {
+			Veinhole_Vein_Reduced(cellptr->CellID);
+		}
 
 		for (facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
 			CellClass * adjacent = &cellptr->Adjacent_Cell((FacingType)facing);

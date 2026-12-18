@@ -148,6 +148,10 @@ struct VeinholeGeneral
 	TiberiumType RedTiberium = TIBERIUM_NONE;
 	int RedTime = 60;
 	int RedSpreadTime = 20;
+
+	// Seconds a cut vein cell stays bare before its monster may grow it again, so a cut holds long enough for the
+	// veins beyond it to wither.
+	int CutScarTime = 30;
 };
 
 static VeinholeGeneral General;
@@ -336,6 +340,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	}
 	General.RedTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedTime"), General.RedTime));
 	General.RedSpreadTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedSpreadTime"), General.RedSpreadTime));
+	General.CutScarTime = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeCutScarTime"), General.CutScarTime));
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
@@ -1031,6 +1036,7 @@ void Veinhole_Cut_Veins(Cell const & cell)
 		VeinholeMonsterClass * owner = Under_Owner(under->second);
 		Under().erase(under);
 		Red_Progress().erase(Pack_Cell(cell));
+		Veinhole_Vein_Reduced(cell);
 		if (owner != nullptr) {
 			owner->Requeue_Growth_At(cell);
 		}
@@ -1507,128 +1513,241 @@ static bool Conducts(VeinholeMonsterClass const * monster, int packed)
 }
 
 
-// Walks every living monster's veins from its mouth through solid veins and veins under Tiberium. Its veins the walk
-// does not reach are cut off: they grey, stop growing and after a while fall away; a link made again revives them.
-static void Update_Severed(void)
+// Cells next to which a vein was cut, waiting to be checked: the packed cell and the frame of the cut.
+static std::vector<std::pair<int, int>> & Pending_Cuts(void)
 {
-	if (Frame % (TICKS_PER_SECOND * 2) != 0) {
+	static std::vector<std::pair<int, int>> pending;
+	return(pending);
+}
+
+
+// A cut is only looked at after this delay: the veins beyond it live on for a while anyway, and many cuts in a row
+// are checked together.
+static constexpr int SEVER_DELAY = TICKS_PER_SECOND * 5;
+
+
+// Cut cells and the frame until which they stay bare.
+static std::unordered_map<int, int> & Scars(void)
+{
+	static std::unordered_map<int, int> scars;
+	return(scars);
+}
+
+
+void Veinhole_Vein_Reduced(Cell const & cell)
+{
+	if (Severed().count(Pack_Cell(cell)) != 0) {
 		return;
 	}
-	std::unordered_map<int, int> severed;
-	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
-		VeinholeMonsterClass * monster = VeinholeMonsterClass::VeinholeMonsters[i];
-		if (monster->IsDead || monster->GrowthState == nullptr) {
+	if (General.CutScarTime > 0) {
+		Scars()[Pack_Cell(cell)] = Frame + General.CutScarTime * TICKS_PER_SECOND;
+	}
+	Pending_Cuts().push_back({Pack_Cell(cell), Frame});
+}
+
+
+// The monster a vein cell belongs to, either on the ground or under Tiberium.
+static VeinholeMonsterClass * Vein_Owner(int packed)
+{
+	auto const under = Under().find(packed);
+	if (under != Under().end()) {
+		return(Under_Owner(under->second));
+	}
+	return(VeinholeMonsterClass::Get_Vein_Owner_At(Unpack_Cell(packed)));
+}
+
+
+// Walks the veins of one monster from a cell, heading for its mouth first. Reaching the mouth means the piece is
+// still linked and its cells are freed from any cut off mark; otherwise every cell walked is cut off. The walk
+// covers only the piece around the cut, never the whole map.
+static void Check_Piece(VeinholeMonsterClass const * monster, int start)
+{
+	if (monster == nullptr || monster->IsDead || !Conducts(monster, start)) {
+		return;
+	}
+	Cell const mouth = monster->CellID;
+	auto const away = [&](int packed) {
+		Cell const cell = Unpack_Cell(packed);
+		return(std::max(abs(cell.X - mouth.X), abs(cell.Y - mouth.Y)));
+	};
+	std::unordered_set<int> seen;
+	std::vector<std::pair<int, int>> open;
+	seen.insert(start);
+	open.push_back({away(start), start});
+	bool linked = false;
+	while (!open.empty() && !linked) {
+		std::pop_heap(open.begin(), open.end(), std::greater<>());
+		int const packed = open.back().second;
+		open.pop_back();
+		Cell const cell = Unpack_Cell(packed);
+		for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+			Cell const next = ::Adjacent_Cell(cell, (FacingType)facing);
+			int const beside = Pack_Cell(next);
+			if (abs(next.X - mouth.X) <= 1 && abs(next.Y - mouth.Y) <= 1) {
+				linked = true;
+				break;
+			}
+			if (Map.In_Radar(next) && seen.count(beside) == 0 && Conducts(monster, beside)) {
+				seen.insert(beside);
+				open.push_back({away(beside), beside});
+				std::push_heap(open.begin(), open.end(), std::greater<>());
+			}
+		}
+	}
+	for (int packed : seen) {
+		if (linked) {
+			if (Severed().erase(packed) != 0) {
+				Dirty_Cell(Unpack_Cell(packed));
+			}
+		} else if (Severed().count(packed) == 0) {
+			Severed()[packed] = Frame;
+		}
+	}
+}
+
+
+// Thin veins of the monster that only touch cut off cells are cut off too.
+static void Sever_Thin_Edges(void)
+{
+	std::vector<int> thin;
+	for (auto const & entry : Severed()) {
+		Cell const cell = Unpack_Cell(entry.first);
+		for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+			Cell const next = ::Adjacent_Cell(cell, (FacingType)facing);
+			CellClass const & cellptr = Map[next];
+			int const beside = Pack_Cell(next);
+			if (Map.In_Radar(next) && cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN && Severed().count(beside) == 0) {
+				bool alive = false;
+				for (int around = FACING_FIRST; around < FACING_COUNT && !alive; around += FACING_90) {
+					Cell const other = ::Adjacent_Cell(next, (FacingType)around);
+					CellClass const & otherptr = Map[other];
+					int const packed = Pack_Cell(other);
+					alive = Severed().count(packed) == 0 && ((otherptr.Overlay == OVERLAY_VEINS && otherptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) || Under().count(packed) != 0);
+				}
+				if (!alive) {
+					thin.push_back(beside);
+				}
+			}
+		}
+	}
+	for (int packed : thin) {
+		Severed().emplace(packed, Frame);
+	}
+}
+
+
+// Checks the cuts that waited long enough, then lets cut off veins wither and fall away.
+static void Update_Severed(void)
+{
+	if (Frame % (TICKS_PER_SECOND * 10) == 0) {
+		for (auto entry = Scars().begin(); entry != Scars().end();) {
+			entry = Frame >= entry->second ? Scars().erase(entry) : std::next(entry);
+		}
+	}
+	std::vector<std::pair<int, int>> & pending = Pending_Cuts();
+	if (!pending.empty() && Frame - pending.front().second >= SEVER_DELAY) {
+		std::vector<std::pair<int, int>> later;
+		std::unordered_set<int> done;
+		for (auto const & cut : pending) {
+			if (Frame - cut.second < SEVER_DELAY) {
+				later.push_back(cut);
+				continue;
+			}
+			Cell const cell = Unpack_Cell(cut.first);
+			for (int facing = -1; facing < FACING_COUNT; facing += (facing < 0 ? 1 : FACING_90)) {
+				Cell const next = facing < 0 ? cell : ::Adjacent_Cell(cell, (FacingType)facing);
+				int const packed = Pack_Cell(next);
+				if (!Map.In_Radar(next) || !done.insert(packed).second) {
+					continue;
+				}
+				Check_Piece(Vein_Owner(packed), packed);
+			}
+		}
+		pending.swap(later);
+		Sever_Thin_Edges();
+	}
+	if (Severed().empty() || Frame % TICKS_PER_SECOND != 0) {
+		return;
+	}
+	// At most a few cells a second, so falling away never costs a frame.
+	int dropped = 0;
+	// Veins cut off long enough fall away, a few stages at a time; a cell of a dead monster is left to its own end.
+	for (auto entry = Severed().begin(); entry != Severed().end();) {
+		Cell const cell = Unpack_Cell(entry->first);
+		CellClass & cellptr = Map[cell];
+		VeinholeMonsterClass * owner = Vein_Owner(entry->first);
+		bool const under = Under().count(entry->first) != 0;
+		if ((cellptr.Overlay != OVERLAY_VEINS && !under) || owner == nullptr || owner->IsDead) {
+			Dirty_Cell(cell);
+			entry = Severed().erase(entry);
 			continue;
 		}
-		std::unordered_set<int> reached;
-		std::unordered_map<int, int> mine;
-		std::vector<int> open;
-		for (int y = -1; y <= 1; y++) {
-			for (int x = -1; x <= 1; x++) {
-				int const packed = Pack_Cell(monster->CellID + Cell(x, y));
-				reached.insert(packed);
-				open.push_back(packed);
-			}
-		}
-		while (!open.empty()) {
-			Cell const cell = Unpack_Cell(open.back());
-			open.pop_back();
-			for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
-				Cell const next = ::Adjacent_Cell(cell, (FacingType)facing);
-				int const packed = Pack_Cell(next);
-				if (Map.In_Radar(next) && reached.count(packed) == 0 && Conducts(monster, packed)) {
-					reached.insert(packed);
-					open.push_back(packed);
-				}
-			}
-		}
-		// A thin vein lives while it touches a reached cell; any other vein of the monster is cut off.
-		Map.Reset_Iterator();
-		for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
-			int const index = Map_Cell_Index(cellptr->CellID);
-			int const packed = Pack_Cell(cellptr->CellID);
-			bool const vein = cellptr->Overlay == OVERLAY_VEINS && index >= 0 && index < Map_Cell_Count() && monster->GrowthState[index];
-			auto const under = Under().find(packed);
-			bool const below = under != Under().end() && under->second == Pack_Cell(monster->CellID);
-			if ((!vein && !below) || reached.count(packed) != 0) {
-				continue;
-			}
-			bool linked = false;
-			if (vein && cellptr->OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
-				for (int facing = FACING_FIRST; facing < FACING_COUNT && !linked; facing += FACING_90) {
-					linked = reached.count(Pack_Cell(::Adjacent_Cell(cellptr->CellID, (FacingType)facing))) != 0;
-				}
-			}
-			if (!linked) {
-				auto const found = Severed().find(packed);
-				mine[packed] = found != Severed().end() ? found->second : Frame;
-			}
-		}
-		// Veins cut off long enough fall away, a few stages at a time.
-		for (auto const & entry : mine) {
-			if (Frame - entry.second < SEVER_WITHER || Hash_Fraction(51, entry.first, Frame, 0) >= 0.35) {
-				continue;
-			}
-			Cell const cell = Unpack_Cell(entry.first);
-			CellClass & cellptr = Map[cell];
-			int const index = Map_Cell_Index(cell);
-			if (cellptr.Overlay == OVERLAY_VEINS && index >= 0 && index < Map_Cell_Count() && monster->GrowthState[index]) {
-				if (cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
-					monster->Reduce_Veins_At(&cellptr);
-				} else {
-					cellptr.Overlay = OVERLAY_NONE;
-					cellptr.OverlayData = 0;
-					cellptr.Recalc_Attributes();
-					monster->GrowthState[index] = false;
-					Veinhole_Release_Cell(cell);
-				}
-			} else if (Under().count(entry.first) != 0) {
+		if (dropped < 10 && Frame - entry->second >= SEVER_WITHER && Hash_Fraction(51, entry->first, Frame, 0) < 0.2) {
+			dropped++;
+			if (under) {
 				Veinhole_Cut_Veins(cell);
+			} else if (cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+				owner->Reduce_Veins_At(&cellptr);
+			} else {
+				int const index = Map_Cell_Index(cell);
+				cellptr.Overlay = OVERLAY_NONE;
+				cellptr.OverlayData = 0;
+				cellptr.Recalc_Attributes();
+				if (index >= 0 && index < Map_Cell_Count() && owner->GrowthState != nullptr) {
+					owner->GrowthState[index] = false;
+				}
+				Veinhole_Release_Cell(cell);
 			}
 			Dirty_Cell(cell);
 		}
-		severed.insert(mine.begin(), mine.end());
+		++entry;
 	}
-	for (auto entry = severed.begin(); entry != severed.end();) {
-		Cell const cell = Unpack_Cell(entry->first);
-		if (Map[cell].Overlay != OVERLAY_VEINS && Under().count(entry->first) == 0) {
-			entry = severed.erase(entry);
-		} else {
-			++entry;
+}
+
+
+void Veinhole_Vein_Grew(Cell const & cell)
+{
+	if (Severed().empty()) {
+		return;
+	}
+	// A vein grown beside cut off veins may link them back: check that piece again.
+	for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+		int const beside = Pack_Cell(::Adjacent_Cell(cell, (FacingType)facing));
+		if (Severed().count(beside) != 0) {
+			Check_Piece(Vein_Owner(beside), beside);
 		}
 	}
-	for (auto const & entry : Severed()) {
-		if (severed.count(entry.first) == 0) {
-			Dirty_Cell(Unpack_Cell(entry.first));
-		}
-	}
-	Severed().swap(severed);
 }
 
 
 bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cell)
 {
-	(void)monster;
-	if (Severed().empty()) {
+	if (Severed().empty() && Pending_Cuts().empty() && Scars().empty()) {
 		return(true);
 	}
 	int const packed = Pack_Cell(cell);
 	if (Severed().count(packed) != 0) {
 		return(false);
 	}
-	// A new cell grows only from a living vein next to it.
-	bool veins = false;
+	auto const scar = Scars().find(packed);
+	if (scar != Scars().end()) {
+		if (Frame < scar->second) {
+			return(false);
+		}
+		Scars().erase(scar);
+	}
+	if (abs(cell.X - monster->CellID.X) <= 2 && abs(cell.Y - monster->CellID.Y) <= 2) {
+		return(true);
+	}
+	// A cell grows only from a living vein of the same monster beside it, never out of bare ground.
 	for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
 		Cell const next = ::Adjacent_Cell(cell, (FacingType)facing);
 		int const beside = Pack_Cell(next);
-		if (Map.In_Radar(next) && (Map[next].Overlay == OVERLAY_VEINS || Under().count(beside) != 0)) {
-			veins = true;
-			if (Severed().count(beside) == 0) {
-				return(true);
-			}
+		if (Map.In_Radar(next) && Severed().count(beside) == 0 && Conducts(monster, beside)) {
+			return(true);
 		}
 	}
-	return(!veins);
+	return(false);
 }
 
 
@@ -2855,6 +2974,12 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 	{
 		std::vector<std::pair<int, int>> severed(Severed().begin(), Severed().end());
 		Serialize_Pairs(stream, severed);
+		Serialize_Pairs(stream, Pending_Cuts());
+		std::vector<std::pair<int, int>> scars(Scars().begin(), Scars().end());
+		Serialize_Pairs(stream, scars);
+		if (stream.Is_Loading()) {
+			Scars() = std::unordered_map<int, int>(scars.begin(), scars.end());
+		}
 		if (stream.Is_Loading()) {
 			Severed() = std::unordered_map<int, int>(severed.begin(), severed.end());
 		}
