@@ -1218,9 +1218,35 @@ bool Veinhole_Tree_Spreads_Red(Cell const & cell)
 }
 
 
+// Cells charred by a firestorm wall: the packed cell, its char level 0..100 and the frame it was last burnt.
+static std::unordered_map<int, std::pair<int, int>> & Charred(void)
+{
+	static std::unordered_map<int, std::pair<int, int>> charred;
+	return(charred);
+}
+
+
+// Charring fades away over a minute and a half after the wall stops burning.
+static constexpr int CHAR_FADE = TICKS_PER_SECOND * 90;
+
+
+static double Char_Level(Cell const & cell)
+{
+	auto const found = Charred().find(Pack_Cell(cell));
+	if (found == Charred().end()) {
+		return(0);
+	}
+	double const fade = 1.0 - double(Frame - found->second.second) / CHAR_FADE;
+	return(std::clamp(fade, 0.0, 1.0) * found->second.first / 100.0);
+}
+
+
 // Burns the veins under and next to every active firestorm wall.
 static void Update_Firestorm(void)
 {
+	for (auto entry = Charred().begin(); entry != Charred().end();) {
+		entry = Frame - entry->second.second > CHAR_FADE ? Charred().erase(entry) : std::next(entry);
+	}
 	for (int index = 0; index < Buildings.Count(); index++) {
 		BuildingClass const * building = Buildings[index];
 		if (!building->Class->IsFirestormWall || building->IsInLimbo || !building->House->FirestormDefenseActivated) {
@@ -1231,6 +1257,21 @@ static void Update_Firestorm(void)
 			Cell const target = facing < 0 ? cell : ::Adjacent_Cell(cell, (FacingType)facing);
 			if (Map.In_Radar(target) && Map[target].Overlay == OVERLAY_VEINS) {
 				Veinhole_Cut_Veins(target);
+			}
+		}
+		// Black at the wall, scorched a little further, then alive: the level falls with the distance.
+		for (int y = -3; y <= 3; y++) {
+			for (int x = -3; x <= 3; x++) {
+				Cell const target = cell + Cell(x, y);
+				if (!Map.In_Radar(target)) {
+					continue;
+				}
+				int const distance = std::max(abs(x), abs(y));
+				int const level = distance <= 1 ? 100 : distance == 2 ? 60 : 30;
+				std::pair<int, int> & charred = Charred()[Pack_Cell(target)];
+				int const now = int(Char_Level(target) * 100);
+				charred.first = std::max(level, now);
+				charred.second = Frame;
 			}
 		}
 	}
@@ -1399,6 +1440,11 @@ static void Find_Fields(void)
 // Keeps the corridors between a sucking monster and its fields redrawn, so their colors can move.
 static void Dirty_Feeding(void)
 {
+	if (Frame % TICKS_PER_SECOND == 0) {
+		for (auto const & entry : Charred()) {
+			Dirty_Cell(Unpack_Cell(entry.first));
+		}
+	}
 	Monsters().For_Each([](AbstractClass * object, VeinholeData & data) {
 		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
 		if (!monster->IsDead && Frame <= data.ClosedUntil + 1) {
@@ -2051,8 +2097,56 @@ static void Wither_Vein(CellClass const & cell, Rect const & cliprect, VeinholeM
 }
 
 
+static void Char_Vein(CellClass const & cell, Rect const & cliprect, double level)
+{
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		return;
+	}
+	center += TacticalRect.Top_Left();
+	Rect const area = Intersect(Intersect(Rect(center.X - 25, center.Y - 13, 50, 26), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = area.Y; y < area.Y + area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + y * stride);
+		for (int x = area.X; x < area.X + area.Width; x++) {
+			int const dx = x - center.X;
+			int const dy = y - center.Y;
+			if (abs(dx) / 24.0 + abs(dy) / 12.0 > 1.0) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+			if (!Is_Vein_Orange(rgb, true)) {
+				continue;
+			}
+			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
+			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
+			if (Hash_Fraction(10, mx >> 2, my >> 2, 0) >= level * 1.2 || Hash_Fraction(11, mx, my, 0) >= 0.9) {
+				continue;
+			}
+			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
+			int const coal = 18 + shade / 5 + int(Hash_Fraction(12, mx, my, 1) * 10);
+			row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(coal + 4, coal + 1, coal);
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
+	if (TacticalMap != nullptr && LogicalSurface != nullptr && LogicalSurface->Bytes_Per_Pixel() == 2 && !Charred().empty()) {
+		double const level = Char_Level(cell.CellID);
+		if (level > 0) {
+			Char_Vein(cell, cliprect, level);
+		}
+	}
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
 		return;
 	}
@@ -2156,9 +2250,66 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 }
 
 
+static void Draw_Soot(Rect const & cliprect)
+{
+	if (Charred().empty()) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (auto const & entry : Charred()) {
+		Cell const cell = Unpack_Cell(entry.first);
+		double const level = Char_Level(cell);
+		// Only bare ground next to the wall: the wall itself and any crystals stay as they are.
+		CellClass const & cellptr = Map[cell];
+		if (level < 0.9 || cellptr.IsFogged || cellptr.Cell_Building() != nullptr || (cellptr.Overlay != OVERLAY_NONE && cellptr.Overlay != OVERLAY_VEINS)) {
+			continue;
+		}
+		Point2D center;
+		if (!TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), center)) {
+			continue;
+		}
+		center += TacticalRect.Top_Left();
+		Rect const area = Intersect(Intersect(Rect(center.X - 25, center.Y - 13, 50, 26), cliprect), LogicalSurface->Get_Rect());
+		if (!area.Is_Valid()) {
+			continue;
+		}
+		for (int y = area.Y; y < area.Y + area.Height; y++) {
+			unsigned short * row = (unsigned short *)(bits + y * stride);
+			for (int x = area.X; x < area.X + area.Width; x++) {
+				int const dx = x - center.X;
+				int const dy = y - center.Y;
+				double const edge = abs(dx) / 24.0 + abs(dy) / 12.0;
+				if (edge > 1.0) {
+					continue;
+				}
+				int const mx = cell.X * 24 - cell.Y * 24 + dx;
+				int const my = cell.X * 12 + cell.Y * 12 + dy;
+				// Thick in the middle of the cell and thin at its edges, so the soot has no hard border.
+				if (Hash_Fraction(13, mx, my, 0) >= (level - 0.85) * 4.0 * (1.05 - 0.85 * edge)) {
+					continue;
+				}
+				RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+				int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
+				int const soot = 14 + shade / 6;
+				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(soot + 3, soot + 1, soot);
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
 void Veinhole_Draw_Pits(Rect const & cliprect)
 {
-	if (TacticalMap == nullptr || LogicalSurface == nullptr || Pits().empty() || LogicalSurface->Bytes_Per_Pixel() != 2) {
+	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	Draw_Soot(cliprect);
+	if (Pits().empty()) {
 		return;
 	}
 	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
@@ -2355,6 +2506,22 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 {
 	Serialize_Pairs(stream, Crates());
 	Serialize_Pairs(stream, Pits());
+	{
+		std::vector<std::pair<int, int>> levels;
+		std::vector<std::pair<int, int>> frames;
+		for (auto const & entry : Charred()) {
+			levels.push_back({entry.first, entry.second.first});
+			frames.push_back({entry.first, entry.second.second});
+		}
+		Serialize_Pairs(stream, levels);
+		Serialize_Pairs(stream, frames);
+		if (stream.Is_Loading()) {
+			Charred().clear();
+			for (std::size_t i = 0; i < levels.size() && i < frames.size(); i++) {
+				Charred()[levels[i].first] = {levels[i].second, frames[i].second};
+			}
+		}
+	}
 	{
 		std::vector<std::pair<int, int>> under(Under().begin(), Under().end());
 		Serialize_Pairs(stream, under);
