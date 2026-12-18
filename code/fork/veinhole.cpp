@@ -142,6 +142,8 @@ struct VeinholeGeneral
 	// after the entwine time in seconds the building stops working.
 	int EntwineShare = 25;
 	int EntwineTime = 45;
+	// Seconds an entwined building works after an engineer of its side bypassed the veins inside it.
+	int BypassTime = 60;
 
 	// Credits a refinery pays for one load unit of veins; 0 refuses vein harvesters.
 	int VeinPrice = 50;
@@ -228,6 +230,8 @@ static bool TestHold = false;
 struct EntwineData
 {
 	int Progress = 0;
+	// Ticks the building still works after an engineer reconnected it inside, the veins holding it all along.
+	int Bypass = 0;
 };
 
 
@@ -351,6 +355,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.CutScarTime = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeCutScarTime"), General.CutScarTime));
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
+	General.BypassTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeBypassTime"), General.BypassTime));
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
 	General.HarvesterSpill = ini.Get_Bool("General", FORK_INI_KEY("HarvesterSpill"), General.HarvesterSpill);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
@@ -1635,6 +1640,37 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 			((unsigned short *)(bits + sy * stride))[sx] = (unsigned short)color;
 		}
 	}
+
+	// While an engineer's bypass lasts, a bar over the building shows the time left before the veins switch it off.
+	int const bypass = Veinhole_Bypass_Left(building);
+	if (bypass > 0) {
+		int top = height;
+		for (int y = 0; y < height && top == height; y++) {
+			for (int x = 0; x < width; x++) {
+				if (at(x, y) == 2) {
+					top = y;
+					break;
+				}
+			}
+		}
+		int const barwidth = 32;
+		int const barx = left + width / 2 - barwidth / 2;
+		int const bary = upper + std::max(0, top - 6);
+		int const filled = (barwidth - 2) * bypass / (General.BypassTime * TICKS_PER_SECOND) + 1;
+		for (int y = 0; y < 4; y++) {
+			for (int x = 0; x < barwidth; x++) {
+				int const sx = barx + x;
+				int const sy = bary + y;
+				if (sx < clip.X || sx >= clip.X + clip.Width || sy < clip.Y || sy >= clip.Y + clip.Height) {
+					continue;
+				}
+				bool const border = y == 0 || y == 3 || x == 0 || x == barwidth - 1;
+				unsigned short const color = border ? DSurface::Build_Hicolor_Pixel(10, 10, 10)
+					: x <= filled ? DSurface::Build_Hicolor_Pixel(240, 200, 60) : DSurface::Build_Hicolor_Pixel(60, 20, 10);
+				((unsigned short *)(bits + sy * stride))[sx] = color;
+			}
+		}
+	}
 	LogicalSurface->Unlock();
 }
 
@@ -2356,16 +2392,27 @@ void Veinhole_Update_Buildings(void)
 				building->Power_Off();
 				DebugString("VEINHOLE building %s entwined\n", (char const *)building->Class->IniName);
 			}
-			// The stun is renewed while the veins hold the building, so it is off as after an EMP, and wakes once they go.
-			building->StunDuration = std::max(building->StunDuration, ENTWINE_STEP + 5);
 			building->IsRepairing = false;
-			// An entwined building stands still: every one of its animations is frozen, powered or not.
-			for (int banim = 0; banim < BANIM_COUNT; banim++) {
-				if (building->Anims[banim] != nullptr) {
-					building->Anims[banim]->Disable();
+			if (entwine.Bypass > 0) {
+				entwine.Bypass = std::max(0, entwine.Bypass - ENTWINE_STEP);
+				building->Mark(MARK_CHANGE);
+				if (entwine.Bypass == 0) {
+					building->Power_Off();
+					DebugString("VEINHOLE bypass of %s ended\n", (char const *)building->Class->IniName);
+				}
+			}
+			if (entwine.Bypass == 0) {
+				// The stun is renewed while the veins hold the building, so it is off as after an EMP, and wakes once they go.
+				building->StunDuration = std::max(building->StunDuration, ENTWINE_STEP + 5);
+				// An entwined building stands still: every one of its animations is frozen, powered or not.
+				for (int banim = 0; banim < BANIM_COUNT; banim++) {
+					if (building->Anims[banim] != nullptr) {
+						building->Anims[banim]->Disable();
+					}
 				}
 			}
 		} else if (before >= full) {
+			entwine.Bypass = 0;
 			for (int banim = 0; banim < BANIM_COUNT; banim++) {
 				if (building->Anims[banim] != nullptr && (!building->Class->AnimData[banim].Powered || building->Is_Powered_On())) {
 					building->Anims[banim]->Enable();
@@ -2397,10 +2444,24 @@ int Veinhole_Entwine_Percent(BuildingClass const * building)
 }
 
 
-bool Veinhole_Building_Disabled(BuildingClass const * building)
+bool Veinhole_Building_Held(BuildingClass const * building)
 {
 	EntwineData const * data = Entwined().Find(building);
 	return(data != nullptr && data->Progress >= Entwine_Full());
+}
+
+
+bool Veinhole_Building_Disabled(BuildingClass const * building)
+{
+	EntwineData const * data = Entwined().Find(building);
+	return(data != nullptr && data->Progress >= Entwine_Full() && data->Bypass == 0);
+}
+
+
+int Veinhole_Bypass_Left(BuildingClass const * building)
+{
+	EntwineData const * data = Entwined().Find(building);
+	return(data == nullptr ? 0 : data->Bypass);
 }
 
 
@@ -2424,22 +2485,20 @@ bool Veinhole_Factory_Held(HouseClass const * house, TechnoTypeClass const * typ
 }
 
 
-bool Veinhole_Engineer_Clears(BuildingClass * building)
+bool Veinhole_Engineer_Bypass(BuildingClass * building)
 {
-	if (Entwined().Find(building) == nullptr) {
+	if (!Veinhole_Building_Disabled(building)) {
 		return(false);
 	}
-	Cell const origin = building->Get_Cell();
-	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
-		Veinhole_Sonic_Clear(origin + *list);
-	}
-	Entwined().Remove(building);
+	Entwined().Fetch(building).Bypass = General.BypassTime * TICKS_PER_SECOND;
+	// The stun runs out on the next tick, which powers the building on again.
+	building->StunDuration = 1;
 	for (int banim = 0; banim < BANIM_COUNT; banim++) {
 		if (building->Anims[banim] != nullptr && (!building->Class->AnimData[banim].Powered || building->Is_Powered_On())) {
 			building->Anims[banim]->Enable();
 		}
 	}
-	DebugString("VEINHOLE engineer cleared %s\n", (char const *)building->Class->IniName);
+	DebugString("VEINHOLE engineer bypassed the veins of %s\n", (char const *)building->Class->IniName);
 	return(true);
 }
 
@@ -3584,6 +3643,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 	}
 	Entwined().Serialize(stream, [](SaveStreamClass & s, EntwineData & data) {
 		s.Serialize(data.Progress);
+		s.Serialize(data.Bypass);
 	});
 	Monsters().Serialize(stream, [](SaveStreamClass & s, VeinholeData & data) {
 		s.Serialize(data.Level);

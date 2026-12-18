@@ -87,12 +87,17 @@ int Veinhole_Grab_Count(VeinholeMonsterClass const * monster);
 void Veinhole_Update_Buildings(void);
 int Veinhole_Entwine_Percent(BuildingClass const * building);
 
-// A fully entwined building is switched off: it does not produce, cannot be sold or repaired.
+// A fully entwined building is held by the veins: it cannot be sold or repaired until they are gone from under it.
+bool Veinhole_Building_Held(BuildingClass const * building);
+// A held building is switched off and does not produce, unless an engineer has bypassed the veins for a while.
 bool Veinhole_Building_Disabled(BuildingClass const * building);
-// Production of this type waits while every factory of the house that could make it is entwined.
+// Production of this type waits while every factory of the house that could make it is switched off.
 bool Veinhole_Factory_Held(HouseClass const * house, TechnoTypeClass const * type);
-// An engineer entering an entwined building of its own side tears the veins off it; they may grow back.
-bool Veinhole_Engineer_Clears(BuildingClass * building);
+// An engineer entering a switched-off building of its own side reconnects it inside: it works for a while, the
+// veins stay on it.
+bool Veinhole_Engineer_Bypass(BuildingClass * building);
+// Ticks left of an engineer's bypass of the veins on this building, 0 when there is none.
+int Veinhole_Bypass_Left(BuildingClass const * building);
 
 // Change of the light a building is drawn with; an entwined building darkens.
 int Veinhole_Building_Light(BuildingClass const * building);

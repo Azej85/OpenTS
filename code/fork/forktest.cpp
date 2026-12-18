@@ -506,8 +506,8 @@ namespace
 				TechnoTypeClass const * type = soldier != INFANTRY_NONE ? (TechnoTypeClass const *)InfantryTypes[soldier] : UnitTypeClass::Find_Or_Make(arg(2).c_str());
 				ok = building != NULL;
 				if (ok) {
-					DebugString("FTEST f=%d probe %s entwine=%d disabled=%d sell=%d repair=%d repairing=%d powered=%d stun=%d mission=%d held=%d\n", frame, arg(1).c_str(),
-						Veinhole_Entwine_Percent(building), (int)Veinhole_Building_Disabled(building), (int)building->Can_Demolish(), (int)building->Can_Repair(),
+					DebugString("FTEST f=%d probe %s entwine=%d bypass=%d disabled=%d sell=%d repair=%d repairing=%d powered=%d stun=%d mission=%d held=%d\n", frame, arg(1).c_str(),
+						Veinhole_Entwine_Percent(building), Veinhole_Bypass_Left(building), (int)Veinhole_Building_Disabled(building), (int)building->Can_Demolish(), (int)building->Can_Repair(),
 						(int)building->IsRepairing, (int)building->Is_Powered_On(), building->StunDuration, (int)building->Mission,
 						(int)Veinhole_Factory_Held(building->House, type));
 				}

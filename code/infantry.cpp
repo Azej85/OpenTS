@@ -820,7 +820,7 @@ void InfantryClass::Per_Cell_Process(PCPType why)
 					*/
 					else if (House->Is_Ally(tech)) {
 						if (tech->RTTI == RTTI_BUILDING) {
-							Veinhole_Engineer_Clears((BuildingClass *)tech);
+							Veinhole_Engineer_Bypass((BuildingClass *)tech);
 						}
 						tech->Renovate();
 					} else {
@@ -2695,7 +2695,7 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 	*/
 	if (Class->IsEngineer && object->RTTI == RTTI_BUILDING && House->Is_Player_Commanded()) {
 		BuildingClass const * bldg = (BuildingClass *)object;
-		if (House->Is_Ally(bldg) && Veinhole_Entwine_Percent(bldg) > 0) {
+		if (House->Is_Ally(bldg) && Veinhole_Building_Disabled(bldg)) {
 			return(ACTION_GREPAIR);
 		}
 		if (!bldg->Considered_Vehicle() || bldg->Class->IsMobileWar) {

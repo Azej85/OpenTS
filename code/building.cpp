@@ -4147,7 +4147,7 @@ void BuildingClass::Repair(int control)
 	**	appropriate action.
 	*/
 	VocType soundid = VOC_NONE;
-	if (IsRepairing && Veinhole_Building_Disabled(this)) {
+	if (IsRepairing && Veinhole_Building_Held(this)) {
 		IsRepairing = false;
 		soundid = Rule->ScoldSound;
 	} else if (IsRepairing) {
@@ -4187,7 +4187,7 @@ void BuildingClass::Repair(int control)
  *=============================================================================================*/
 void BuildingClass::Sell_Back(int control)
 {
-	if (control != 0 && Mission != MISSION_DECONSTRUCTION && Veinhole_Building_Disabled(this)) {
+	if (control != 0 && Mission != MISSION_DECONSTRUCTION && Veinhole_Building_Held(this)) {
 		return;
 	}
 	if (HasBuildupData) {
@@ -4934,7 +4934,7 @@ MoveType BuildingClass::Can_Enter_Cell(CellClass const * cell, FacingType dir, i
 bool BuildingClass::Can_Demolish(void) const
 {
 	if (Class->IsUnsellable) return(false);
-	if (Veinhole_Building_Disabled(this)) return(false);
+	if (Veinhole_Building_Held(this)) return(false);
 
 	// A deployed vehicle leaves by undeploying, so the sell cursor refuses it.
 	if (Considered_Vehicle()) return(false);
@@ -8545,7 +8545,7 @@ bool BuildingClass::Can_Repair(void) const
 		return(false);
 	}
 
-	if (Veinhole_Building_Disabled(this)) {
+	if (Veinhole_Building_Held(this)) {
 		return(false);
 	}
 
