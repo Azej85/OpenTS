@@ -1361,10 +1361,12 @@ void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & be
 		}
 	}
 
-	// Veins wrap round the foot of the trunk: slanted bands that climb a third of the tree and thin out upwards.
+	// Veins wrap round the foot of the trunk: slanted bands that climb half the tree, a pixel thicker than the
+	// trunk on both sides so they read as wound round it.
 	int const reach = bottom - top;
-	int const height = std::max(4, reach * 2 / 5);
+	int const height = std::max(6, reach / 2);
 	double const offset = Hash_Fraction(61, cell.X, cell.Y, 0) * 6.0;
+	DrawnTerrain & wrapped = Drawn_Terrain().back();
 	for (int up = 0; up < height; up++) {
 		int const y = bottom - up;
 		if (middle[y] < 0) {
@@ -1372,21 +1374,26 @@ void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & be
 		}
 		double const fade = 1.0 - double(up) / height;
 		// Bands lie closer together at the foot, so the trunk is held tight there and loosely higher up.
-		double const period = 4.0 + 4.0 * (1.0 - fade);
+		double const period = 4.0 + 3.0 * (1.0 - fade);
 		for (int x = 0; x < area.Width; x++) {
-			if (!tree(x, y)) {
+			bool const inside = tree(x, y);
+			bool const beside = !inside && (tree(x - 1, y) || tree(x + 1, y));
+			if (!inside && !beside) {
 				continue;
 			}
-			double const across = (x - middle[y]) / std::max(1.0, half[y]);
-			double const band = fmod(up + across * 2.2 + offset + 100.0, period);
+			double const across = (x - middle[y]) / std::max(1.0, half[y] + 1.0);
+			// Each band wanders a little, so the coils look grown rather than drawn with a ruler.
+			double const wander = sin(up * 0.9 + offset) * 0.7 + (Hash_Fraction(68, x, y, cell.X) - 0.5) * 0.8;
+			double const band = fmod(up + across * (2.0 + sin(up * 0.5 + offset)) + wander + offset + 100.0, period);
 			unsigned short & color = pixel(x, y);
-			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(color);
-			int const lit = std::max({rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()});
-			if (band < 1.8 && (up < 2 || Hash_Fraction(62, x, y, cell.X) < 0.75 + 0.25 * fade)) {
-				color = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 120 + lit / 2), 20 + lit / 8, 16 + lit / 10);
-			} else if (band < 2.5 && fade > 0.3) {
-				color = (unsigned short)DSurface::Build_Hicolor_Pixel(50 + lit / 6, 10, 8);
+			if (band < 2.0) {
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(beside ? 150 : 235, beside ? 30 : 70, beside ? 20 : 35);
+			} else if (band < 2.8 && inside) {
+				color = (unsigned short)DSurface::Build_Hicolor_Pixel(70, 12, 8);
+			} else {
+				continue;
 			}
+			wrapped.Mask[size_t(y) * area.Width + x] = 1;
 		}
 	}
 	LogicalSurface->Unlock();
