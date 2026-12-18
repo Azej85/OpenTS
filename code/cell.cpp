@@ -2296,8 +2296,7 @@ void CellClass::Draw_Under_Veins(Point2D const & xpoint, Rect const & cliprect)
 	Point2D point = Overlay_Draw_Offset() + xpoint;
 	int yoffset = LEVEL_PIXEL_H_1 * Height;
 	point -= cliprect.Top_Left();
-	ConvertClass * drawer = Veinhole_Vein_Converter(*this, ColorSchemes[PlayerPtr->Scheme]->Converter);
-	Draw_Shape(*LogicalSurface, *drawer, veins, OVERLAYDATA_FIRST_SOLID_VEIN + (CellID.X + CellID.Y) % 3, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
+	Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, veins, OVERLAYDATA_FIRST_SOLID_VEIN + (CellID.X + CellID.Y) % 3, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
 }
 
 
@@ -2368,7 +2367,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 	} else if (otype->IsWall) {
 		Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_90DEG, Brightness);
 	} else if (otype->HeapID == OVERLAY_VEINS) {
-		ConvertClass *drawer = Veinhole_Vein_Converter(*this, ColorSchemes[PlayerPtr->Scheme]->Converter);
+		ConvertClass *drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
 		if (Ramp != RAMP_NONE) {
 			ShapeDepthShapeClass slopedepth(SlopeZShapes[Ramp - 1], 0);
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness, SlopeZShapes[Ramp - 1] != NULL ? &slopedepth : NULL, Point2D(CELL_PIXEL_W, -2));

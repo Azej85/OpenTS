@@ -96,10 +96,6 @@ bool Veinhole_Vein_Under(CellClass const & cell);
 // Color scheme for the crystals of a cell that is turning red under veins of the last level.
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original);
 
-// Converter for the veins of a cell: veins on the way from a field a monster is eating to its mouth take the
-// color of that Tiberium.
-class ConvertClass;
-ConvertClass * Veinhole_Vein_Converter(CellClass const & cell, ConvertClass * original);
 
 // Selling: a refinery takes the load of a vein harvester and pays Ext.VeinPrice= per load unit.
 bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass const * from);

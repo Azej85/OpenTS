@@ -54,9 +54,6 @@
 #include "overlay.hh"
 #include "convert.h"
 #include "ramp.hh"
-#include "_palette.h"
-#include "hsv.h"
-#include "lightcon.h"
 #include "tiberium.h"
 #include "rules.h"
 #include "savestream.h"
@@ -1654,89 +1651,121 @@ ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * ori
 }
 
 
-// Family of a Tiberium's color: 0 green, 1 blue, 2 red.
-static int Feed_Family(int type)
+// Seeded hash of a few integers, giving a fraction between 0 and 1.
+static double Hash_Fraction(int a, int b, int c, int d)
 {
-	char const * name = type >= 0 && type < Tiberiums.Count() ? ColorSchemes[Tiberiums[type]->Color]->Name : "";
-	if (strstr(name, "Blue") != nullptr) {
-		return(1);
-	}
-	if (strstr(name, "Red") != nullptr || strstr(name, "Burgandy") != nullptr) {
-		return(2);
-	}
-	return(0);
+	unsigned value = Hash((unsigned)a * 73856093u ^ (unsigned)b * 19349663u ^ (unsigned)c * 83492791u ^ (unsigned)d * 2654435761u);
+	return((value & 0xFFFFFF) / double(0x1000000));
 }
 
 
-// Builds the vein converters of the three Tiberium colors from the player's scheme, turning the orange of the veins.
-static ConvertClass * Feed_Converter(int family)
+// Whether a screen pixel is the bright orange of a vein.
+static bool Is_Vein_Orange(RGBClass const & rgb, bool mouth)
 {
-	static ConvertClass * converters[3] = {nullptr, nullptr, nullptr};
-	static ConvertClass const * built_from = nullptr;
-	ConvertClass const * original = ColorSchemes[PlayerPtr->Scheme]->Converter;
-	if (built_from != original) {
-		for (ConvertClass *& converter : converters) {
-			delete converter;
-			converter = nullptr;
-		}
-		built_from = original;
+	int const r = rgb.Get_Red();
+	int const g = rgb.Get_Green();
+	int const b = rgb.Get_Blue();
+	// At the mouth the darker red of the tentacles takes the color as well.
+	if (mouth) {
+		return(r > 90 && r - b > 50 && r > g + 30);
 	}
-	if (converters[family] == nullptr) {
-		extern bool _indexes[256];
-		PaletteClass base = SchemePalette;
-		for (int index = 0; index < 256; index++) {
-			int const r = base[index].Get_Red();
-			int const g = base[index].Get_Green();
-			int const b = base[index].Get_Blue();
-			// Only the bright orange of the veins takes the new color; the soil around them keeps its brown.
-			if (r - b <= 110 || r < g) {
+	return(r > 120 && r - b > 70 && r > g + 25);
+}
+
+
+// Recolors the veins along the way from the field a monster eats to its mouth. Only the existing veins change
+// color, in chosen pieces that are denser along the middle of the way, using the color ramp of the Tiberium
+// with the brightness of the vein kept. A brighter wave flows from the field to the mouth.
+static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * monster, VeinholeData const & data)
+{
+	if (Frame >= data.FeedUntil || data.FeedType < 0 || data.FeedType >= Tiberiums.Count()) {
+		return;
+	}
+	ColorScheme const * scheme = ColorSchemes[Tiberiums[data.FeedType]->Color];
+	// The way starts at the edge of the field: the first Tiberium cell on the line from the mouth to the eaten cell.
+	Cell from = Unpack_Cell(data.FeedFrom);
+	{
+		int const steps = std::max(abs(from.X - monster->CellID.X), abs(from.Y - monster->CellID.Y));
+		for (int step = 2; step < steps; step++) {
+			Cell const cell(short(monster->CellID.X + (from.X - monster->CellID.X) * step / steps), short(monster->CellID.Y + (from.Y - monster->CellID.Y) * step / steps));
+			if (Map.In_Local_Radar(cell) && Map[cell].Tiberium_Type_Here() != TIBERIUM_NONE) {
+				from = cell;
+				break;
+			}
+		}
+	}
+	Point2D field;
+	Point2D mouth;
+	if (!TacticalMap->Coord_To_Pixel(Coord(from, Map.Get_Height_GL(Coord(from, 0))), field) ||
+		!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), mouth)) {
+		return;
+	}
+	mouth.Y += 6;
+	double const ax = field.X;
+	double const ay = field.Y;
+	double const length = std::hypot(mouth.X - ax, (mouth.Y - ay) * 2.0);
+	if (length < 8) {
+		return;
+	}
+	double const ux = (mouth.X - ax) / length;
+	double const uy = (mouth.Y - ay) * 2.0 / length;
+	double const phase = (Frame % 40) / 40.0;
+
+	// Pixels are hashed relative to the mouth, so the pieces stay put when the view scrolls.
+	Rect const surface_rect = LogicalSurface->Get_Rect();
+	Rect area(std::min(field.X, mouth.X) - 34, std::min(field.Y, mouth.Y) - 20, abs(field.X - mouth.X) + 68, abs(field.Y - mouth.Y) + 40);
+	area.X += cliprect.X;
+	area.Y += cliprect.Y;
+	area = Intersect(Intersect(area, cliprect), surface_rect);
+	if (!area.Is_Valid() || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = area.Y; y < area.Y + area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + y * stride);
+		for (int x = area.X; x < area.X + area.Width; x++) {
+			int const lx = x - cliprect.X;
+			int const ly = y - cliprect.Y;
+			double const px = lx - ax;
+			double const py = (ly - ay) * 2.0;
+			double const t = (px * ux + py * uy) / length;
+			if (t < -0.1 || t > 1.0) {
 				continue;
 			}
-			if (family == 0) {
-				base[index] = RGBClass((unsigned char)(g * 0.55), (unsigned char)std::min(255, r), (unsigned char)(b * 0.5));
-			} else if (family == 1) {
-				base[index] = RGBClass((unsigned char)(b * 0.6), (unsigned char)(g * 0.85), (unsigned char)std::min(255, r));
-			} else {
-				base[index] = RGBClass((unsigned char)r, (unsigned char)(g * 0.25), (unsigned char)(b * 0.4));
+			double const reach = 30 * (1 - 0.4 * t);
+			double const off = std::fabs(px * uy - py * ux);
+			if (off > reach) {
+				continue;
+			}
+			double const middle = 1 - off / reach;
+			double wave = t * 3 - phase;
+			wave -= std::floor(wave);
+			bool const bright = wave < 0.3;
+			int const hx = lx - mouth.X;
+			int const hy = ly - mouth.Y;
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+			if (Is_Vein_Orange(rgb, t > 0.8)) {
+				// Game veins have fewer bright pixels than the art, so pieces are picked a little more often.
+				if (Hash_Fraction(1, hx / 5, hy / 5, 0) < 0.7 * middle + (bright ? 0.15 : 0) && Hash_Fraction(2, hx, hy, 0) < 0.85) {
+					int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
+					// The game draws the veins darker than the art palette, so the shade is lifted to match the crystals.
+					int index = 16 + int(std::lround((1 - std::min(255.0, shade * 1.6) / 255) * 15));
+					index = std::clamp(index - (bright ? 2 : 0), 16, 29);
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(scheme->Palette[index]);
+				}
+			} else if (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() < 200 && rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() > 0) {
+				// A faint glow under the veins: rare dark sparks of the Tiberium's color.
+				if (Hash_Fraction(3, hx, hy, Frame / 8) < 0.07 * middle) {
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(scheme->Palette[bright ? 26 : 28]);
+				}
 			}
 		}
-		HSVClass hsv = ColorSchemes[PlayerPtr->Scheme]->HSV;
-		static PaletteClass remapped;
-		converters[family] = Build_Light_Converter(hsv, base, GamePalette, &remapped, *VisibleSurface, NUM_INTENSITY_LEVELS, NORMAL_LIGHT, NORMAL_LIGHT, NORMAL_LIGHT, _indexes);
 	}
-	return(converters[family]);
-}
-
-
-ConvertClass * Veinhole_Vein_Converter(CellClass const & cell, ConvertClass * original)
-{
-	ConvertClass * result = original;
-	Monsters().For_Each([&cell, &result](AbstractClass * object, VeinholeData & data) {
-		if (result != nullptr && result != ColorSchemes[PlayerPtr->Scheme]->Converter) {
-			return;
-		}
-		if (Frame >= data.FeedUntil || data.FeedType < 0) {
-			return;
-		}
-		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
-		// The veins from the eaten field to the mouth carry the color of the food.
-		Cell const from = Unpack_Cell(data.FeedFrom);
-		double const fx = from.X - monster->CellID.X;
-		double const fy = from.Y - monster->CellID.Y;
-		double const cx = cell.CellID.X - monster->CellID.X;
-		double const cy = cell.CellID.Y - monster->CellID.Y;
-		double const length2 = std::max(1.0, fx * fx + fy * fy);
-		double const along = std::clamp((cx * fx + cy * fy) / length2, 0.0, 1.0);
-		double const off = std::hypot(cx - along * fx, cy - along * fy);
-		double const near_field = std::hypot(cell.CellID.X - from.X, cell.CellID.Y - from.Y);
-		unsigned const seed = Hash((unsigned)(cell.CellID.X * 73856093) ^ (unsigned)(cell.CellID.Y * 19349663));
-		bool const on_path = off <= 0.8 || (off <= 1.6 && seed % 2 == 0);
-		bool const by_field = near_field <= 1.5 || (near_field <= 2.5 && seed % 3 == 0);
-		if (on_path || by_field) {
-			result = Feed_Converter(Feed_Family(data.FeedType));
-		}
-	});
-	return(result);
+	LogicalSurface->Unlock();
 }
 
 
@@ -1758,6 +1787,7 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 		if (data == nullptr || monster->IsDead || Map.Is_Fogged(monster->Center_Coord())) {
 			continue;
 		}
+		Draw_Feeding(cliprect, monster, *data);
 		Point2D center;
 		if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
 			continue;
