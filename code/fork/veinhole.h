@@ -108,6 +108,10 @@ bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cel
 void Veinhole_Release_Cell(Cell const & cell);
 void Veinhole_Vein_Reduced(Cell const & cell);
 void Veinhole_Sonic_Clear(Cell const & cell);
+// Is any cell still showing the grit and dust of a sonic wave?
+bool Veinhole_Any_Crushed(void);
+// Draws the crushed veins of a cell on the ground, or with top its dust and shattering crystals over the overlays.
+void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect, bool top);
 bool Veinhole_Tree_Infested(Cell const & cell);
 // Test hook: sets the entwining of every building to the percent given.
 void Veinhole_Test_Entwine(int percent);

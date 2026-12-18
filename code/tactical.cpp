@@ -2150,6 +2150,8 @@ void Tactical::Draw_Overlays(Rect const & area)
 
 	int ix, iy;
 
+	bool const crushed = Veinhole_Any_Crushed();
+
 	// Veins under Tiberium and under a veinhole go below every overlay, so nothing is covered by the next cell's veins.
 	for (iy = ycount - 1; iy >= 0; iy--) {
 		Cell step(iy / 2, (iy + 1) / 2);
@@ -2162,6 +2164,12 @@ void Tactical::Draw_Overlays(Rect const & area)
 					Coord_To_Pixel(Coord_Whole(cell), pixel);
 					pixel.X += ISO_TILE_PIXEL_W / -2;
 					cellptr->Draw_Under_Veins(pixel, cliprect);
+				}
+				if (crushed) {
+					Point2D pixel;
+					Coord_To_Pixel(Coord_Whole(cell), pixel);
+					pixel.X += ISO_TILE_PIXEL_W / -2;
+					Veinhole_Draw_Crushed(*cellptr, pixel, cliprect, false);
 				}
 			}
 			cell += Cell(1, -1);
@@ -2187,6 +2195,21 @@ void Tactical::Draw_Overlays(Rect const & area)
 						cellptr->Draw_Overlay(pixel, cliprect);
 					}
 				}
+			}
+			cell += Cell(1, -1);
+		}
+	}
+
+	// The dust and shattering crystals of a sonic wave rise over the overlays.
+	for (iy = ycount - 1; iy >= 0 && crushed; iy--) {
+		Cell step(iy / 2, (iy + 1) / 2);
+		Cell cell = base + step;
+		for (ix = xcount; ix > 0; ix--) {
+			if (Map.In_Radar(cell)) {
+				Point2D pixel;
+				Coord_To_Pixel(Coord_Whole(cell), pixel);
+				pixel.X += ISO_TILE_PIXEL_W / -2;
+				Veinhole_Draw_Crushed(Map[cell], pixel, cliprect, true);
 			}
 			cell += Cell(1, -1);
 		}
