@@ -1504,6 +1504,7 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadTypeClass c
 				Explode();
 			}
 			Spill_Tiberium_Cargo(this);
+			Veinhole_Harvester_Spill(this);
 			Prisoners_Release(this, source);
 
 			if (Class->IsTrain || Is_Trailer(this) || (FollowingMe != NULL && Is_Trailer(FollowingMe))) {
@@ -3177,6 +3178,10 @@ void UnitClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 			brightness = Map[cell].Brightness + (Map[cell].IsOvershadowed ? -500 : 0);
 		}
 		brightness += Rule->ExtraUnitLight;
+		// A wreck is burnt black.
+		if (Is_Wreck(this)) {
+			brightness = brightness * 2 / 5;
+		}
 
 		if (Class->IsToHarvest && IsHarvesting && !Locomotion->Is_Moving_Now()) {
 			Point2D pixel;

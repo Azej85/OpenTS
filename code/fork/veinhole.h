@@ -15,6 +15,7 @@
 class AbstractClass;
 class BuildingClass;
 class CellClass;
+class UnitClass;
 class ColorScheme;
 class HouseClass;
 #include "_rect.h"
@@ -66,6 +67,9 @@ void Veinhole_Death_Gas(VeinholeMonsterClass * monster);
 
 // Releases the soldiers a dying monster holds and lets out its death gas.
 void Veinhole_Monster_Died(VeinholeMonsterClass * monster);
+
+// Leaves the load of a destroyed harvester on the ground as Tiberium, for a monster to eat.
+void Veinhole_Harvester_Spill(UnitClass const * unit);
 
 // Draws the tentacles of the last level and the soldiers they hold, after every object on the tactical view.
 void Veinhole_Draw_Tentacles(Rect const & cliprect);

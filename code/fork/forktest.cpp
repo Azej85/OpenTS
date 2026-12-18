@@ -366,6 +366,12 @@ namespace
 				first->Assign_Mission(MISSION_UNLOAD);
 			} else if (ok && what == "toggle") {
 				ok = Hover_Idle_Toggle(first) || Orbital_Drop_Deploy(first);
+			} else if (ok && what == "fill") {
+				// Loads a harvester: amount, then the Tiberium slot.
+				ok = unit != NULL;
+				if (ok) {
+					unit->Storage.Increase_Amount(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str()));
+				}
 			} else if (ok && what == "kill") {
 				int damage = first->Strength * 4;
 				first->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true);

@@ -112,6 +112,9 @@ struct VeinholeGeneral
 	// Veins may grow on cells next to Tiberium when set; the original keeps one bare cell between them.
 	bool VeinsTouchTiberium = false;
 
+	// A destroyed harvester spills its load as a patch of Tiberium when set.
+	bool HarvesterSpill = false;
+
 	// Frames between two bites of Tiberium.
 	int FeedRate = 45;
 
@@ -335,6 +338,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
+	General.HarvesterSpill = ini.Get_Bool("General", FORK_INI_KEY("HarvesterSpill"), General.HarvesterSpill);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
 }
 
@@ -1576,6 +1580,57 @@ int Veinhole_Crate_Money(Cell const & cell)
 		}
 	}
 	return(0);
+}
+
+
+void Veinhole_Harvester_Spill(UnitClass const * unit)
+{
+	if (!General.HarvesterSpill || unit == nullptr || !unit->Class->IsToHarvest || unit->IsInLimbo) {
+		return;
+	}
+	int const total = unit->Storage.Get_Total_Amount();
+	if (total <= 0) {
+		return;
+	}
+	int type = 0;
+	for (int slot = 1; slot < Tiberiums.Count(); slot++) {
+		if (unit->Storage.Get_Amount(slot) > unit->Storage.Get_Amount(type)) {
+			type = slot;
+		}
+	}
+	// The load falls as a cross of five cells round the wreck, thicker the fuller the harvester was.
+	TiberiumClass const * tiberium = Tiberiums[type];
+	int const amount = std::clamp(total / 3, 1, tiberium->FrameCount - 1);
+	Cell const center = unit->Get_Cell();
+	Cell const cross[] = {Cell(0, 0), Cell(1, 0), Cell(-1, 0), Cell(0, 1), Cell(0, -1)};
+	for (Cell const & offset : cross) {
+		Cell const cell = center + offset;
+		if (!Map.In_Radar(cell)) {
+			continue;
+		}
+		CellClass & cellptr = Map[cell];
+		if (cellptr.Overlay != OVERLAY_VEINS) {
+			cellptr.Place_Tiberium((TiberiumType)type, amount);
+			continue;
+		}
+		// Tiberium cannot sprout on a vein, so the vein goes under the spilt crystals.
+		VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+		unsigned char const data = cellptr.OverlayData;
+		cellptr.Overlay = OVERLAY_NONE;
+		cellptr.OverlayData = 0;
+		cellptr.Recalc_Attributes();
+		if (!cellptr.Place_Tiberium((TiberiumType)type, amount)) {
+			cellptr.Overlay = OVERLAY_VEINS;
+			cellptr.OverlayData = data;
+			cellptr.Recalc_Attributes();
+			continue;
+		}
+		cellptr.Recalc_Attributes();
+		if (owner != nullptr && Veinhole_Grow_Under(owner, cell) && data >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+			owner->VeinCount--;
+		}
+	}
+	DebugString("VEINHOLE harvester spill %d of type %d at %d,%d\n", total, type, center.X, center.Y);
 }
 
 
