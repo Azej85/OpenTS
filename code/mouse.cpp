@@ -749,6 +749,7 @@ MouseClass::MouseStruct MouseClass::MouseControl[MOUSE_COUNT] = {
 	{80,	1,		0,		-1,		HSCNR,	HSCNR},	// MOUSE_NO_HITCH_KINGPIN
 	{81,	1,		0,		-1,		HSCNR,	HSCNR},	// MOUSE_NO_HITCH_DRAWBAR
 	{82,	10,		4,		-1,		HSCNR,	HSCNR},	// MOUSE_COLLECT_PRISONER
+	{92,	4,		5,		-1,		HSCNR,	HSCNR},	// MOUSE_CUT_VEINS
 };
 
 
@@ -774,7 +775,7 @@ MouseType MouseClass::Available_Mouse(MouseType mouse)
 	if (mouse == MOUSE_UNHITCH_KINGPIN || mouse == MOUSE_UNHITCH_DRAWBAR) {
 		return(MOUSE_DEPLOY);
 	}
-	if (mouse == MOUSE_HARVEST) {
+	if (mouse == MOUSE_HARVEST || mouse == MOUSE_CUT_VEINS) {
 		return(MOUSE_CAN_ATTACK);
 	}
 	if (mouse == MOUSE_UNLOAD || mouse == MOUSE_COLLECT_PRISONER) {

@@ -107,6 +107,10 @@ bool Veinhole_Veins_Touch_Tiberium(void);
 bool Veinhole_May_Grow_Under(Cell const & cell);
 bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell);
 bool Veinhole_Vein_Under(CellClass const & cell);
+// True when the unit fires a sonic wave and the cell holds veins it would cut.
+bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell);
+// True when a selected unit would cut the veins in the cell, so the cut-veins cursor is shown.
+bool Veinhole_Cut_Cursor(Cell const & cell);
 
 // Recolors the veins just drawn in a cell: under a field a monster sucks from they take the Tiberium's color,
 // and the veins of a monster of the last level show red pieces.

@@ -313,6 +313,21 @@ namespace
 				shooter->Assign_Mission(MISSION_ATTACK);
 				shooter->Assign_Target(&Map[Cell((short)std::atoi(arg(2).c_str()), (short)std::atoi(arg(3).c_str()))]);
 			}
+		} else if (what == "hovercell") {
+			// Logs the action and cursor the unit would get over cell X,Y; "click" as the fifth argument also gives the order.
+			TechnoClass * unit = Find(arg(1));
+			ok = unit != NULL;
+			if (ok) {
+				Cell const cell((short)std::atoi(arg(2).c_str()), (short)std::atoi(arg(3).c_str()));
+				unit->Select();
+				ActionType const action = unit->What_Action(cell, false, true);
+				int const mouse = action == ACTION_ATTACK && Veinhole_Cut_Cursor(cell) ? (int)MOUSE_CUT_VEINS : -1;
+				if (arg(4) == "click") {
+					ok = unit->Active_Click_With(action, cell, false);
+				}
+				unit->Unselect();
+				DebugString("FTEST f=%d hovercell %s on %d,%d = action %d mouse %d\n", frame, arg(1).c_str(), cell.X, cell.Y, (int)action, mouse);
+			}
 		} else if (what == "ion") {
 		IonStormClass::Ion_Storm_Begin(TICKS_PER_SECOND * std::atoi(arg(1).c_str()), TICKS_PER_SECOND * std::atoi(arg(2).c_str()));
 	} else if (what == "super") {

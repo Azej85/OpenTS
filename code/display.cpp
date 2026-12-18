@@ -156,6 +156,7 @@
 
 #include "color.hh"
 #include "super.hh"
+#include "fork/veinhole.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -2033,6 +2034,10 @@ void DisplayClass::Mouse_Left_Up(Cell const & cell, bool shadow, ObjectClass * o
 				break;
 
 			case ACTION_ATTACK:
+				if (object == NULL && cell != CELL_NONE && Veinhole_Cut_Cursor(cell)) {
+					Set_Default_Mouse(MOUSE_CUT_VEINS, wsmall);
+					break;
+				}
 				if (target != NULL && CurrentObject.Count() == 1 && CurrentObject[0]->Is_Techno() && ((TechnoClass *)CurrentObject[0])->In_Range(target, 0)) {
 					Set_Default_Mouse(MOUSE_STAY_ATTACK, wsmall);
 					break;

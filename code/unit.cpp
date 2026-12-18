@@ -97,6 +97,8 @@
 
 #include "always.h"
 #include "fork/veinhole.h"
+#include "_keyboar.h"
+#include "goptions.h"
 
 #include "unit.h"
 
@@ -4728,6 +4730,11 @@ ActionType UnitClass::What_Action(Cell const & cell, bool check_fog, bool disall
 			}
 			if ((cellptr->Land_Type() == LAND_WEEDS || overlay == OVERLAY_VEINS && cellptr->OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN && check_fog) && Class->IsToVeinHarvest) {
 				return(ACTION_HARVEST);
+			}
+			// A sonic unit cuts the veins it is sent onto; the force-move key still drives it there.
+			bool const altdown = !disallow_force && (Keyboard->Down(Options.KeyForceMove1) || Keyboard->Down(Options.KeyForceMove2));
+			if (!altdown && Can_Player_Fire() && Veinhole_Can_Cut_Veins(this, cell)) {
+				return(ACTION_ATTACK);
 			}
 		}
 	}

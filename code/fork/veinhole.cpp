@@ -50,6 +50,7 @@
 #include "overlay.h"
 #include "overtype.h"
 #include "revent.h"
+#include "weapon.h"
 #include "scenario.h"
 #include "session.h"
 #include "scheme.h"
@@ -3339,4 +3340,31 @@ void Veinhole_Tint_Turning(CellClass const & cell, Rect const & cliprect)
 		}
 	}
 	LogicalSurface->Unlock();
+}
+
+
+/// <summary>
+/// Returns whether the unit fires a sonic wave and the cell holds veins, thin or solid, that the wave would cut.
+/// </summary>
+bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell)
+{
+	if (techno == NULL || techno->Get_Class_Weapon_Data(0)->Weapon == NULL || !techno->Get_Class_Weapon_Data(0)->Weapon->IsSonic) {
+		return(false);
+	}
+	return(Map[cell].Overlay == OVERLAY_VEINS);
+}
+
+
+/// <summary>
+/// Returns whether a selected unit would cut the veins in the cell, which shows the cut-veins cursor in place of the attack cursor.
+/// </summary>
+bool Veinhole_Cut_Cursor(Cell const & cell)
+{
+	for (int index = 0; index < CurrentObject.Count(); index++) {
+		ObjectClass const * object = CurrentObject[index];
+		if (object != NULL && object->Is_Techno() && Veinhole_Can_Cut_Veins((TechnoClass const *)object, cell)) {
+			return(true);
+		}
+	}
+	return(false);
 }
