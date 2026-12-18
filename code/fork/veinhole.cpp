@@ -1673,8 +1673,27 @@ static bool Is_Vein_Orange(RGBClass const & rgb, bool mouth)
 }
 
 
+// Pale ramp of a Tiberium's color for the fed veins, from light to dark, as in the approved mock-up.
+static RGBClass Feed_Ramp(ColorScheme const * scheme, int index)
+{
+	static int const ramps[3][2][3] = {
+		{{190, 255, 150}, {6, 40, 6}},
+		{{170, 225, 255}, {4, 18, 60}},
+		{{255, 170, 150}, {60, 6, 4}},
+	};
+	char const * name = scheme->Name != nullptr ? scheme->Name : "";
+	int const family = strstr(name, "Blue") != nullptr ? 1 : (strstr(name, "Red") != nullptr || strstr(name, "Burgandy") != nullptr) ? 2 : 0;
+	int const step = std::clamp(index - 16, 0, 15);
+	int rgb[3];
+	for (int k = 0; k < 3; k++) {
+		rgb[k] = ramps[family][0][k] + (ramps[family][1][k] - ramps[family][0][k]) * step / 15;
+	}
+	return(RGBClass((unsigned char)rgb[0], (unsigned char)rgb[1], (unsigned char)rgb[2]));
+}
+
+
 // Recolors the veins along the way from the field a monster eats to its mouth. Only the existing veins change
-// color, in chosen pieces that are denser along the middle of the way, using the color ramp of the Tiberium
+// color, in chosen pieces that are denser along the middle of the way, using the pale ramp of the Tiberium's color
 // with the brightness of the vein kept. A brighter wave flows from the field to the mouth.
 static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * monster, VeinholeData const & data)
 {
@@ -1755,12 +1774,12 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 					// The game draws the veins darker than the art palette, so the shade is lifted to match the crystals.
 					int index = 16 + int(std::lround((1 - std::min(255.0, shade * 1.6) / 255) * 15));
 					index = std::clamp(index - (bright ? 2 : 0), 16, 29);
-					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(scheme->Palette[index]);
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(scheme, index));
 				}
 			} else if (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() < 200 && rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() > 0) {
 				// A faint glow under the veins: rare dark sparks of the Tiberium's color.
 				if (Hash_Fraction(3, hx, hy, Frame / 8) < 0.07 * middle) {
-					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(scheme->Palette[bright ? 26 : 28]);
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(scheme, bright ? 26 : 28));
 				}
 			}
 		}
