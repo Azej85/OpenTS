@@ -1356,94 +1356,258 @@ static std::vector<unsigned char> Shape_Mask(ShapeSet const * shapefile, int sha
 }
 
 
-void Veinhole_Building_Entwine(ShapeSet const * shapefile, int shapenum, Point2D const & drawpoint, Rect const & cliprect, int percent)
+// One shape's opaque pixels placed on a canvas of the shape set's size.
+static void Canvas_Mask(ShapeSet const * shapefile, int shapenum, std::vector<unsigned char> & canvas, int width, int height, unsigned char value)
 {
-	if (percent <= 0 || shapefile == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+	if (shapefile == nullptr || shapenum < 0 || shapenum >= shapefile->Get_Count()) {
 		return;
 	}
-	Rect shape;
-	std::vector<unsigned char> const mask = Shape_Mask(shapefile, shapenum, shape);
-	if (mask.empty()) {
-		return;
-	}
-	// Screen place of the shape's top left pixel; pattern coordinates are tied to the building, so the veins stay
-	// put while the view scrolls.
-	Point2D const center = drawpoint + TacticalRect.Top_Left();
-	int const left = center.X - shapefile->Get_Width() / 2 + shape.X;
-	int const top = center.Y - shapefile->Get_Height() / 2 + shape.Y;
-	Rect const clip = Intersect(cliprect, LogicalSurface->Get_Rect());
-	auto const body = [&](int x, int y) {
-		return(x >= 0 && y >= 0 && x < shape.Width && y < shape.Height && mask[size_t(y) * shape.Width + x] != 0);
-	};
-	// Reach as a share of the building height in each column: a fifth early on, three quarters when fully taken.
-	double const reach = 0.2 + 0.55 * std::clamp(percent, 0, 100) / 100.0;
-	bool const late = percent >= 45;
-	std::vector<unsigned char> covered(mask.size(), 0);
-	std::vector<int> painted(mask.size(), -1);
-	for (int x = 0; x < shape.Width; x++) {
-		int high = -1;
-		int low = -1;
-		for (int y = 0; y < shape.Height; y++) {
-			if (body(x, y)) {
-				high = high < 0 ? y : high;
-				low = y;
+	Rect rect;
+	std::vector<unsigned char> const mask = Shape_Mask(shapefile, shapenum, rect);
+	int const dx = (width - shapefile->Get_Width()) / 2 + rect.X;
+	int const dy = (height - shapefile->Get_Height()) / 2 + rect.Y;
+	for (int y = 0; y < rect.Height; y++) {
+		for (int x = 0; x < rect.Width; x++) {
+			int const cx = x + dx;
+			int const cy = y + dy;
+			if (mask.size() > size_t(y) * rect.Width + x && mask[size_t(y) * rect.Width + x] && cx >= 0 && cy >= 0 && cx < width && cy < height) {
+				unsigned char & cell = canvas[size_t(cy) * width + cx];
+				cell = std::max(cell, value);
 			}
 		}
-		if (low < 0) {
-			continue;
+	}
+}
+
+
+void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect)
+{
+	int const percent = Veinhole_Entwine_Percent(building);
+	if (percent <= 0 || body == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	// A canvas a little wider than the shapes, so strands may wrap round the outline.
+	int const margin = 3;
+	int const width = std::max(body->Get_Width(), bib != nullptr ? bib->Get_Width() : 0) + 2 * margin;
+	int const height = std::max(body->Get_Height(), bib != nullptr ? bib->Get_Height() : 0) + 2 * margin;
+	// 1 marks the concrete, 2 the building body standing on it.
+	std::vector<unsigned char> mask(size_t(width) * height, 0);
+	Canvas_Mask(bib, bibframe, mask, width, height, 1);
+	Canvas_Mask(body, bodyframe, mask, width, height, 2);
+	auto const at = [&](int x, int y) {
+		return(x >= 0 && y >= 0 && x < width && y < height ? mask[size_t(y) * width + x] : 0);
+	};
+
+	// Where the walls meet the ground in each column: the lowest body pixel there; concrete counts as ground.
+	std::vector<double> foot(width, -1.0);
+	for (int x = 0; x < width; x++) {
+		for (int y = height - 1; y >= 0; y--) {
+			if (at(x, y) == 2) {
+				foot[x] = y;
+				break;
+			}
 		}
-		double const limit = std::max(8.0, (low - high) * reach);
-		for (int y = high; y <= low; y++) {
-			if (!body(x, y)) {
+	}
+	auto const ground = [&](int x) {
+		return(x >= 0 && x < width ? foot[x] : -1.0);
+	};
+
+	double const share = std::clamp(percent, 0, 100) / 100.0;
+	// Reach as a share of the wall height: a fifth early on, three quarters when fully taken.
+	double const reach = 0.2 + 0.55 * share;
+	bool const late = percent >= 45;
+	// Concrete is overgrown first: a third of it early on, all of it once the building is half taken.
+	double const concrete = std::min(1.0, 0.35 + 1.3 * share);
+
+	std::vector<int> painted(mask.size(), -1);
+	std::vector<unsigned char> covered(mask.size(), 0);
+	auto const paint = [&](int x, int y, int red, int green, int blue) {
+		if (x >= 0 && y >= 0 && x < width && y < height) {
+			painted[size_t(y) * width + x] = DSurface::Build_Hicolor_Pixel(std::clamp(red, 0, 255), std::clamp(green, 0, 255), std::clamp(blue, 0, 255));
+			covered[size_t(y) * width + x] = 1;
+		}
+	};
+	// A strand pixel: bright core, darker towards its edge.
+	auto const strand = [&](int x, int y, double light) {
+		paint(x, y, int((150 + 105 * light)), int((60 + 120 * light)), int((10 + 50 * light)));
+	};
+
+	// Top of the building in each column, and how tall its wall stands above the ground line there.
+	std::vector<int> top(width, -1);
+	for (int x = 0; x < width; x++) {
+		for (int y = 0; y < height; y++) {
+			if (at(x, y) == 2) {
+				top[x] = y;
+				break;
+			}
+		}
+	}
+
+	// The net and the flesh: dense on the concrete and at the foot of the walls, thinning upwards.
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int const kind = at(x, y);
+			if (kind == 0) {
 				continue;
 			}
-			int const lx = x + shape.X + 4096;
-			int const ly = y + shape.Y + 4096;
-			double p = std::pow(std::max(0.0, 1.0 - (low - y) / limit), late ? 0.7 : 1.1);
-			// Patches and tongues rather than an even edge.
-			p *= 0.75 + 0.5 * Hash_Fraction(73, lx / 6, ly / 7, 0);
+			int const lx = x + 4096;
+			int const ly = y + 4096;
+			double const rise = ground(x) - y;
+			double p = 0.0;
+			if (kind == 1 || rise <= 4.0) {
+				p = concrete;
+			} else {
+				double const wall = top[x] >= 0 ? std::max(10.0, ground(x) - top[x]) : 10.0;
+				double const limit = std::max(8.0, wall * reach);
+				p = std::pow(std::max(0.0, 1.0 - rise / limit), late ? 0.7 : 1.1);
+				// Patches and tongues rather than an even edge.
+				p *= 0.75 + 0.5 * Hash_Fraction(73, lx / 6, ly / 7, 0);
+			}
 			if (Hash_Fraction(74, lx / 2, ly / 2, 0) >= p * 1.6) {
 				continue;
 			}
-			covered[size_t(y) * shape.Width + x] = 1;
-			// Strands are lit a little less towards the foot, as the building around them.
-			double const shade = 0.85 + 0.25 * Hash_Fraction(77, lx / 3, ly / 3, 0);
-			// The net is bent by slow waves and broken in places, so the strands wind like the veins on the ground.
+			covered[size_t(y) * width + x] = 1;
 			double const wx = lx / 10.0 + 0.35 * std::sin(ly * 0.45 + lx * 0.13);
 			double const wy = ly / 5.5 + 0.35 * std::sin(lx * 0.4 - ly * 0.17);
 			double const net = Vein_Net(wx, wy);
 			bool const broken = Hash_Fraction(78, int(std::floor(wx * 2.0)), int(std::floor(wy * 2.0)), 0) < 0.22;
+			double const shade = 0.85 + 0.25 * Hash_Fraction(77, lx / 3, ly / 3, 0);
 			if (net < 0.13 && !broken) {
 				double const core = 1.0 - net / 0.13;
-				painted[size_t(y) * shape.Width + x] = DSurface::Build_Hicolor_Pixel(std::min(255, int((214 + 41 * core) * shade)),
-					std::min(255, int((104 + 86 * core) * shade)), std::min(255, int((20 + 50 * core) * shade)));
-			} else if (late && p > 0.55 && Hash_Fraction(75, lx / 2, ly / 2, 1) < 0.6) {
-				// Close to the ground the flesh of the veins fills the gaps between the strands.
+				paint(x, y, int((214 + 41 * core) * shade), int((104 + 86 * core) * shade), int((20 + 50 * core) * shade));
+			} else if ((kind == 1 || rise <= 4.0 || (late && p > 0.55)) && Hash_Fraction(75, lx / 2, ly / 2, 1) < (kind == 1 ? 0.45 + 0.4 * share : 0.6)) {
+				// The flesh of the veins fills the gaps between the strands.
 				double const dim = 0.7 * (0.35 + 0.3 * Hash_Fraction(76, lx, ly, 0));
-				painted[size_t(y) * shape.Width + x] = DSurface::Build_Hicolor_Pixel(int(214 * dim), int(104 * dim), int(20 * dim));
+				paint(x, y, int(214 * dim), int(104 * dim), int(20 * dim));
 			}
 		}
 	}
+
+	// Thick strands climb from the ground line along the whole foot of the building, leaning and winding.
+	for (int x0 = 0; x0 < width;) {
+		int const gap = 11 + int(Hash_Fraction(79, x0, 0, 0) * 9.0);
+		int base = -1;
+		for (int y = std::min(height - 1, int(ground(x0)) + 2); y >= 0 && y >= int(ground(x0)) - 10; y--) {
+			if (at(x0, y) == 2) {
+				base = y;
+				break;
+			}
+		}
+		if (base >= 0 && top[x0] >= 0) {
+			double const wall = std::max(10.0, ground(x0) - top[x0]);
+			int const climb = int(wall * reach * (0.6 + 0.7 * Hash_Fraction(80, x0, 1, 0)));
+			double const phase = Hash_Fraction(81, x0, 2, 0) * 6.28;
+			double const lean = (Hash_Fraction(82, x0, 3, 0) - 0.5) * 0.5;
+			for (int up = 0; up < climb; up++) {
+				int const y = base - up;
+				int const x = x0 + int(std::lround(std::sin(up * 0.35 + phase) * 1.6 + lean * up));
+				if (at(x, y) != 2) {
+					break;
+				}
+				// Thicker at the foot, a thin tip at the top.
+				int const thick = up < climb / 2 ? 2 : 1;
+				strand(x - 1, y, 0.25);
+				for (int k = 0; k < thick; k++) {
+					strand(x + k, y, k == 0 ? 0.95 : 0.6);
+				}
+				if (at(x + thick, y) == 2) {
+					paint(x + thick, y, 70, 14, 6);
+				}
+				// Now and then a thin side shoot.
+				if (up > 3 && Hash_Fraction(83, x0, up, 0) < 0.08) {
+					int const side = Hash_Fraction(84, x0, up, 0) < 0.5 ? -1 : 1;
+					for (int k = 1; k <= 4 && at(x + side * k, y - k / 2) == 2; k++) {
+						strand(x + side * k, y - k / 2, 0.7);
+					}
+				}
+			}
+		}
+		x0 += gap;
+	}
+
+	// On the left and right outline the strands come round from behind: they run up the edge, partly outside it,
+	// with short clasps reaching onto the wall.
+	for (int side = -1; side <= 1; side += 2) {
+		int lowest = -1;
+		for (int y = height - 1; y >= 0 && lowest < 0; y--) {
+			for (int x = 0; x < width; x++) {
+				if (at(x, y) == 2) {
+					lowest = y;
+					break;
+				}
+			}
+		}
+		if (lowest < 0) {
+			continue;
+		}
+		int highest = -1;
+		for (int y = 0; y < height && highest < 0; y++) {
+			for (int x = 0; x < width; x++) {
+				if (at(x, y) == 2) {
+					highest = y;
+					break;
+				}
+			}
+		}
+		for (int y = 0; y < height; y++) {
+			int edge = -1;
+			if (side < 0) {
+				for (int x = 0; x < width && edge < 0; x++) {
+					if (at(x, y) == 2) {
+						edge = x;
+					}
+				}
+			} else {
+				for (int x = width - 1; x >= 0 && edge < 0; x--) {
+					if (at(x, y) == 2) {
+						edge = x;
+					}
+				}
+			}
+			if (edge < 0) {
+				continue;
+			}
+			double const rise = ground(edge) - y;
+			double const wall = std::max(10.0, ground(edge) - highest);
+			double const limit = wall * reach * (0.8 + 0.4 * Hash_Fraction(85, side, 0, 0));
+			if (rise > limit || rise < -2.0) {
+				continue;
+			}
+			int const wobble = int(std::lround(std::sin(y * 0.5 + side) * 0.8));
+			strand(edge - side + wobble, y, 0.9);
+			strand(edge + wobble, y, 0.55);
+			paint(edge + side * 1 + wobble, y, 70, 14, 6);
+			if (Hash_Fraction(86, side, y / 3, 0) < 0.12) {
+				for (int k = 1; k <= 5 && at(edge - side * k, y - k / 2) == 2; k++) {
+					strand(edge - side * k, y - k / 2, 0.75);
+				}
+			}
+		}
+	}
+
 	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
 	if (bits == nullptr) {
 		return;
 	}
 	int const stride = LogicalSurface->Stride();
-	for (int y = 0; y < shape.Height; y++) {
-		int const sy = top + y;
+	Point2D const center = drawpoint + TacticalRect.Top_Left();
+	int const left = center.X - width / 2;
+	int const upper = center.Y - height / 2;
+	Rect const clip = Intersect(cliprect, LogicalSurface->Get_Rect());
+	for (int y = 0; y < height; y++) {
+		int const sy = upper + y;
 		if (sy < clip.Y || sy >= clip.Y + clip.Height) {
 			continue;
 		}
-		for (int x = 0; x < shape.Width; x++) {
+		for (int x = 0; x < width; x++) {
 			int const sx = left + x;
-			int color = painted[size_t(y) * shape.Width + x];
+			int color = painted[size_t(y) * width + x];
 			if (color < 0 || sx < clip.X || sx >= clip.X + clip.Width) {
 				continue;
 			}
 			// A dark rim where the veins end on the bare building.
-			bool const rim = (body(x, y - 1) && !covered[size_t(y - 1) * shape.Width + x])
-				|| (body(x + 1, y) && !covered[size_t(y) * shape.Width + x + 1])
-				|| (body(x - 1, y) && !covered[size_t(y) * shape.Width + x - 1]);
+			bool const rim = at(x, y) != 0 && ((at(x, y - 1) != 0 && !covered[size_t(y - 1) * width + x])
+				|| (at(x + 1, y) != 0 && x + 1 < width && !covered[size_t(y) * width + x + 1])
+				|| (at(x - 1, y) != 0 && x > 0 && !covered[size_t(y) * width + x - 1]));
 			if (rim) {
 				RGBClass const c = DSurface::Deconstruct_Hicolor_Pixel((unsigned short)color);
 				color = DSurface::Build_Hicolor_Pixel(c.Get_Red() * 6 / 10, c.Get_Green() * 6 / 10, c.Get_Blue() * 6 / 10);
@@ -2171,6 +2335,18 @@ void Veinhole_Update_Buildings(void)
 			if (before < full) {
 				building->Power_Off();
 				DebugString("VEINHOLE building %s entwined\n", (char const *)building->Class->IniName);
+			}
+			// An entwined building stands still: every one of its animations is frozen, powered or not.
+			for (int banim = 0; banim < BANIM_COUNT; banim++) {
+				if (building->Anims[banim] != nullptr) {
+					building->Anims[banim]->Disable();
+				}
+			}
+		} else if (before >= full) {
+			for (int banim = 0; banim < BANIM_COUNT; banim++) {
+				if (building->Anims[banim] != nullptr && (!building->Class->AnimData[banim].Powered || building->Is_Powered_On())) {
+					building->Anims[banim]->Enable();
+				}
 			}
 			// The stun is renewed while the veins stay; once they are cut it runs out and the building powers on.
 			building->StunDuration = std::max(building->StunDuration, ENTWINE_STEP + 5);

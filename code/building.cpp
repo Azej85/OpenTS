@@ -926,8 +926,6 @@ void BuildingClass::Draw_It(Point2D const & xdrawpoint, Rect const & xcliprect) 
 			Techno_Draw_Object(shapefile, Shape_Number(), drawpoint, cliprect, DIR_N, 256, -1 - TacticalMap->Z_Lepton_To_Pixel(Height), ZGRAD_GROUND, true, Map[cell].Brightness + Class->ExtraLight);
 		} else {
 			Techno_Draw_Object(shapefile, Shape_Number() < shapefile->Get_Count() / 2 ? Shape_Number() : shapefile->Get_Count() / 2, drawpoint, cliprect, DIR_N, 256, zadjust - TacticalMap->Z_Lepton_To_Pixel(Height), ZGRAD_90DEG, true, Map[cell].Brightness + Class->ExtraLight + Veinhole_Building_Light(this), &BuildingDepthShape, zdrawpoint);
-			// Veins are wound over the pixels of the building body.
-			Veinhole_Building_Entwine(shapefile, Shape_Number() < shapefile->Get_Count() / 2 ? Shape_Number() : shapefile->Get_Count() / 2, drawpoint, cliprect, Veinhole_Entwine_Percent(this));
 		}
 	}
 
@@ -936,6 +934,12 @@ void BuildingClass::Draw_It(Point2D const & xdrawpoint, Rect const & xcliprect) 
 	*/
 	if (Class->BibShape && BState != BSTATE_CONSTRUCTION) {
 		Techno_Draw_Object(Class->BibShape, Shape_Number(), xdrawpoint, xcliprect, DIR_N, 256, -1 - TacticalMap->Z_Lepton_To_Pixel(Height), ZGRAD_GROUND, true, Map[cell].Brightness + Class->ExtraLight);
+	}
+
+	// Veins are wound over the building body and its concrete.
+	if (BState != BSTATE_CONSTRUCTION && !Class->IsLaserFence && !Class->IsFirestormWall) {
+		Veinhole_Building_Entwine(this, shapefile, Shape_Number() < shapefile->Get_Count() / 2 ? Shape_Number() : shapefile->Get_Count() / 2,
+			Class->BibShape, Shape_Number(), xdrawpoint, xcliprect);
 	}
 
 	if (Mission == MISSION_UNLOAD && Class->UnderDoorAnim != NULL) {
