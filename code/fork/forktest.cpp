@@ -499,6 +499,30 @@ namespace
 				DebugString("FTEST f=%d weapon %s = %s bullet=%d warhead=%s webby=%d\n", frame, arg(1).c_str(), weapon != NULL ? (char const *)weapon->IniName : "-",
 					(int)(weapon != NULL && weapon->Bullet != NULL), weapon != NULL && weapon->WarheadPtr != NULL ? (char const *)weapon->WarheadPtr->IniName : "-",
 					(int)(weapon != NULL && weapon->WarheadPtr != NULL && weapon->WarheadPtr->IsWebby));
+			} else if (ok && what == "probe") {
+				// Logs whether veins switched building X off: what it may still do, and whether production of type Y waits.
+				BuildingClass * building = dynamic_cast<BuildingClass *>(first);
+				InfantryType const soldier = InfantryTypeClass::From_Name(arg(2).c_str());
+				TechnoTypeClass const * type = soldier != INFANTRY_NONE ? (TechnoTypeClass const *)InfantryTypes[soldier] : UnitTypeClass::Find_Or_Make(arg(2).c_str());
+				ok = building != NULL;
+				if (ok) {
+					DebugString("FTEST f=%d probe %s entwine=%d disabled=%d sell=%d repair=%d repairing=%d powered=%d stun=%d mission=%d held=%d\n", frame, arg(1).c_str(),
+						Veinhole_Entwine_Percent(building), (int)Veinhole_Building_Disabled(building), (int)building->Can_Demolish(), (int)building->Can_Repair(),
+						(int)building->IsRepairing, (int)building->Is_Powered_On(), building->StunDuration, (int)building->Mission,
+						(int)Veinhole_Factory_Held(building->House, type));
+				}
+			} else if (ok && what == "sell") {
+				BuildingClass * building = dynamic_cast<BuildingClass *>(first);
+				ok = building != NULL;
+				if (ok) {
+					building->Sell_Back(1);
+				}
+			} else if (ok && what == "repair") {
+				BuildingClass * building = dynamic_cast<BuildingClass *>(first);
+				ok = building != NULL;
+				if (ok) {
+					building->Repair(1);
+				}
 			} else if (ok && what == "action") {
 				TechnoClass * other = Find(arg(2));
 				ok = other != NULL;

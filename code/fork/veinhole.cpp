@@ -220,6 +220,10 @@ struct VeinholeData
 };
 
 
+// Set by the test hook at full entwining: every building is held as if veins stood under it.
+static bool TestHold = false;
+
+
 // How far veins have entwined a building, in frames; the building stops working at the full entwine time.
 struct EntwineData
 {
@@ -2339,7 +2343,7 @@ void Veinhole_Update_Buildings(void)
 			total++;
 			covered += Is_Entwining_Vein(origin + *list);
 		}
-		bool const growing = total > 0 && covered * 100 >= total * General.EntwineShare;
+		bool const growing = TestHold || (total > 0 && covered * 100 >= total * General.EntwineShare);
 		EntwineData * data = Entwined().Find(building);
 		if (!growing && data == nullptr) {
 			continue;
@@ -2352,6 +2356,9 @@ void Veinhole_Update_Buildings(void)
 				building->Power_Off();
 				DebugString("VEINHOLE building %s entwined\n", (char const *)building->Class->IniName);
 			}
+			// The stun is renewed while the veins hold the building, so it is off as after an EMP, and wakes once they go.
+			building->StunDuration = std::max(building->StunDuration, ENTWINE_STEP + 5);
+			building->IsRepairing = false;
 			// An entwined building stands still: every one of its animations is frozen, powered or not.
 			for (int banim = 0; banim < BANIM_COUNT; banim++) {
 				if (building->Anims[banim] != nullptr) {
@@ -2376,6 +2383,7 @@ void Veinhole_Update_Buildings(void)
 
 void Veinhole_Test_Entwine(int percent)
 {
+	TestHold = percent >= 100;
 	for (int index = 0; index < Buildings.Count(); index++) {
 		Entwined().Fetch(Buildings[index]).Progress = Entwine_Full() * std::clamp(percent, 0, 100) / 100;
 	}
@@ -2386,6 +2394,53 @@ int Veinhole_Entwine_Percent(BuildingClass const * building)
 {
 	EntwineData const * data = Entwined().Find(building);
 	return(data == nullptr ? 0 : data->Progress * 100 / Entwine_Full());
+}
+
+
+bool Veinhole_Building_Disabled(BuildingClass const * building)
+{
+	EntwineData const * data = Entwined().Find(building);
+	return(data != nullptr && data->Progress >= Entwine_Full());
+}
+
+
+bool Veinhole_Factory_Held(HouseClass const * house, TechnoTypeClass const * type)
+{
+	if (type == nullptr) {
+		return(false);
+	}
+	bool held = false;
+	for (int index = 0; index < Buildings.Count(); index++) {
+		BuildingClass const * building = Buildings[index];
+		if (building->House != house || building->IsInLimbo || building->Strength <= 0 || !building->Class->Serves_Queue(type->Production_Queue())) {
+			continue;
+		}
+		if (!Veinhole_Building_Disabled(building)) {
+			return(false);
+		}
+		held = true;
+	}
+	return(held);
+}
+
+
+bool Veinhole_Engineer_Clears(BuildingClass * building)
+{
+	if (Entwined().Find(building) == nullptr) {
+		return(false);
+	}
+	Cell const origin = building->Get_Cell();
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+		Veinhole_Sonic_Clear(origin + *list);
+	}
+	Entwined().Remove(building);
+	for (int banim = 0; banim < BANIM_COUNT; banim++) {
+		if (building->Anims[banim] != nullptr && (!building->Class->AnimData[banim].Powered || building->Is_Powered_On())) {
+			building->Anims[banim]->Enable();
+		}
+	}
+	DebugString("VEINHOLE engineer cleared %s\n", (char const *)building->Class->IniName);
+	return(true);
 }
 
 

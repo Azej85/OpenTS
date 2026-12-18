@@ -64,6 +64,7 @@
 #include "tracker.h"
 #include "voc.h"
 #include "vox.h"
+#include "fork/veinhole.h"
 
 #include "super.hh"
 
@@ -157,6 +158,9 @@ FactoryClass::~FactoryClass(void)
 void FactoryClass::AI(void)
 {
 	if (!IsSuspended && (Object != NULL || SpecialItem)) {
+		if (Object != NULL && Veinhole_Factory_Held(House, Object->Techno_Type_Class())) {
+			return;
+		}
 		for (int index = 0; index < 1; index++) {
 			if (!Has_Completed() && Graphic_Logic() ) {
 				IsDifferent = true;

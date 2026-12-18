@@ -145,6 +145,7 @@
 #include "vox.h"
 #include "warhead.h"
 #include "weapon.h"
+#include "fork/veinhole.h"
 
 #include "bench.hh"
 #include "tube.hh"
@@ -818,6 +819,9 @@ void InfantryClass::Per_Cell_Process(PCPType why)
 					**	enemy building is.
 					*/
 					else if (House->Is_Ally(tech)) {
+						if (tech->RTTI == RTTI_BUILDING) {
+							Veinhole_Engineer_Clears((BuildingClass *)tech);
+						}
 						tech->Renovate();
 					} else {
 						bool iscapturable = false;
@@ -2691,6 +2695,9 @@ ActionType InfantryClass::What_Action(ObjectClass const * object, bool disallow_
 	*/
 	if (Class->IsEngineer && object->RTTI == RTTI_BUILDING && House->Is_Player_Commanded()) {
 		BuildingClass const * bldg = (BuildingClass *)object;
+		if (House->Is_Ally(bldg) && Veinhole_Entwine_Percent(bldg) > 0) {
+			return(ACTION_GREPAIR);
+		}
 		if (!bldg->Considered_Vehicle() || bldg->Class->IsMobileWar) {
 			if (bldg->Class->IsRepairable || bldg->Class->IsMobileWar) {
 				if (bldg->Class->IsBridgeRepairHut) {

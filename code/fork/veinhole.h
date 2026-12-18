@@ -18,6 +18,7 @@ class CellClass;
 class UnitClass;
 class ColorScheme;
 class HouseClass;
+class TechnoTypeClass;
 #include "_rect.h"
 #include "point.h"
 #include "rect.h"
@@ -85,6 +86,13 @@ int Veinhole_Grab_Count(VeinholeMonsterClass const * monster);
 // Buildings: veins of the second level and up entwine a building standing on them and in time switch it off.
 void Veinhole_Update_Buildings(void);
 int Veinhole_Entwine_Percent(BuildingClass const * building);
+
+// A fully entwined building is switched off: it does not produce, cannot be sold or repaired.
+bool Veinhole_Building_Disabled(BuildingClass const * building);
+// Production of this type waits while every factory of the house that could make it is entwined.
+bool Veinhole_Factory_Held(HouseClass const * house, TechnoTypeClass const * type);
+// An engineer entering an entwined building of its own side tears the veins off it; they may grow back.
+bool Veinhole_Engineer_Clears(BuildingClass * building);
 
 // Change of the light a building is drawn with; an entwined building darkens.
 int Veinhole_Building_Light(BuildingClass const * building);
