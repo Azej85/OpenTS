@@ -93,6 +93,10 @@ bool Veinhole_May_Grow_Under(Cell const & cell);
 bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell);
 bool Veinhole_Vein_Under(CellClass const & cell);
 
+// Recolors the veins just drawn in a cell: under a field a monster sucks from they take the Tiberium's color,
+// and the veins of a monster of the last level show red pieces.
+void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect);
+
 // Color scheme for the crystals of a cell that is turning red under veins of the last level.
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original);
 

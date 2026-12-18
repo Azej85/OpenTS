@@ -2297,6 +2297,7 @@ void CellClass::Draw_Under_Veins(Point2D const & xpoint, Rect const & cliprect)
 	int yoffset = LEVEL_PIXEL_H_1 * Height;
 	point -= cliprect.Top_Left();
 	Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, veins, OVERLAYDATA_FIRST_SOLID_VEIN + (CellID.X + CellID.Y) % 3, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
+	Veinhole_Tint_Vein(*this, cliprect);
 }
 
 
@@ -2374,6 +2375,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 		} else {
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
 		}
+		Veinhole_Tint_Vein(*this, cliprect);
 	} else {
 		int offsetY = (otype->IsDrawFlat) ? 0 : CELL_PIXEL_W / -2;
 		if (otype->IsARock) {

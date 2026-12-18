@@ -63,6 +63,7 @@
 #include "vein.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -199,6 +200,10 @@ struct VeinholeData
 
 	// Cells with Tiberium within reach of the monster's veins, in the order they were found.
 	std::vector<int> FeedCells;
+
+	// Fields the monster sucks from through the veins under them: the middle of each, in cells times 16, and
+	// its Tiberium. Worked out again every few frames and not saved.
+	std::vector<std::array<int, 3>> Fields;
 };
 
 
@@ -1333,22 +1338,76 @@ static void Spread_Under(void)
 }
 
 
-// Keeps the cells between a feeding monster and the field it eats from redrawn, so their colors can move.
+// Finds the fields each monster sucks from: groups of touching cells with its veins under the crystals.
+static void Find_Fields(void)
+{
+	std::unordered_map<int, std::vector<int>> cells;
+	for (auto const & entry : Under()) {
+		if (Map[Unpack_Cell(entry.first)].Tiberium_Type_Here() != TIBERIUM_NONE) {
+			cells[entry.second].push_back(entry.first);
+		}
+	}
+	Monsters().For_Each([&cells](AbstractClass * object, VeinholeData & data) {
+		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
+		data.Fields.clear();
+		auto const found = cells.find(Pack_Cell(monster->CellID));
+		if (found == cells.end()) {
+			return;
+		}
+		std::unordered_map<int, bool> left;
+		for (int packed : found->second) {
+			left[packed] = true;
+		}
+		for (int start : found->second) {
+			if (!left[start]) {
+				continue;
+			}
+			left[start] = false;
+			std::vector<int> group(1, start);
+			for (std::size_t next = 0; next < group.size(); next++) {
+				Cell const cell = Unpack_Cell(group[next]);
+				for (int dy = -1; dy <= 1; dy++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						int const packed = Pack_Cell(Cell(short(cell.X + dx), short(cell.Y + dy)));
+						auto const other = left.find(packed);
+						if (other != left.end() && other->second) {
+							other->second = false;
+							group.push_back(packed);
+						}
+					}
+				}
+			}
+			long sx = 0;
+			long sy = 0;
+			for (int packed : group) {
+				sx += Unpack_Cell(packed).X;
+				sy += Unpack_Cell(packed).Y;
+			}
+			int const type = Map[Unpack_Cell(group[0])].Tiberium_Type_Here();
+			data.Fields.push_back({int(sx * 16 / (long)group.size()) + 8, int(sy * 16 / (long)group.size()) + 8, type});
+		}
+	});
+}
+
+
+// Keeps the corridors between a sucking monster and its fields redrawn, so their colors can move.
 static void Dirty_Feeding(void)
 {
 	Monsters().For_Each([](AbstractClass * object, VeinholeData & data) {
-		if (Frame > data.FeedUntil + 1 || data.FeedType < 0) {
+		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
+		if (monster->IsDead || data.Fields.empty() || !Rules_For(Veinhole_Level(monster)).EatsTiberium) {
 			return;
 		}
-		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
-		Cell const from = Unpack_Cell(data.FeedFrom);
-		Point2D a;
 		Point2D b;
-		TacticalMap->Coord_To_Pixel(Coord(from, Map.Get_Height_GL(Coord(from, 0))), a);
 		TacticalMap->Coord_To_Pixel(Coord(monster->CellID, Map.Get_Height_GL(Coord(monster->CellID, 0))), b);
-		Rect area(std::min(a.X, b.X) - CELL_PIXEL_W * 2, std::min(a.Y, b.Y) - CELL_PIXEL_W * 2,
-			abs(a.X - b.X) + CELL_PIXEL_W * 4, abs(a.Y - b.Y) + CELL_PIXEL_W * 4);
-		TacticalMap->Register_Dirty_Area(area - TacticalRect.Top_Left());
+		for (std::array<int, 3> const & field : data.Fields) {
+			Cell const from(short(field[0] / 16), short(field[1] / 16));
+			Point2D a;
+			TacticalMap->Coord_To_Pixel(Coord(from, Map.Get_Height_GL(Coord(from, 0))), a);
+			Rect area(std::min(a.X, b.X) - CELL_PIXEL_W * 2, std::min(a.Y, b.Y) - CELL_PIXEL_W * 2,
+				abs(a.X - b.X) + CELL_PIXEL_W * 4, abs(a.Y - b.Y) + CELL_PIXEL_W * 4);
+			TacticalMap->Register_Dirty_Area(area - TacticalRect.Top_Left());
+		}
 	});
 }
 
@@ -1363,6 +1422,7 @@ void Veinhole_Update_Buildings(void)
 	}
 	Update_Under();
 	Spread_Under();
+	Find_Fields();
 	Update_Firestorm();
 	Update_Red_Tiberium();
 	int const full = Entwine_Full();
@@ -1729,10 +1789,13 @@ static bool Is_Vein_Orange(RGBClass const & rgb, bool mouth)
 // Pale ramp of a Tiberium's color for the fed veins, from light to dark, as in the approved mock-up.
 static RGBClass Feed_Ramp(ColorScheme const * scheme, int index)
 {
+	if (scheme == nullptr) {
+		scheme = Fetch_Scheme_By_Name("DarkRed", NUM_INTENSITY_LEVELS);
+	}
 	static int const ramps[3][2][3] = {
 		{{190, 255, 150}, {6, 40, 6}},
 		{{170, 225, 255}, {4, 18, 60}},
-		{{255, 170, 150}, {60, 6, 4}},
+		{{255, 70, 50}, {45, 0, 0}},
 	};
 	char const * name = scheme->Name != nullptr ? scheme->Name : "";
 	int const family = strstr(name, "Blue") != nullptr ? 1 : (strstr(name, "Red") != nullptr || strstr(name, "Burgandy") != nullptr) ? 2 : 0;
@@ -1748,28 +1811,11 @@ static RGBClass Feed_Ramp(ColorScheme const * scheme, int index)
 // Recolors the veins along the way from the field a monster eats to its mouth. Only the existing veins change
 // color, in chosen pieces that are denser along the middle of the way, using the pale ramp of the Tiberium's color
 // with the brightness of the vein kept. A brighter wave flows from the field to the mouth.
-static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * monster, VeinholeData const & data)
+static void Draw_Corridor(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & field, int type, double strength, double width)
 {
-	if (Frame >= data.FeedUntil || data.FeedType < 0 || data.FeedType >= Tiberiums.Count()) {
-		return;
-	}
-	ColorScheme const * scheme = ColorSchemes[Tiberiums[data.FeedType]->Color];
-	// The way starts at the edge of the field: the first Tiberium cell on the line from the mouth to the eaten cell.
-	Cell from = Unpack_Cell(data.FeedFrom);
-	{
-		int const steps = std::max(abs(from.X - monster->CellID.X), abs(from.Y - monster->CellID.Y));
-		for (int step = 2; step < steps; step++) {
-			Cell const cell(short(monster->CellID.X + (from.X - monster->CellID.X) * step / steps), short(monster->CellID.Y + (from.Y - monster->CellID.Y) * step / steps));
-			if (Map.In_Local_Radar(cell) && Map[cell].Tiberium_Type_Here() != TIBERIUM_NONE) {
-				from = cell;
-				break;
-			}
-		}
-	}
-	Point2D field;
+	ColorScheme const * scheme = ColorSchemes[Tiberiums[type]->Color];
 	Point2D mouth;
-	if (!TacticalMap->Coord_To_Pixel(Coord(from, Map.Get_Height_GL(Coord(from, 0))), field) ||
-		!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), mouth)) {
+	if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), mouth)) {
 		return;
 	}
 	mouth.Y += 6;
@@ -1805,10 +1851,10 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 			double const px = lx - ax;
 			double const py = (ly - ay) * 2.0;
 			double const t = (px * ux + py * uy) / length;
-			if (t < -0.1 || t > 1.0) {
+			if (t < -0.05 || t > 1.0) {
 				continue;
 			}
-			double const reach = 30 * (1 - 0.4 * t);
+			double const reach = width * (1 - 0.35 * t);
 			double const off = std::fabs(px * uy - py * ux);
 			if (off > reach) {
 				continue;
@@ -1822,7 +1868,7 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
 			if (Is_Vein_Orange(rgb, t > 0.8)) {
 				// Game veins have fewer bright pixels than the art, so pieces are picked a little more often.
-				if (Hash_Fraction(1, hx / 5, hy / 5, 0) < 0.7 * middle + (bright ? 0.15 : 0) && Hash_Fraction(2, hx, hy, 0) < 0.85) {
+				if (Hash_Fraction(1, hx / 5, hy / 5, type) < strength * middle + (bright ? 0.15 : 0) && Hash_Fraction(2, hx, hy, 0) < 0.85) {
 					int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
 					// The game draws the veins darker than the art palette, so the shade is lifted to match the crystals.
 					int index = 16 + int(std::lround((1 - std::min(255.0, shade * 1.6) / 255) * 15));
@@ -1831,10 +1877,111 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 				}
 			} else if (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() < 200 && rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() > 0) {
 				// A faint glow under the veins: rare dark sparks of the Tiberium's color.
-				if (Hash_Fraction(3, hx, hy, Frame / 8) < 0.07 * middle) {
+				if (Hash_Fraction(3, hx, hy, Frame / 8) < 0.05 * middle) {
 					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(scheme, bright ? 26 : 28));
 				}
 			}
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
+// Whether a monster is sucking Tiberium now: it eats at its level, is open and has veins under a field.
+static bool Is_Sucking(VeinholeMonsterClass const * monster, VeinholeData const & data)
+{
+	return(!monster->IsDead && !Is_Closed(monster) && Rules_For(Veinhole_Level(monster)).EatsTiberium && !data.Fields.empty());
+}
+
+
+// Draws a corridor of recolored veins from every field the monster sucks from to its mouth, all at once.
+static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * monster, VeinholeData const & data)
+{
+	if (!Is_Sucking(monster, data)) {
+		return;
+	}
+	for (std::array<int, 3> const & field : data.Fields) {
+		Cell const cell(short(field[0] / 16), short(field[1] / 16));
+		Point2D pixel;
+		if (field[2] < 0 || field[2] >= Tiberiums.Count() || !TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), pixel)) {
+			continue;
+		}
+		// The middle may fall between cells, so the pixel is moved by the fraction left over.
+		double const fx = (field[0] % 16) / 16.0 - 0.5;
+		double const fy = (field[1] % 16) / 16.0 - 0.5;
+		pixel.X += int(24 * (fx - fy));
+		pixel.Y += int(12 * (fx + fy));
+		Draw_Corridor(cliprect, monster, pixel, field[2], 0.65, 26);
+	}
+}
+
+
+void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
+{
+	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
+		return;
+	}
+	int const index = Map_Cell_Index(cell.CellID);
+	VeinholeMonsterClass const * owner = nullptr;
+	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count() && index >= 0 && index < Map_Cell_Count(); i++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+		if (!monster->IsDead && monster->GrowthState != nullptr && monster->GrowthState[index]) {
+			owner = monster;
+			break;
+		}
+	}
+	if (owner == nullptr) {
+		return;
+	}
+	VeinholeData const * data = Monsters().Find(owner);
+	bool const under = Veinhole_Vein_Under(cell);
+	TiberiumType const type = cell.Tiberium_Type_Here();
+	// A field being sucked shows its color in the veins under the crystals; the last level shows red all over.
+	bool const sucking = under && type != TIBERIUM_NONE && data != nullptr && Is_Sucking(owner, *data);
+	bool const red = !sucking && Veinhole_Level(owner) >= 3;
+	if (!sucking && !red) {
+		return;
+	}
+	ColorScheme const * scheme = sucking ? ColorSchemes[Tiberiums[type]->Color] : nullptr;
+	double const strength = sucking ? 0.7 : 0.3;
+	double const lift = sucking ? 1.6 : 1.7;
+	int const darkest = sucking ? 29 : 28;
+
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		return;
+	}
+	center += TacticalRect.Top_Left();
+	Rect area = Intersect(Intersect(Rect(center.X - 25, center.Y - 13, 50, 26), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = area.Y; y < area.Y + area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + y * stride);
+		for (int x = area.X; x < area.X + area.Width; x++) {
+			int const dx = x - center.X;
+			int const dy = y - center.Y;
+			if (abs(dx) / 24.0 + abs(dy) / 12.0 > 1.0) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+			if (!Is_Vein_Orange(rgb, false)) {
+				continue;
+			}
+			// Pieces are hashed in map pixels, so they stay put when the view scrolls.
+			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
+			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
+			if (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= strength || Hash_Fraction(6, mx, my, 0) >= 0.8) {
+				continue;
+			}
+			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
+			int const color = std::clamp(16 + int(std::lround((1 - std::min(255.0, shade * lift) / 255) * 15)), 16, darkest);
+			row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(scheme, color));
 		}
 	}
 	LogicalSurface->Unlock();
