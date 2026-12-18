@@ -2148,10 +2148,29 @@ void Tactical::Draw_Overlays(Rect const & area)
 	Rect cliprect = Intersect(TacticalRect, area);
 	Cell base(origin.X - 2, origin.Y);
 
+	int ix, iy;
+
+	// Veins under Tiberium go below every overlay, so no cell's crystals are covered by the next cell's veins.
+	for (iy = ycount - 1; iy >= 0; iy--) {
+		Cell step(iy / 2, (iy + 1) / 2);
+		Cell cell = base + step;
+		for (ix = xcount; ix > 0; ix--) {
+			if (Map.In_Radar(cell)) {
+				CellClass * cellptr = &Map[cell];
+				if (cellptr->Overlay != OVERLAY_NONE && Veinhole_Vein_Under(*cellptr)) {
+					Point2D pixel;
+					Coord_To_Pixel(Coord_Whole(cell), pixel);
+					pixel.X += ISO_TILE_PIXEL_W / -2;
+					cellptr->Draw_Under_Veins(pixel, cliprect);
+				}
+			}
+			cell += Cell(1, -1);
+		}
+	}
+
 	/*
 	 * The overlay graphics first...
 	 */
-	int ix, iy;
 	for (iy = ycount - 1; iy >= 0; iy--) {
 		Cell step(iy / 2, (iy + 1) / 2);
 		Cell cell = base + step;

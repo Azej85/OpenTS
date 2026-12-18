@@ -646,6 +646,7 @@ class CellClass : public AbstractClass
 		void Draw_Fog_Shape(Point2D const & xpoint, Rect const & cliprect, int index);
 		void Draw_Overlay_Shadow(Point2D const & xpoint, Rect const & cliprect);
 		void Draw_Overlay(Point2D const & point, Rect const & cliprect);
+		void Draw_Under_Veins(Point2D const & point, Rect const & cliprect);
 		Point2D Overlay_Draw_Offset(void) const;
 		void Register_As_Dirty(void);
 		void Fetch_Icon(IsometricTileTypeClass *& ittype, int& subtile, int * icon, bool doicon) const;

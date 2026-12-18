@@ -68,6 +68,9 @@ class VeinholeMonsterClass : public ObjectClass
 		// Adds a cell next to this monster's veins to its growth queue; false if the cell cannot take veins.
 		bool Queue_Growth_At(Cell const & cell);
 
+		// Lets a cell whose veins were cut be queued for growth again.
+		bool Requeue_Growth_At(Cell const & cell);
+
 		virtual void Serialize(SaveStreamClass & stream) override;
 
 		virtual RTTIType Fetch_RTTI(void) const override {return(RTTI_VEINHOLEMONSTER);}

@@ -50,6 +50,10 @@
 #include "revent.h"
 #include "scenario.h"
 #include "session.h"
+#include "scheme.h"
+#include "overlay.hh"
+#include "convert.h"
+#include "ramp.hh"
 #include "tiberium.h"
 #include "rules.h"
 #include "savestream.h"
@@ -184,6 +188,11 @@ struct VeinholeData
 
 	// Frame until which an electromagnetic pulse keeps the monster closed.
 	int ClosedUntil = 0;
+
+	// The cell the monster last ate from, the Tiberium it ate and the frame its colored veins fade out.
+	int FeedFrom = 0;
+	int FeedType = -1;
+	int FeedUntil = 0;
 
 	// Whether the Tiberium next to the veins the monster had at the start of the game was looked for.
 	bool Scanned = false;
@@ -453,6 +462,74 @@ bool Veinhole_Veins_Touch_Tiberium(void)
 }
 
 
+//---------------------------------------------------------------------------------------------
+// Veins under Tiberium: a Tiberium cell keeps its crystals, and the monster's veins run underneath them.
+
+// Owner of the veins under each Tiberium cell, as the packed cell of the monster's center.
+static std::unordered_map<int, int> & Under(void)
+{
+	static std::unordered_map<int, int> table;
+	return(table);
+}
+
+
+// Frames each cell under veins of the last level has spent turning red.
+static std::unordered_map<int, int> & Red_Progress(void)
+{
+	static std::unordered_map<int, int> table;
+	return(table);
+}
+
+
+static int Pack_Cell(Cell const & cell)
+{
+	return((int)(unsigned short)cell.X | ((int)(unsigned short)cell.Y << 16));
+}
+
+
+static Cell Unpack_Cell(int packed)
+{
+	return(Cell((short)(packed & 0xFFFF), (short)((unsigned)packed >> 16)));
+}
+
+
+static void Dirty_Cell(Cell const & cell)
+{
+	if (TacticalMap == nullptr) {
+		return;
+	}
+	CellClass const & cellptr = Map[cell];
+	Point2D pixel;
+	TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), pixel);
+	Rect area(pixel.X - CELL_PIXEL_W, pixel.Y - CELL_PIXEL_W * 2, CELL_PIXEL_W * 2, CELL_PIXEL_W * 3);
+	area = Union(area, Union(cellptr.Overlay_Render_Rect(), cellptr.Overlay_Shadow_Render_Rect()));
+	TacticalMap->Register_Dirty_Area(area - TacticalRect.Top_Left());
+}
+
+
+static VeinholeMonsterClass * Under_Owner(int packed_owner)
+{
+	VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(Unpack_Cell(packed_owner));
+	return(monster != nullptr && !monster->IsDead ? monster : nullptr);
+}
+
+
+bool Veinhole_Vein_Under(CellClass const & cell)
+{
+	return(!Under().empty() && Under().count(Pack_Cell(cell.CellID)) != 0);
+}
+
+
+bool Veinhole_May_Grow_Under(Cell const & cell)
+{
+	if (!General.VeinsTouchTiberium || !Map.In_Local_Radar(cell)) {
+		return(false);
+	}
+	CellClass const & cellptr = Map[cell];
+	return(cellptr.Ramp == RAMP_NONE && cellptr.Tiberium_Type_Here() != TIBERIUM_NONE && Under().count(Pack_Cell(cell)) == 0);
+}
+
+
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 {
 	if (Is_Closed(monster)) {
@@ -520,8 +597,42 @@ static void Note_Tiberium_Near(VeinholeData & data, Cell const & center)
 }
 
 
+bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell)
+{
+	if (!General.VeinsTouchTiberium || monster == nullptr || monster->IsDead || !Map.In_Local_Radar(cell)) {
+		return(false);
+	}
+	int const packed = Pack_Cell(cell);
+	auto const found = Under().find(packed);
+	if (found != Under().end()) {
+		return(found->second == Pack_Cell(monster->CellID));
+	}
+	if (!Veinhole_May_Grow_Under(cell) || !Veinhole_May_Grow(monster)) {
+		return(false);
+	}
+	Under()[packed] = Pack_Cell(monster->CellID);
+	monster->VeinCount++;
+	int const index = Map_Cell_Index(cell);
+	if (monster->GrowthState != nullptr && index >= 0 && index < Map_Cell_Count()) {
+		monster->GrowthState[index] = true;
+	}
+	if (Rules_For(Veinhole_Level(monster)).EatsTiberium) {
+		VeinholeData & data = Monsters().Fetch(monster);
+		if (std::find(data.FeedCells.begin(), data.FeedCells.end(), packed) == data.FeedCells.end()) {
+			data.FeedCells.push_back(packed);
+		}
+	}
+	Dirty_Cell(cell);
+	return(true);
+}
+
+
 void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell)
 {
+	// With veins under Tiberium the monster feeds on the cells its veins have grown under.
+	if (General.VeinsTouchTiberium) {
+		return;
+	}
 	if (Rules_For(Veinhole_Level(monster)).EatsTiberium) {
 		Note_Tiberium_Near(Monsters().Fetch(monster), cell);
 	}
@@ -531,7 +642,7 @@ void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell)
 static void Scan_Start_Veins(VeinholeMonsterClass * monster, VeinholeData & data)
 {
 	data.Scanned = true;
-	if (monster->GrowthState == nullptr) {
+	if (monster->GrowthState == nullptr || General.VeinsTouchTiberium) {
 		return;
 	}
 	Map.Reset_Iterator();
@@ -557,6 +668,9 @@ static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
 			continue;
 		}
 		data.Food += Tiberiums[type]->CreditValue;
+		data.FeedFrom = Pack_Cell(cell);
+		data.FeedType = type;
+		data.FeedUntil = Frame + General.FeedRate + TICKS_PER_SECOND * 2;
 		cellptr.Reduce_Tiberium(1);
 		if (cellptr.Tiberium_Type_Here() == TIBERIUM_NONE) {
 			data.FeedCells.erase(data.FeedCells.begin());
@@ -889,6 +1003,18 @@ static bool Is_Entwining_Vein(Cell const & cell)
 
 void Veinhole_Cut_Veins(Cell const & cell)
 {
+	auto const under = Under().find(Pack_Cell(cell));
+	if (under != Under().end()) {
+		VeinholeMonsterClass * owner = Under_Owner(under->second);
+		Under().erase(under);
+		Red_Progress().erase(Pack_Cell(cell));
+		if (owner != nullptr) {
+			owner->VeinCount = std::max(0, owner->VeinCount - 1);
+			owner->Requeue_Growth_At(cell);
+		}
+		Dirty_Cell(cell);
+		return;
+	}
 	for (int pass = 0; pass < 8; pass++) {
 		CellClass & cellptr = Map[cell];
 		if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
@@ -983,9 +1109,46 @@ static TiberiumType Red_Tiberium(void)
 }
 
 
+// Turns the Tiberium over veins of the last level red, one cell at a time as the veins grow under the field.
+static void Update_Red_Under(void)
+{
+	std::unordered_map<int, int> & progress = Red_Progress();
+	int const limit = General.RedTime * TICKS_PER_SECOND;
+	for (auto const & entry : Under()) {
+		VeinholeMonsterClass const * owner = Under_Owner(entry.second);
+		Cell const cell = Unpack_Cell(entry.first);
+		TiberiumType const type = Map[cell].Tiberium_Type_Here();
+		if (owner == nullptr || Veinhole_Level(owner) < 3 || type == TIBERIUM_NONE || type == General.RedTiberium) {
+			continue;
+		}
+		int & time = progress[entry.first];
+		int const before = time * 3 / limit;
+		time += ENTWINE_STEP;
+		if (time >= limit) {
+			Turn_Red(cell);
+			progress.erase(entry.first);
+			Dirty_Cell(cell);
+		} else if (time * 3 / limit != before) {
+			Dirty_Cell(cell);
+		}
+	}
+	for (auto entry = progress.begin(); entry != progress.end();) {
+		if (Under().count(entry->first) == 0) {
+			entry = progress.erase(entry);
+		} else {
+			++entry;
+		}
+	}
+}
+
+
 static void Update_Red_Tiberium(void)
 {
 	if (Red_Tiberium() == TIBERIUM_NONE) {
+		return;
+	}
+	if (General.VeinsTouchTiberium) {
+		Update_Red_Under();
 		return;
 	}
 	bool any = false;
@@ -1082,11 +1245,71 @@ void Veinhole_EMP(VeinholeMonsterClass * monster, int duration)
 }
 
 
+static void Update_Under(void)
+{
+	int withered = 0;
+	for (auto entry = Under().begin(); entry != Under().end();) {
+		Cell const cell = Unpack_Cell(entry->first);
+		CellClass & cellptr = Map[cell];
+		VeinholeMonsterClass * owner = Under_Owner(entry->second);
+		if (owner == nullptr) {
+			if (withered >= 4) {
+				++entry;
+				continue;
+			}
+			withered++;
+			entry = Under().erase(entry);
+			Dirty_Cell(cell);
+			continue;
+		}
+		if (cellptr.Tiberium_Type_Here() != TIBERIUM_NONE) {
+			++entry;
+			continue;
+		}
+		// The Tiberium is gone, so the veins under it come to the surface.
+		entry = Under().erase(entry);
+		if (cellptr.Overlay == OVERLAY_NONE && cellptr.Can_Place_Veins()) {
+			cellptr.Place_Veins();
+			if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+				owner->VeinCount = std::max(0, owner->VeinCount - 1);
+			}
+		} else {
+			owner->VeinCount = std::max(0, owner->VeinCount - 1);
+		}
+		Dirty_Cell(cell);
+	}
+}
+
+
+// Keeps the cells between a feeding monster and the field it eats from redrawn, so their colors can move.
+static void Dirty_Feeding(void)
+{
+	Monsters().For_Each([](AbstractClass * object, VeinholeData & data) {
+		if (Frame >= data.FeedUntil || data.FeedType < 0) {
+			return;
+		}
+		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
+		Cell const from = Unpack_Cell(data.FeedFrom);
+		Point2D a;
+		Point2D b;
+		TacticalMap->Coord_To_Pixel(Coord(from, Map.Get_Height_GL(Coord(from, 0))), a);
+		TacticalMap->Coord_To_Pixel(Coord(monster->CellID, Map.Get_Height_GL(Coord(monster->CellID, 0))), b);
+		Rect area(std::min(a.X, b.X) - CELL_PIXEL_W * 2, std::min(a.Y, b.Y) - CELL_PIXEL_W * 2,
+			abs(a.X - b.X) + CELL_PIXEL_W * 4, abs(a.Y - b.Y) + CELL_PIXEL_W * 4);
+		TacticalMap->Register_Dirty_Area(area - TacticalRect.Top_Left());
+	});
+}
+
+
 void Veinhole_Update_Buildings(void)
 {
+	if (TacticalMap != nullptr) {
+		Dirty_Feeding();
+	}
 	if (Frame % ENTWINE_STEP != 0) {
 		return;
 	}
+	Update_Under();
 	Update_Firestorm();
 	Update_Red_Tiberium();
 	int const full = Entwine_Full();
@@ -1408,6 +1631,94 @@ static void Draw_Entwine(Rect const & cliprect, BuildingClass const * building, 
 }
 
 
+ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original)
+{
+	if (Red_Progress().empty()) {
+		return(original);
+	}
+	auto const found = Red_Progress().find(Pack_Cell(cell.CellID));
+	if (found == Red_Progress().end()) {
+		return(original);
+	}
+	int const stage = found->second * 3 / std::max(1, General.RedTime * TICKS_PER_SECOND);
+	if (stage <= 0) {
+		return(original);
+	}
+	bool const blue = original != nullptr && original->Name != nullptr && strstr(original->Name, "Blue") != nullptr;
+	static char const * const steps[2][2] = {{"Gold", "DarkOrange"}, {"Purple", "Magenta"}};
+	ColorScheme * scheme = Fetch_Scheme_By_Name(steps[blue ? 1 : 0][std::min(stage, 2) - 1], NUM_INTENSITY_LEVELS);
+	return(scheme != nullptr ? scheme : original);
+}
+
+
+static RGBClass Feed_Color(int type, int shade)
+{
+	char const * name = type >= 0 && type < Tiberiums.Count() ? ColorSchemes[Tiberiums[type]->Color]->Name : "";
+	bool const blue = strstr(name, "Blue") != nullptr;
+	bool const red = strstr(name, "Red") != nullptr;
+	static RGBClass const green_colors[3] = {RGBClass(170, 255, 120), RGBClass(70, 190, 60), RGBClass(20, 80, 20)};
+	static RGBClass const blue_colors[3] = {RGBClass(170, 215, 255), RGBClass(70, 130, 230), RGBClass(20, 40, 110)};
+	static RGBClass const red_colors[3] = {RGBClass(255, 120, 100), RGBClass(200, 30, 20), RGBClass(90, 5, 5)};
+	RGBClass const * colors = blue ? blue_colors : red ? red_colors : green_colors;
+	return(colors[std::clamp(shade, 0, 2)]);
+}
+
+
+void Veinhole_Draw_Feeding(CellClass const & cell, Rect const & cliprect)
+{
+	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
+		return;
+	}
+	Monsters().For_Each([&cell, &cliprect](AbstractClass * object, VeinholeData & data) {
+		if (Frame >= data.FeedUntil || data.FeedType < 0) {
+			return;
+		}
+		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
+		int const index = Map_Cell_Index(cell.CellID);
+		if (monster->GrowthState == nullptr || index < 0 || index >= Map_Cell_Count() || !monster->GrowthState[index]) {
+			return;
+		}
+		// Only pieces of the veins near the line from the eaten field to the mouth take its color.
+		Cell const from = Unpack_Cell(data.FeedFrom);
+		double const fx = from.X - monster->CellID.X;
+		double const fy = from.Y - monster->CellID.Y;
+		double const cx = cell.CellID.X - monster->CellID.X;
+		double const cy = cell.CellID.Y - monster->CellID.Y;
+		double const length2 = std::max(1.0, fx * fx + fy * fy);
+		double const along = std::clamp((cx * fx + cy * fy) / length2, 0.0, 1.0);
+		double const off = std::hypot(cx - along * fx, cy - along * fy);
+		unsigned const seed = Hash((unsigned)(cell.CellID.X * 73856093) ^ (unsigned)(cell.CellID.Y * 19349663));
+		if (off > 1.6 || (off > 0.7 && seed % 3 != 0)) {
+			return;
+		}
+		Point2D base;
+		if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), base)) {
+			return;
+		}
+		// A brighter wave runs from the field to the mouth.
+		double const distance = along * std::sqrt(length2);
+		int const wave = int(distance * 6 + Frame) % 24;
+		int const pieces = 2 + seed % 3;
+		unsigned piece_seed = seed;
+		for (int piece = 0; piece < pieces; piece++) {
+			piece_seed = Hash(piece_seed + 17);
+			double x = base.X + int(piece_seed % 36) - 18;
+			double y = base.Y + int((piece_seed >> 8) % 16) - 8;
+			int const shade = wave < 6 ? 0 : 1;
+			for (int step = 0; step < 3; step++) {
+				piece_seed = Hash(piece_seed);
+				double const nx = x + int(piece_seed % 9) - 4;
+				double const ny = y + int((piece_seed >> 8) % 5) - 2;
+				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y) + 1), Point2D(int(nx), int(ny) + 1), DSurface::Build_Hicolor_Pixel(Feed_Color(data.FeedType, 2)));
+				LogicalSurface->Draw_Line(cliprect, Point2D(int(x), int(y)), Point2D(int(nx), int(ny)), DSurface::Build_Hicolor_Pixel(Feed_Color(data.FeedType, shade)));
+				x = nx;
+				y = ny;
+			}
+		}
+	});
+}
+
+
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
@@ -1507,6 +1818,16 @@ static void Serialize_Pairs(SaveStreamClass & stream, std::vector<std::pair<int,
 void Veinhole_Serialize(SaveStreamClass & stream)
 {
 	Serialize_Pairs(stream, Crates());
+	{
+		std::vector<std::pair<int, int>> under(Under().begin(), Under().end());
+		Serialize_Pairs(stream, under);
+		std::vector<std::pair<int, int>> red(Red_Progress().begin(), Red_Progress().end());
+		Serialize_Pairs(stream, red);
+		if (stream.Is_Loading()) {
+			Under() = std::unordered_map<int, int>(under.begin(), under.end());
+			Red_Progress() = std::unordered_map<int, int>(red.begin(), red.end());
+		}
+	}
 	Serialize_Pairs(stream, Red_Timers());
 	Entwined().Serialize(stream, [](SaveStreamClass & s, EntwineData & data) {
 		s.Serialize(data.Progress);
@@ -1523,6 +1844,9 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		}
 		s.Serialize(data.NextGrab);
 		s.Serialize(data.ClosedUntil);
+		s.Serialize(data.FeedFrom);
+		s.Serialize(data.FeedType);
+		s.Serialize(data.FeedUntil);
 		s.Serialize(data.Food);
 		s.Serialize(data.LevelFrame);
 		s.Serialize(data.NextFeed);

@@ -555,7 +555,8 @@ void VeinholeMonsterClass::Grow(void)
 				}
 			}
 
-			if (cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+			bool const under = Veinhole_Grow_Under(this, node->Element);
+			if (cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN || under) {
 				Veinhole_Vein_Matured(this, node->Element);
 
 				/// Not Facing_Add -- its mask would wrap the last facing and never end.
@@ -566,7 +567,7 @@ void VeinholeMonsterClass::Grow(void)
 						if (abs(adj_cell.Height - cell.Height) < 2) {
 							int cindex = Map_Cell_Index(adjacent);
 							if (cindex >= 0 && cindex < Map_Cell_Count()) {
-								if (adj_cell.Can_Place_Veins() && !GlobalGrowthState[cindex] && GrowthCount < Veinhole_Queue_Limit(this)) {
+								if ((adj_cell.Can_Place_Veins() || Veinhole_May_Grow_Under(adjacent)) && !GlobalGrowthState[cindex] && GrowthCount < Veinhole_Queue_Limit(this)) {
 									float score = float(Frame / 50 + abs(Scen->RandomNumber() % 50) + 1);
 									GlobalGrowthState[cindex] = true;
 									GrowthQueue.Insert(CellNode(adjacent, score));
@@ -1071,7 +1072,7 @@ bool VeinholeMonsterClass::Queue_Growth_At(Cell const & cell)
 	}
 	int const index = Map_Cell_Index(cell);
 	CellClass & cellptr = Map[cell];
-	if (index < 0 || index >= Map_Cell_Count() || GlobalGrowthState[index] || !cellptr.Can_Place_Veins() || GrowthCount >= Veinhole_Queue_Limit(this)) {
+	if (index < 0 || index >= Map_Cell_Count() || GlobalGrowthState[index] || (!cellptr.Can_Place_Veins() && !Veinhole_May_Grow_Under(cell)) || GrowthCount >= Veinhole_Queue_Limit(this)) {
 		return(false);
 	}
 	float score = float(Frame / 50 + abs(Scen->RandomNumber() % 50) + 1);
@@ -1080,6 +1081,16 @@ bool VeinholeMonsterClass::Queue_Growth_At(Cell const & cell)
 	GrowthQueue.Insert(CellNode(cell, score));
 	GrowthCount++;
 	return(true);
+}
+
+
+bool VeinholeMonsterClass::Requeue_Growth_At(Cell const & cell)
+{
+	int const index = Map_Cell_Index(cell);
+	if (GlobalGrowthState != NULL && index >= 0 && index < Map_Cell_Count()) {
+		GlobalGrowthState[index] = false;
+	}
+	return(Queue_Growth_At(cell));
 }
 
 

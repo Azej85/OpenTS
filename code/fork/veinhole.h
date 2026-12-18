@@ -14,6 +14,8 @@
 
 class AbstractClass;
 class BuildingClass;
+class CellClass;
+class ColorScheme;
 class HouseClass;
 #include "_rect.h"
 class CCINIClass;
@@ -83,6 +85,20 @@ void Veinhole_Cut_Veins(Cell const & cell);
 
 // Whether Ext.VeinsTouchTiberium= lets veins grow on cells next to Tiberium.
 bool Veinhole_Veins_Touch_Tiberium(void);
+
+// Veins under Tiberium: with Ext.VeinsTouchTiberium= set, a monster's veins grow on under the crystals of a
+// Tiberium cell, which keeps its overlay. Grow_Under claims the cell for the monster and returns true while
+// the monster owns veins there.
+bool Veinhole_May_Grow_Under(Cell const & cell);
+bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell);
+bool Veinhole_Vein_Under(CellClass const & cell);
+
+// Color scheme for the crystals of a cell that is turning red under veins of the last level.
+
+ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original);
+
+// Draws the pieces of veins that carry the color of the Tiberium a monster is eating.
+void Veinhole_Draw_Feeding(CellClass const & cell, Rect const & cliprect);
 
 // Selling: a refinery takes the load of a vein harvester and pays Ext.VeinPrice= per load unit.
 bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass const * from);

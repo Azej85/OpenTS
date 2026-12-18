@@ -2279,6 +2279,27 @@ void CellClass::Draw_Overlay_Shadow(Point2D const & xpoint, Rect const & cliprec
 /// </summary>
 /// <param name="xpoint">The pixel position to draw the cell at.</param>
 /// <param name="cliprect">The clipping rectangle to draw within.</param>
+/// <summary>
+/// Draws the veins a veinhole monster grew under the Tiberium of this cell. The tactical map draws them
+/// for every cell before any overlay, so that the crystals of the cells behind are not covered.
+/// </summary>
+void CellClass::Draw_Under_Veins(Point2D const & xpoint, Rect const & cliprect)
+{
+	if (Ramp != RAMP_NONE || IsBridgeDeck || !Veinhole_Vein_Under(*this)) {
+		return;
+	}
+	ShapeSet const * veins = (ShapeSet const *)OverlayTypes[OVERLAY_VEINS]->Get_Image_Data();
+	if (veins == NULL) {
+		return;
+	}
+	Point2D point = Overlay_Draw_Offset() + xpoint;
+	int yoffset = LEVEL_PIXEL_H_1 * Height;
+	point -= cliprect.Top_Left();
+	Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, veins, OVERLAYDATA_FIRST_SOLID_VEIN + (CellID.X + CellID.Y) % 3, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
+	Veinhole_Draw_Feeding(*this, cliprect);
+}
+
+
 void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 {
 	if (Overlay == OVERLAY_VEINHOLE || Overlay == OVERLAY_VEINHOLE_DUMMY) {
@@ -2330,7 +2351,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 		}
 
 		TiberiumClass * tiberium = Tiberiums[tibtype];
-		ColorScheme * scheme = ColorSchemes[tiberium->Color];
+		ColorScheme * scheme = Veinhole_Tiberium_Scheme(*this, ColorSchemes[tiberium->Color]);
 
 		ShapeSet const * tibshape = Tiberium_Overlay_Image(*this, *tiberium);
 		if (tibshape == NULL || OverlayData >= tibshape->Get_Count() / 2) {
@@ -2353,6 +2374,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 		} else {
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
 		}
+		Veinhole_Draw_Feeding(*this, cliprect);
 	} else {
 		int offsetY = (otype->IsDrawFlat) ? 0 : CELL_PIXEL_W / -2;
 		if (otype->IsARock) {
@@ -5365,7 +5387,8 @@ int CellClass::Get_Vein_Frame(void) const
 		CellClass const & adjacent = Adjacent_Cell(FacingType(i << FACING_45));
 		if (adjacent.Overlay != OVERLAY_NONE && (adjacent.Ramp <= RAMP_NONE || OverlayTypes[adjacent.Overlay]->IsVeins)) {
 			if ((adjacent.Overlay != OVERLAY_VEINS && OverlayTypes[adjacent.Overlay]->IsVeins) ||
-				(adjacent.Overlay == OVERLAY_VEINS && adjacent.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN)) {
+				(adjacent.Overlay == OVERLAY_VEINS && adjacent.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) ||
+				Veinhole_Vein_Under(adjacent)) {
 				frame |= 1 << i;
 			}
 		}
