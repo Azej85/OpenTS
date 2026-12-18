@@ -89,6 +89,7 @@ void Veinhole_Cut_Veins(Cell const & cell);
 bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cell);
 void Veinhole_Release_Cell(Cell const & cell);
 void Veinhole_Vein_Reduced(Cell const & cell);
+void Veinhole_Sonic_Clear(Cell const & cell);
 void Veinhole_Vein_Grew(Cell const & cell);
 
 // Whether Ext.VeinsTouchTiberium= lets veins grow on cells next to Tiberium.

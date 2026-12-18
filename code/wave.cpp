@@ -333,7 +333,7 @@ void WaveClass::Sonic_Damage(Coord const & coord)
 				cptr->Reduce_Wall(weapon->AmbientDamage);
 			}
 			if (cptr->Overlay == OVERLAY_VEINS) {
-				Veinhole_Cut_Veins(cptr->CellID);
+				Veinhole_Sonic_Clear(cptr->CellID);
 			}
 		}
 

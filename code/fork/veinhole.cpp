@@ -1546,6 +1546,34 @@ void Veinhole_Vein_Reduced(Cell const & cell)
 }
 
 
+// Removes a thin vein from its cell and lets its monster grow there again later.
+static void Clear_Thin_Vein(Cell const & cell, VeinholeMonsterClass * owner)
+{
+	CellClass & cellptr = Map[cell];
+	int const index = Map_Cell_Index(cell);
+	cellptr.Overlay = OVERLAY_NONE;
+	cellptr.OverlayData = 0;
+	cellptr.Recalc_Attributes();
+	if (owner != nullptr && index >= 0 && index < Map_Cell_Count() && owner->GrowthState != nullptr) {
+		owner->GrowthState[index] = false;
+	}
+	Veinhole_Release_Cell(cell);
+	Dirty_Cell(cell);
+}
+
+
+void Veinhole_Sonic_Clear(Cell const & cell)
+{
+	Veinhole_Cut_Veins(cell);
+	CellClass const & cellptr = Map[cell];
+	// Cutting a solid vein leaves a thin link behind; the sonic wave shatters that too, leaving bare ground.
+	if (cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+		Clear_Thin_Vein(cell, VeinholeMonsterClass::Get_Vein_Owner_At(cell));
+		Veinhole_Vein_Reduced(cell);
+	}
+}
+
+
 // The monster a vein cell belongs to, either on the ground or under Tiberium.
 static VeinholeMonsterClass * Vein_Owner(int packed)
 {
@@ -1689,14 +1717,7 @@ static void Update_Severed(void)
 			} else if (cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
 				owner->Reduce_Veins_At(&cellptr);
 			} else {
-				int const index = Map_Cell_Index(cell);
-				cellptr.Overlay = OVERLAY_NONE;
-				cellptr.OverlayData = 0;
-				cellptr.Recalc_Attributes();
-				if (index >= 0 && index < Map_Cell_Count() && owner->GrowthState != nullptr) {
-					owner->GrowthState[index] = false;
-				}
-				Veinhole_Release_Cell(cell);
+				Clear_Thin_Vein(cell, owner);
 			}
 			Dirty_Cell(cell);
 		}
