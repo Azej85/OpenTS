@@ -6018,7 +6018,7 @@ void CellClass::Trigger_Veins(void)
 		ObjectClass * occupier = Cell_Occupier();
 		while (occupier != NULL) {
 			if (occupier->HeightAGL <= 5 && occupier->Is_Techno() &&
-				!occupier->TClass->IsImmuneToVeins && !((TechnoClass *)occupier)->Has_Ability(ABILITY_VEIN_PROOF)) {
+				((!occupier->TClass->IsImmuneToVeins && !((TechnoClass *)occupier)->Has_Ability(ABILITY_VEIN_PROOF)) || Veinhole_Absorbs(CellID, (TechnoClass *)occupier))) {
 
 				new AnimClass(Rule->VeinAttack, Cell_Coord() - Coord(CELL_LEPTON_W / 2, CELL_LEPTON_H / 2));
 				IsAnimAttached = true;

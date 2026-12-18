@@ -99,6 +99,9 @@ struct VeinholeLevelRules
 	// Whether the monster eats Tiberium near its veins.
 	bool EatsTiberium = false;
 
+	// Damage per strike its veins drain from units made of Tiberium; 0 leaves them alone.
+	int AbsorbDamage = 0;
+
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
@@ -336,6 +339,12 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeVeinDamage")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].VeinDamage = values[i].empty() ? -1 : std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeAbsorbDamage"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeAbsorbDamage")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].AbsorbDamage = std::max(0, atoi(values[i].c_str()));
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsTiberium"))) {
@@ -673,6 +682,19 @@ int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 
 static double Char_Level(Cell const & cell);
 
+// A unit made of Tiberium: one that Tiberium heals or cannot hurt. A harvester's sealed hold does not make it one.
+static bool Is_Tiberium_Unit(TechnoClass const * victim)
+{
+	if (victim == nullptr) {
+		return(false);
+	}
+	if (victim->TClass->IsTiberiumHeal || victim->Has_Ability(ABILITY_TIBERIUM_HEAL) || victim->Has_Ability(ABILITY_TIBERIUM_PROOF)) {
+		return(true);
+	}
+	return(victim->RTTI == RTTI_INFANTRY && ((InfantryClass const *)victim)->Class->IsTiberiumProof);
+}
+
+
 int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original)
 {
 	VeinholeMonsterClass const * closed_owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
@@ -682,6 +704,11 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 	// Veins charred by a firestorm wall are dead.
 	if (Char_Level(cell) > 0.3) {
 		return(0);
+	}
+	// The first two levels draw units made of Tiberium into themselves; the last level leaves them be.
+	if (Is_Tiberium_Unit(victim)) {
+		VeinholeMonsterClass const * eater = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+		return(eater != nullptr ? Rules_For(Veinhole_Level(eater)).AbsorbDamage : 0);
 	}
 	if (General.VeinsHurtOnlyHeavy && victim != nullptr) {
 		if (victim->RTTI != RTTI_UNIT || victim->TClass->Armor != ARMOR_STEEL) {
@@ -784,6 +811,32 @@ static void Scan_Start_Veins(VeinholeMonsterClass * monster, VeinholeData & data
 
 // Eats one bail from the fullest cell on the list, so every crystal of a field shrinks evenly as if sucked
 // from below; a cell eaten bare opens to the veins.
+static bool Is_Ground_Target(TechnoClass const * techno);
+
+
+// The body is no vein, so the veins never strike there; units of Tiberium standing on it are drained all the same.
+static void Drain_Body(VeinholeMonsterClass * monster, int damage)
+{
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			Cell const cell = monster->CellID + Cell(x, y);
+			if (!Map.In_Radar(cell)) {
+				continue;
+			}
+			for (ObjectClass * object = Map[cell].Cell_Occupier(); object != nullptr; ) {
+				ObjectClass * next = object->Next;
+				TechnoClass * techno = object->Is_Techno() ? (TechnoClass *)object : nullptr;
+				if (techno != nullptr && Is_Ground_Target(techno) && Is_Tiberium_Unit(techno)) {
+					Veinhole_Drained(monster->CellID, techno, damage);
+					techno->Take_Damage(damage, 0, Rule->VeinholeWarhead);
+				}
+				object = next;
+			}
+		}
+	}
+}
+
+
 static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
 {
 	data.FeedCells.erase(std::remove_if(data.FeedCells.begin(), data.FeedCells.end(), [](int packed) {
@@ -899,6 +952,10 @@ bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 	}
 	if (level == 2) {
 		For_Each_On_Zone_Veins(monster, [](TechnoClass * techno) {
+			// Healing gas would undo the draining; a unit the veins feed on gets none.
+			if (Veinhole_Absorbs(techno->Get_Cell(), techno)) {
+				return;
+			}
 			Coord coord = techno->PositionCoord;
 			coord.Z = Map.Get_Height_GL(coord) + 40;
 			Spawn_Gas(coord, 2);
@@ -1093,12 +1150,47 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 			Feed(monster, data);
 		}
 	}
+	if (rules.AbsorbDamage > 0 && Frame % 2 == 0) {
+		Drain_Body(monster, rules.AbsorbDamage);
+	}
 	Promote(monster, data);
 
 	int const full = Veinhole_Type(monster)->MaxStrength;
 	if (General.HealRate > 0 && monster->Strength > 0 && monster->Strength < full && Frame >= data.NextHeal) {
 		data.NextHeal = Frame + General.HealRate;
 		monster->Strength = std::min(full, monster->Strength + std::max(1, full / 100));
+	}
+}
+
+
+bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
+{
+	if (!Is_Tiberium_Unit(victim)) {
+		return(false);
+	}
+	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	return(owner != nullptr && !owner->IsDead && Rules_For(Veinhole_Level(owner)).AbsorbDamage > 0);
+}
+
+
+void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage)
+{
+	if (!Is_Tiberium_Unit(victim) || damage <= 0) {
+		return;
+	}
+	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	if (owner == nullptr || owner->IsDead) {
+		return;
+	}
+	// What the veins drain counts as Tiberium eaten, and the veins glow green on the way to the mouth.
+	VeinholeData & data = Monsters().Fetch(owner);
+	data.Food += damage;
+	data.Grown += damage;
+	data.FeedFrom = Pack_Cell(cell);
+	data.FeedType = TIBERIUM_RIPARIUS;
+	data.FeedUntil = Frame + TICKS_PER_SECOND * 2;
+	if (victim->Strength <= damage) {
+		DebugString("VEINHOLE absorbed %s at %d,%d\n", victim->TClass->IniName, cell.X, cell.Y);
 	}
 }
 

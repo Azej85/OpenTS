@@ -68,6 +68,10 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 void Veinhole_AI(VeinholeMonsterClass * monster);
 void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell);
 void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength);
+// Veins of the first two levels drain units made of Tiberium; what they drain feeds the monster.
+void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage);
+// Units made of Tiberium are immune to veins in the original rules; a monster that absorbs them overrides that.
+bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim);
 
 // Gas: returns true when the level replaces the original cloud from the mouth; the second level releases gas
 // under the units on its veins, the last level none. A dying monster of the last level fills its patch with gas.
