@@ -313,6 +313,9 @@ namespace
 				shooter->Assign_Mission(MISSION_ATTACK);
 				shooter->Assign_Target(&Map[Cell((short)std::atoi(arg(2).c_str()), (short)std::atoi(arg(3).c_str()))]);
 			}
+		} else if (what == "entwineall") {
+			// Sets every building's entwining to the percent given, to show the look without waiting for the veins.
+			Veinhole_Test_Entwine(std::atoi(arg(1).c_str()));
 		} else if (what == "hovercell") {
 			// Logs the action and cursor the unit would get over cell X,Y; "click" as the fifth argument also gives the order.
 			TechnoClass * unit = Find(arg(1));

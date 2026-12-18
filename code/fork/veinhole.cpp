@@ -2182,6 +2182,14 @@ void Veinhole_Update_Buildings(void)
 }
 
 
+void Veinhole_Test_Entwine(int percent)
+{
+	for (int index = 0; index < Buildings.Count(); index++) {
+		Entwined().Fetch(Buildings[index]).Progress = Entwine_Full() * std::clamp(percent, 0, 100) / 100;
+	}
+}
+
+
 int Veinhole_Entwine_Percent(BuildingClass const * building)
 {
 	EntwineData const * data = Entwined().Find(building);
