@@ -3392,6 +3392,7 @@ int FootClass::Current_Speed(void)
 	if (RTTI == RTTI_UNIT && ((UnitClass *)this)->Flagged != HOUSE_NONE) {
 		speed /= 2;
 	}
+	speed = speed * Veinhole_Speed_Percent(this) / 100;
 	return(speed);
 }
 

@@ -109,6 +109,14 @@ struct VeinholeLevelRules
 	// Whether units its veins hurt fire back at it; a passive monster provokes no one.
 	bool Provokes = true;
 
+	// Damage per strike in the zone around its body, with no floor: there units made of Tiberium are killed and eaten.
+	int ZoneDamage = 0;
+
+	// Percent of their speed units made of Tiberium keep on its veins; in the zone the veins hold them, then let go.
+	int VeinSpeed = 100;
+	int HoldSeconds = 0;
+	int FreeSeconds = 0;
+
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
@@ -398,6 +406,30 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeAbsorbFloor")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].AbsorbFloor = std::clamp(atoi(values[i].c_str()), 0, 99);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeZoneDamage"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeZoneDamage")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].ZoneDamage = std::clamp(atoi(values[i].c_str()), 0, 1000);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeVeinSpeed"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeVeinSpeed")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].VeinSpeed = std::clamp(atoi(values[i].c_str()), 0, 100);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeHoldSeconds"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeHoldSeconds")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].HoldSeconds = std::clamp(atoi(values[i].c_str()), 0, 60);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeFreeSeconds"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeFreeSeconds")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].FreeSeconds = std::clamp(atoi(values[i].c_str()), 0, 60);
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeProvokes"))) {
@@ -757,10 +789,34 @@ static bool Is_Tiberium_Unit(TechnoClass const * victim)
 }
 
 
-// What one strike drains from a unit made of Tiberium: a passive level bites seldom and stops short of killing.
-static int Absorb_Bite(VeinholeLevelRules const & rules, TechnoClass const * victim)
+// The monster whose veins or body lie under the cell, and whether the cell is in the zone around its body.
+static VeinholeMonsterClass const * Hunter_At(Cell const & cell, bool & in_zone)
 {
-	if (rules.AbsorbDamage <= 0 || victim == nullptr) {
+	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+	if (owner == nullptr) {
+		for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
+			VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
+			if (abs(cell.X - monster->CellID.X) <= 1 && abs(cell.Y - monster->CellID.Y) <= 1) {
+				owner = monster;
+			}
+		}
+	}
+	in_zone = owner != nullptr && abs(cell.X - owner->CellID.X) <= 2 && abs(cell.Y - owner->CellID.Y) <= 2;
+	return(owner != nullptr && !owner->IsDead && owner->Strength > 0 ? owner : nullptr);
+}
+
+
+// What one strike drains from a unit made of Tiberium: away from the body it bites seldom and stops short of killing;
+// in the zone around the body it drains to death.
+static int Absorb_Bite(VeinholeLevelRules const & rules, TechnoClass const * victim, bool in_zone)
+{
+	if (victim == nullptr) {
+		return(0);
+	}
+	if (in_zone && rules.ZoneDamage > 0) {
+		return(std::min(rules.ZoneDamage, victim->Strength));
+	}
+	if (rules.AbsorbDamage <= 0) {
 		return(0);
 	}
 	if (rules.AbsorbEvery > 1 && (Frame / 2) % rules.AbsorbEvery != 0) {
@@ -793,8 +849,9 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 	}
 	// The first two levels draw units made of Tiberium into themselves; the last level leaves them be.
 	if (Is_Tiberium_Unit(victim)) {
-		VeinholeMonsterClass const * eater = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
-		return(eater != nullptr ? Absorb_Bite(Rules_For(Veinhole_Level(eater)), victim) : 0);
+		bool in_zone = false;
+		VeinholeMonsterClass const * eater = Hunter_At(cell, in_zone);
+		return(eater != nullptr ? Absorb_Bite(Rules_For(Veinhole_Level(eater)), victim, in_zone) : 0);
 	}
 	if (General.VeinsHurtOnlyHeavy && victim != nullptr) {
 		if (victim->RTTI != RTTI_UNIT || victim->TClass->Armor != ARMOR_STEEL) {
@@ -913,7 +970,7 @@ static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const 
 				ObjectClass * next = object->Next;
 				TechnoClass * techno = object->Is_Techno() ? (TechnoClass *)object : nullptr;
 				if (techno != nullptr && Is_Ground_Target(techno) && Is_Tiberium_Unit(techno)) {
-					int bite = Absorb_Bite(rules, techno);
+					int bite = Absorb_Bite(rules, techno, true);
 					if (bite > 0) {
 						Veinhole_Drained(monster->CellID, techno, bite);
 						techno->Take_Damage(bite, 0, Rule->VeinholeWarhead);
@@ -1257,8 +1314,34 @@ bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
 	if (!Is_Tiberium_Unit(victim)) {
 		return(false);
 	}
-	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
-	return(owner != nullptr && !owner->IsDead && Rules_For(Veinhole_Level(owner)).AbsorbDamage > 0);
+	bool in_zone = false;
+	VeinholeMonsterClass const * owner = Hunter_At(cell, in_zone);
+	if (owner == nullptr) {
+		return(false);
+	}
+	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(owner));
+	return(rules.AbsorbDamage > 0 || (in_zone && rules.ZoneDamage > 0));
+}
+
+
+int Veinhole_Speed_Percent(FootClass const * foot)
+{
+	if (foot == nullptr || foot->HeightAGL > 5 || !Is_Tiberium_Unit(foot)) {
+		return(100);
+	}
+	bool in_zone = false;
+	VeinholeMonsterClass const * owner = Hunter_At(foot->Get_Cell(), in_zone);
+	if (owner == nullptr || Is_Closed(owner)) {
+		return(100);
+	}
+	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(owner));
+	if (in_zone && rules.HoldSeconds > 0) {
+		int const cycle = (rules.HoldSeconds + rules.FreeSeconds) * TICKS_PER_SECOND;
+		if (Frame % cycle < rules.HoldSeconds * TICKS_PER_SECOND) {
+			return(0);
+		}
+	}
+	return(rules.VeinSpeed);
 }
 
 

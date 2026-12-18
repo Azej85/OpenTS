@@ -514,7 +514,8 @@ ResultType InfantryClass::Take_Damage(int & damage, int distance, WarheadTypeCla
 			Scatter(source_coord);
 		}
 
-		if (Rule->IsBerzerkAllowed && Class->IsCyborg && !IsBerzerk && res == RESULT_HALF) {
+		// A cyborg the veins are eating does not run amok among its own.
+		if (Rule->IsBerzerkAllowed && Class->IsCyborg && !IsBerzerk && res == RESULT_HALF && (warhead == NULL || !warhead->IsVeinhole)) {
 			IsBerzerk = true;
 			Assign_Mission(MISSION_GUARD_AREA);
 		}
