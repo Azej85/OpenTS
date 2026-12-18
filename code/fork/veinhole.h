@@ -86,6 +86,8 @@ int Veinhole_Building_Light(BuildingClass const * building);
 
 // Cutting: a sonic wave or a firestorm wall clears the veins at a cell; they grow back while the monster lives.
 void Veinhole_Cut_Veins(Cell const & cell);
+bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cell);
+void Veinhole_Release_Cell(Cell const & cell);
 
 // Whether Ext.VeinsTouchTiberium= lets veins grow on cells next to Tiberium.
 bool Veinhole_Veins_Touch_Tiberium(void);

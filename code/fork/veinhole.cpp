@@ -69,6 +69,7 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 
@@ -1474,10 +1475,170 @@ static void Find_Fields(void)
 
 
 // Keeps the corridors between a sucking monster and its fields redrawn, so their colors can move.
+static double Hash_Fraction(int a, int b, int c, int d);
+
+
+// Vein cells of a living monster that lost their link to it: the packed cell and the frame it was cut off.
+static std::unordered_map<int, int> & Severed(void)
+{
+	static std::unordered_map<int, int> severed;
+	return(severed);
+}
+
+
+// Severed veins grey over this time and then fall away bit by bit.
+static constexpr int SEVER_WITHER = TICKS_PER_SECOND * 30;
+
+
+static bool Conducts(VeinholeMonsterClass const * monster, int packed)
+{
+	Cell const cell = Unpack_Cell(packed);
+	int const index = Map_Cell_Index(cell);
+	if (index < 0 || index >= Map_Cell_Count() || monster->GrowthState == nullptr || !monster->GrowthState[index]) {
+		auto const under = Under().find(packed);
+		return(under != Under().end() && under->second == Pack_Cell(monster->CellID));
+	}
+	CellClass const & cellptr = Map[cell];
+	if (cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+		return(true);
+	}
+	auto const under = Under().find(packed);
+	return(under != Under().end() && under->second == Pack_Cell(monster->CellID));
+}
+
+
+// Walks every living monster's veins from its mouth through solid veins and veins under Tiberium. Its veins the walk
+// does not reach are cut off: they grey, stop growing and after a while fall away; a link made again revives them.
+static void Update_Severed(void)
+{
+	if (Frame % (TICKS_PER_SECOND * 2) != 0) {
+		return;
+	}
+	std::unordered_map<int, int> severed;
+	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
+		VeinholeMonsterClass * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+		if (monster->IsDead || monster->GrowthState == nullptr) {
+			continue;
+		}
+		std::unordered_set<int> reached;
+		std::unordered_map<int, int> mine;
+		std::vector<int> open;
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				int const packed = Pack_Cell(monster->CellID + Cell(x, y));
+				reached.insert(packed);
+				open.push_back(packed);
+			}
+		}
+		while (!open.empty()) {
+			Cell const cell = Unpack_Cell(open.back());
+			open.pop_back();
+			for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+				Cell const next = ::Adjacent_Cell(cell, (FacingType)facing);
+				int const packed = Pack_Cell(next);
+				if (Map.In_Radar(next) && reached.count(packed) == 0 && Conducts(monster, packed)) {
+					reached.insert(packed);
+					open.push_back(packed);
+				}
+			}
+		}
+		// A thin vein lives while it touches a reached cell; any other vein of the monster is cut off.
+		Map.Reset_Iterator();
+		for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+			int const index = Map_Cell_Index(cellptr->CellID);
+			int const packed = Pack_Cell(cellptr->CellID);
+			bool const vein = cellptr->Overlay == OVERLAY_VEINS && index >= 0 && index < Map_Cell_Count() && monster->GrowthState[index];
+			auto const under = Under().find(packed);
+			bool const below = under != Under().end() && under->second == Pack_Cell(monster->CellID);
+			if ((!vein && !below) || reached.count(packed) != 0) {
+				continue;
+			}
+			bool linked = false;
+			if (vein && cellptr->OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+				for (int facing = FACING_FIRST; facing < FACING_COUNT && !linked; facing += FACING_90) {
+					linked = reached.count(Pack_Cell(::Adjacent_Cell(cellptr->CellID, (FacingType)facing))) != 0;
+				}
+			}
+			if (!linked) {
+				auto const found = Severed().find(packed);
+				mine[packed] = found != Severed().end() ? found->second : Frame;
+			}
+		}
+		// Veins cut off long enough fall away, a few stages at a time.
+		for (auto const & entry : mine) {
+			if (Frame - entry.second < SEVER_WITHER || Hash_Fraction(51, entry.first, Frame, 0) >= 0.35) {
+				continue;
+			}
+			Cell const cell = Unpack_Cell(entry.first);
+			CellClass & cellptr = Map[cell];
+			int const index = Map_Cell_Index(cell);
+			if (cellptr.Overlay == OVERLAY_VEINS && index >= 0 && index < Map_Cell_Count() && monster->GrowthState[index]) {
+				if (cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+					monster->Reduce_Veins_At(&cellptr);
+				} else {
+					cellptr.Overlay = OVERLAY_NONE;
+					cellptr.OverlayData = 0;
+					cellptr.Recalc_Attributes();
+					monster->GrowthState[index] = false;
+					Veinhole_Release_Cell(cell);
+				}
+			} else if (Under().count(entry.first) != 0) {
+				Veinhole_Cut_Veins(cell);
+			}
+			Dirty_Cell(cell);
+		}
+		severed.insert(mine.begin(), mine.end());
+	}
+	for (auto entry = severed.begin(); entry != severed.end();) {
+		Cell const cell = Unpack_Cell(entry->first);
+		if (Map[cell].Overlay != OVERLAY_VEINS && Under().count(entry->first) == 0) {
+			entry = severed.erase(entry);
+		} else {
+			++entry;
+		}
+	}
+	for (auto const & entry : Severed()) {
+		if (severed.count(entry.first) == 0) {
+			Dirty_Cell(Unpack_Cell(entry.first));
+		}
+	}
+	Severed().swap(severed);
+}
+
+
+bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cell)
+{
+	(void)monster;
+	if (Severed().empty()) {
+		return(true);
+	}
+	int const packed = Pack_Cell(cell);
+	if (Severed().count(packed) != 0) {
+		return(false);
+	}
+	// A new cell grows only from a living vein next to it.
+	bool veins = false;
+	for (int facing = FACING_FIRST; facing < FACING_COUNT; facing += FACING_90) {
+		Cell const next = ::Adjacent_Cell(cell, (FacingType)facing);
+		int const beside = Pack_Cell(next);
+		if (Map.In_Radar(next) && (Map[next].Overlay == OVERLAY_VEINS || Under().count(beside) != 0)) {
+			veins = true;
+			if (Severed().count(beside) == 0) {
+				return(true);
+			}
+		}
+	}
+	return(!veins);
+}
+
+
 static void Dirty_Feeding(void)
 {
 	if (Frame % TICKS_PER_SECOND == 0) {
 		for (auto const & entry : Charred()) {
+			Dirty_Cell(Unpack_Cell(entry.first));
+		}
+		for (auto const & entry : Severed()) {
 			Dirty_Cell(Unpack_Cell(entry.first));
 		}
 	}
@@ -1517,6 +1678,7 @@ void Veinhole_Update_Buildings(void)
 	Spread_Under();
 	Find_Fields();
 	Update_Firestorm();
+	Update_Severed();
 	Update_Red_Tiberium();
 	int const full = Entwine_Full();
 	for (int index = 0; index < Buildings.Count(); index++) {
@@ -2069,16 +2231,25 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 
 
 // Turns the orange of the veins in a cell to the dry grey brown of withered veins.
+static void Wither_Vein_Since(CellClass const & cell, Rect const & cliprect, int since);
+
+
 static void Wither_Vein(CellClass const & cell, Rect const & cliprect, VeinholeMonsterClass const * monster)
 {
-	// Right after death the veins are a dull dark orange; over half a minute they fade to grey brown.
 	int died = Frame;
 	for (auto const & pit : Pits()) {
 		if (pit.first == Pack_Cell(monster->CellID)) {
 			died = pit.second;
 		}
 	}
-	double const fade = std::clamp((Frame - died) / double(TICKS_PER_SECOND * 30), 0.0, 1.0);
+	Wither_Vein_Since(cell, cliprect, died);
+}
+
+
+// Right after the veins lose their monster they are a dull dark orange; over half a minute they fade to grey brown.
+static void Wither_Vein_Since(CellClass const & cell, Rect const & cliprect, int since)
+{
+	double const fade = std::clamp((Frame - since) / double(TICKS_PER_SECOND * 30), 0.0, 1.0);
 	Point2D center;
 	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
 		return;
@@ -2290,6 +2461,13 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	}
 	if (owner == nullptr) {
 		owner = hole;
+	}
+	if (!Severed().empty() && hole == nullptr) {
+		auto const severed = Severed().find(Pack_Cell(cell.CellID));
+		if (severed != Severed().end()) {
+			Wither_Vein_Since(cell, cliprect, severed->second);
+			return;
+		}
 	}
 	VeinholeData const * data = Monsters().Find(owner);
 	bool const under = Veinhole_Vein_Under(cell);
@@ -2674,6 +2852,13 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		}
 	}
 	Serialize_Pairs(stream, Red_Timers());
+	{
+		std::vector<std::pair<int, int>> severed(Severed().begin(), Severed().end());
+		Serialize_Pairs(stream, severed);
+		if (stream.Is_Loading()) {
+			Severed() = std::unordered_map<int, int>(severed.begin(), severed.end());
+		}
+	}
 	Entwined().Serialize(stream, [](SaveStreamClass & s, EntwineData & data) {
 		s.Serialize(data.Progress);
 	});

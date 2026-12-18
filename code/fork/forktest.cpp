@@ -285,6 +285,18 @@ namespace
 			if (ok) {
 				PlayerPtr->FirestormDefenseActivated = arg(1) != "off";
 			}
+		} else if (what == "veincut") {
+			// Cuts the veins on every cell of the box from X1,Y1 to X2,Y2.
+			int const x1 = std::atoi(arg(1).c_str());
+			int const y1 = std::atoi(arg(2).c_str());
+			int const x2 = std::atoi(arg(3).c_str());
+			int const y2 = std::atoi(arg(4).c_str());
+			for (int y = std::min(y1, y2); y <= std::max(y1, y2); y++) {
+				for (int x = std::min(x1, x2); x <= std::max(x1, x2); x++) {
+					Veinhole_Cut_Veins(Cell((short)x, (short)y));
+				}
+			}
+			ok = true;
 		} else if (what == "veinemp") {
 			// Hits the veinhole monster centered at cell X,Y with an electromagnetic pulse.
 			Cell const cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));

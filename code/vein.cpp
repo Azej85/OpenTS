@@ -550,6 +550,16 @@ void VeinholeMonsterClass::Grow(void)
 		while (index < count && node) {
 			CellClass & cell = Map[node->Element];
 
+			/// A vein cut off from the monster does not grow; it waits in the queue in case the link comes back.
+			if (!Veinhole_May_Grow_At(this, node->Element)) {
+				GrowthQueue.Insert(CellNode(node->Element, float(Frame / 50 + 200)));
+				index++;
+				if (index < count) {
+					node = GrowthQueue.Extract_Min();
+				}
+				continue;
+			}
+
 			if (cell.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
 				cell.Place_Veins();
 				if (cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
@@ -1106,4 +1116,16 @@ bool VeinholeMonsterClass::Requeue_Growth_At(Cell const & cell)
 ClassID VeinholeMonsterClass::Class_ID(void) const
 {
 	return(ClassID_VeinholeMonsterClass);
+}
+
+
+/// <summary>
+/// Frees a cell that lost its veins outside the monsters' own shrinking, so any monster may grow there again.
+/// </summary>
+void Veinhole_Release_Cell(Cell const & cell)
+{
+	int index = Map_Cell_Index(cell);
+	if (GlobalGrowthState != NULL && index >= 0 && index < Map_Cell_Count()) {
+		GlobalGrowthState[index] = false;
+	}
 }
