@@ -3747,13 +3747,6 @@ void Veinhole_Detach_All(AbstractClass const * target, bool)
 //---------------------------------------------------------------------------------------------
 // Drawing of tentacles and cocoons, over everything else on the tactical view.
 
-static int Tentacle_Color(int shade)
-{
-	static RGBClass const colors[5] = {RGBClass(230, 149, 48), RGBClass(165, 56, 0), RGBClass(137, 24, 0), RGBClass(125, 0, 0), RGBClass(52, 4, 0)};
-	return(DSurface::Build_Hicolor_Pixel(colors[std::clamp(shade, 0, 4)]));
-}
-
-
 static double Smooth(double t)
 {
 	t = std::clamp(t, 0.0, 1.0);
@@ -3761,86 +3754,262 @@ static double Smooth(double t)
 }
 
 
-static void Plot(Rect const & cliprect, int x, int y, int color)
-{
-	LogicalSurface->Draw_Line(cliprect, Point2D(x, y), Point2D(x, y), color);
-}
+// Flesh ramp taken from the monster's own art, dark to light.
+static RGBClass const Flesh[8] = {
+	RGBClass(36, 2, 0), RGBClass(60, 6, 0), RGBClass(88, 14, 4), RGBClass(115, 24, 16),
+	RGBClass(139, 28, 6), RGBClass(164, 52, 6), RGBClass(196, 92, 30), RGBClass(232, 150, 60)
+};
 
 
-// Draws a tentacle as a thick arched curve from the root to the tip.
-static void Draw_Tentacle(Rect const & cliprect, double rx, double ry, double tx, double ty)
+// Ramp color for a light level, dithered between neighbors so the curve shades like the game's art.
+static RGBClass Flesh_Color(double light, int x, int y)
 {
-	double const cx = (rx + tx) / 2;
-	double const cy = (ry + ty) / 2 - 10;
-	int const steps = 16;
-	double px = rx;
-	double py = ry;
-	for (int step = 1; step <= steps; step++) {
-		double const t = double(step) / steps;
-		double const x = (1 - t) * (1 - t) * rx + 2 * (1 - t) * t * cx + t * t * tx;
-		double const y = (1 - t) * (1 - t) * ry + 2 * (1 - t) * t * cy + t * t * ty;
-		int const width = step < steps - 3 ? 2 : 1;
-		for (int offset = -width - 1; offset <= width; offset++) {
-			int const shade = offset == -width - 1 || offset == width ? 4 : offset < 0 ? 1 : 2;
-			LogicalSurface->Draw_Line(cliprect, Point2D(int(px), int(py) + offset), Point2D(int(x), int(y) + offset), Tentacle_Color(shade));
-		}
-		px = x;
-		py = y;
+	static int const bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+	double const v = std::clamp(light, 0.0, 0.999) * 7;
+	int index = int(v);
+	if (v - index > bayer[y & 3][x & 3] / 16.0) {
+		index++;
 	}
+	return(Flesh[std::min(index, 7)]);
 }
 
 
-// Draws a cocoon as a coiled capsule standing on its base and tilted by the angle toward the ground direction.
-static void Draw_Cocoon(Rect const & cliprect, double bx, double by, double length, double radius, double tilt, double gx, double gy, int phase)
+// A locked view of the screen within the tactical clip, addressed in tactical pixels.
+class TentacleCanvas
 {
-	if (length < 1) {
+public:
+	TentacleCanvas(Rect const & cliprect) : Clip(cliprect)
+	{
+		Area = Intersect(cliprect, LogicalSurface->Get_Rect());
+		if (Area.Is_Valid() && LogicalSurface->Bytes_Per_Pixel() == 2) {
+			Bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+			Stride = LogicalSurface->Stride();
+		}
+	}
+	~TentacleCanvas()
+	{
+		if (Bits != nullptr) {
+			LogicalSurface->Unlock();
+		}
+	}
+	unsigned short * At(int x, int y)
+	{
+		x += Clip.X;
+		y += Clip.Y;
+		if (Bits == nullptr || x < Area.X || y < Area.Y || x >= Area.X + Area.Width || y >= Area.Y + Area.Height) {
+			return(nullptr);
+		}
+		return((unsigned short *)(Bits + y * Stride) + x);
+	}
+	void Put(int x, int y, RGBClass const & rgb)
+	{
+		unsigned short * pixel = At(x, y);
+		if (pixel != nullptr) {
+			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(rgb);
+		}
+	}
+	void Darken(int x, int y)
+	{
+		unsigned short * pixel = At(x, y);
+		if (pixel != nullptr) {
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(*pixel);
+			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(RGBClass((unsigned char)(rgb.Get_Red() * 55 / 100), (unsigned char)(rgb.Get_Green() * 55 / 100), (unsigned char)(rgb.Get_Blue() * 55 / 100)));
+		}
+	}
+
+private:
+	Rect Clip;
+	Rect Area;
+	unsigned char * Bits = nullptr;
+	int Stride = 0;
+};
+
+
+// A point along a tube: where it is drawn, the ground under it, and its radius there.
+struct TubePoint
+{
+	double X;
+	double Y;
+	double GroundY;
+	double Radius;
+};
+
+
+// Draws a ringed tube of flesh through the points: shaded as a cylinder lit from above, with a dark rim,
+// grooves between the rings and, if wanted, a shadow on the ground below it.
+static void Draw_Tube(TentacleCanvas & canvas, std::vector<TubePoint> const & points, bool shadow, double phase)
+{
+	if (points.size() < 2) {
 		return;
 	}
-	double const ax = std::sin(tilt) * gx;
-	double const ay = -std::cos(tilt) + std::sin(tilt) * gy;
-	double const alen = std::max(0.01, std::hypot(ax, ay));
-	double const nx = ax / alen;
-	double const ny = ay / alen;
-	double const L = length * alen;
-	int const reach = int(L + radius + 3);
-	for (int y = int(by) - reach; y <= int(by) + reach; y++) {
-		for (int x = int(bx) - reach; x <= int(bx) + reach; x++) {
-			double const rx = x + 0.5 - bx;
-			double const ry = y + 0.5 - by;
-			double const along = rx * nx + ry * ny;
-			double const across = (rx * -ny + ry * nx) / radius;
-			if (along < -radius * 0.5 || along > L) {
-				continue;
-			}
-			double const cap0 = std::min(radius * 0.6, L / 2);
-			double const cap1 = std::min(radius * 0.9, L / 2);
-			double profile = 1.0;
-			if (along < cap0) {
-				double const q = (cap0 - along) / (cap0 + radius * 0.5);
-				profile = std::sqrt(std::max(0.0, 1 - q * q));
-			} else if (along > L - cap1) {
-				double const q = (along - (L - cap1)) / std::max(0.01, cap1);
-				profile = std::sqrt(std::max(0.0, 1 - q * q));
-			}
-			double const coil = (along + across * radius * 0.8 + phase) / 3.2;
-			profile *= 0.9 + 0.1 * std::fabs(std::sin(3.14159265 * coil));
-			if (std::fabs(across) > profile) {
-				continue;
-			}
-			int shade;
-			if (std::fabs(across) > profile - 0.2) {
-				shade = 4;
-			} else {
-				shade = across < -0.35 ? 0 : across < 0.25 ? 1 : 2;
-				double const gap = coil - std::floor(coil);
-				if (gap < 0.22) {
-					shade = std::min(4, shade + 2);
-				} else if (gap < 0.4) {
-					shade = std::min(3, shade + 1);
+	double minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9, maxr = 0;
+	for (TubePoint const & point : points) {
+		minx = std::min(minx, point.X);
+		maxx = std::max(maxx, point.X);
+		miny = std::min(miny, std::min(point.Y, point.GroundY));
+		maxy = std::max(maxy, std::max(point.Y, point.GroundY));
+		maxr = std::max(maxr, point.Radius);
+	}
+	int const x0 = int(std::floor(minx - maxr - 2));
+	int const y0 = int(std::floor(miny - maxr - 2));
+	int const width = int(maxx - minx + maxr * 2 + 8);
+	int const height = int(maxy - miny + maxr * 2 + 8);
+	if (width <= 0 || height <= 0 || width * height > 200000) {
+		return;
+	}
+	int const count = width * height;
+	std::vector<float> best(count, 1e9f);
+	std::vector<float> along(count, 0.0f);
+	std::vector<float> side(count, 0.0f);
+	std::vector<unsigned char> shade(count, 0);
+	double total = 0;
+	std::vector<double> lengths(points.size(), 0.0);
+	for (std::size_t k = 1; k < points.size(); k++) {
+		total += std::hypot(points[k].X - points[k - 1].X, points[k].Y - points[k - 1].Y);
+		lengths[k] = total;
+	}
+	total = std::max(total, 1.0);
+	for (std::size_t k = 0; k + 1 < points.size(); k++) {
+		TubePoint const & a = points[k];
+		TubePoint const & b = points[k + 1];
+		double const dx = b.X - a.X;
+		double const dy = b.Y - a.Y;
+		double const len2 = std::max(dx * dx + dy * dy, 1e-6);
+		double const len = std::sqrt(len2);
+		// The normal that points up the screen, so the upper side of the tube is the lit one.
+		double nx = -dy / len;
+		double ny = dx / len;
+		if (ny > 0) {
+			nx = -nx;
+			ny = -ny;
+		}
+		double const r = std::max(a.Radius, b.Radius);
+		int const sx0 = std::max(0, int(std::min(a.X, b.X) - r - 1) - x0);
+		int const sx1 = std::min(width - 1, int(std::max(a.X, b.X) + r + 1) - x0);
+		int const sy0 = std::max(0, int(std::min(a.Y, b.Y) - r - 1) - y0);
+		int const sy1 = std::min(height - 1, int(std::max(a.Y, b.Y) + r + 1) - y0);
+		for (int y = sy0; y <= sy1; y++) {
+			for (int x = sx0; x <= sx1; x++) {
+				double const px = x + x0 + 0.5 - a.X;
+				double const py = y + y0 + 0.5 - a.Y;
+				double const u = std::clamp((px * dx + py * dy) / len2, 0.0, 1.0);
+				double const ex = px - dx * u;
+				double const ey = py - dy * u;
+				double const d2 = ex * ex + ey * ey;
+				double const t = (lengths[k] + len * u) / total;
+				double radius = a.Radius + (b.Radius - a.Radius) * u;
+				radius *= 0.88 + 0.12 * std::fabs(std::sin(t * total * 0.55 + phase));
+				int const cell = y * width + x;
+				if (d2 < radius * radius && d2 < best[cell]) {
+					best[cell] = (float)d2;
+					along[cell] = (float)t;
+					side[cell] = (float)((ex * nx + ey * ny) / std::max(radius, 0.6));
 				}
 			}
-			Plot(cliprect, x, y, Tentacle_Color(shade));
 		}
+		if (shadow) {
+			// The shadow falls a little to the lower right, as the game's sun casts it.
+			double const gay = a.GroundY + 1;
+			double const gby = b.GroundY + 1;
+			double const gdy = gby - gay;
+			double const glen2 = std::max(dx * dx + gdy * gdy, 1e-6);
+			int const gy0 = std::max(0, int(std::min(gay, gby) - r - 1) - y0);
+			int const gy1 = std::min(height - 1, int(std::max(gay, gby) + r + 1) - y0);
+			int const gx1 = std::min(width - 1, sx1 + 2);
+			for (int y = gy0; y <= gy1; y++) {
+				for (int x = sx0; x <= gx1; x++) {
+					double const px = x + x0 + 0.5 - a.X - 2;
+					double const py = y + y0 + 0.5 - gay;
+					double const u = std::clamp((px * dx + py * gdy) / glen2, 0.0, 1.0);
+					double const ex = px - dx * u;
+					double const ey = py - gdy * u;
+					double const radius = (a.Radius + (b.Radius - a.Radius) * u) * 0.8;
+					if (ex * ex + ey * ey < radius * radius) {
+						shade[y * width + x] = 1;
+					}
+				}
+			}
+		}
+	}
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int const cell = y * width + x;
+			int const sx = x + x0;
+			int const sy = y + y0;
+			if (best[cell] < 1e8f) {
+				double const n = std::clamp((double)side[cell], -1.0, 1.0);
+				double const nz = std::sqrt(std::max(0.0, 1 - n * n));
+				double const t = along[cell];
+				double light = 0.14 + 0.5 * nz + 0.28 * n - 0.15 * std::max(0.0, 0.15 - t) / 0.15;
+				if (n > 0.35 && n < 0.7) {
+					light += 0.22;
+				}
+				double ring = (t * total * 0.55 + phase) / 3.14159265;
+				if (ring - std::floor(ring) < 0.18) {
+					light -= 0.25;
+				}
+				if (std::fabs(n) > 0.78) {
+					light = n < 0 ? 0.0 : 0.12;
+				}
+				canvas.Put(sx, sy, Flesh_Color(light, sx, sy));
+			} else if (shade[cell]) {
+				canvas.Darken(sx, sy);
+			}
+		}
+	}
+}
+
+
+// Points of a tentacle that rises from the root in an arch and comes down onto the tip, thinning toward it.
+static std::vector<TubePoint> Tentacle_Points(double rx, double ry, double tx, double ty, double arch, double tip)
+{
+	std::vector<TubePoint> points;
+	int const steps = 24;
+	for (int step = 0; step <= steps; step++) {
+		double const t = double(step) / steps;
+		double const gx = rx + (tx - rx) * t;
+		double const gy = ry + (ty - ry) * t;
+		double const lift = arch * std::pow(std::sin(3.14159265 * t), 0.8) * (1 - 0.3 * t);
+		points.push_back({gx, gy - lift, gy, 3.4 + (tip - 3.4) * t});
+	}
+	return(points);
+}
+
+
+// Draws a tentacle from its root at the mouth to the tip on the ground.
+static void Draw_Tentacle(Rect const & cliprect, double rx, double ry, double tx, double ty, double tip = 1.2)
+{
+	TentacleCanvas canvas(cliprect);
+	double const reach = std::hypot(tx - rx, (ty - ry) * 2);
+	Draw_Tube(canvas, Tentacle_Points(rx, ry, tx, ty, std::min(9.0, reach / 5), tip), true, Frame * 0.15);
+}
+
+
+// Draws the tentacle's end coiled into a knot round a seized soldier. Each loop winds in turn as the share
+// grows from 0 to 1, and the knot shrinks to nothing as the scale falls.
+static void Draw_Knot(Rect const & cliprect, double cx, double cy, double share, double scale, int phase)
+{
+	if (scale <= 0.05) {
+		return;
+	}
+	static double const loops[4][3] = {{-3, 1, 0.0}, {2, -2, 1.3}, {1, 3, 2.6}, {-1, -4, 3.9}};
+	TentacleCanvas canvas(cliprect);
+	double const size = 6 * scale;
+	double const writhe = phase * 0.05;
+	for (int loop = 0; loop < 4; loop++) {
+		double const part = std::clamp(share * 4 - loop, 0.0, 1.0);
+		if (part <= 0) {
+			break;
+		}
+		std::vector<TubePoint> points;
+		int const steps = std::max(3, int(40 * part));
+		for (int step = 0; step <= steps; step++) {
+			double const th = loops[loop][2] + writhe + double(step) / 40 * 2 * 3.14159265 * 0.85;
+			double const x = cx + loops[loop][0] * scale + size * std::cos(th);
+			double const y = cy + loops[loop][1] * scale + size * 0.6 * std::sin(th) - 2 * scale;
+			points.push_back({x, y, y + 2 * scale, (2.3 - 0.3 * step / 40.0) * std::max(scale, 0.5)});
+		}
+		Draw_Tube(canvas, points, loop == 0, phase * 0.1);
 	}
 }
 
@@ -4596,34 +4765,26 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 			double const gy = dy / 2;
 
 			int const age = Frame - grab.Start;
-			double const height = 26;
-			double const radius = 7;
+			(void)gx;
+			(void)gy;
 			if (age < GRAB_REACH) {
 				double const t = Smooth(double(age) / GRAB_REACH);
 				Draw_Tentacle(cliprect, rootx, rooty, rootx + (fx - rootx) * t, rooty + (fy - rooty) * t);
-			} else if (age < GRAB_WRAP) {
-				Draw_Tentacle(cliprect, rootx, rooty, fx, fy);
-				double const t = double(age - GRAB_REACH) / (GRAB_WRAP - GRAB_REACH);
-				Draw_Cocoon(cliprect, fx, fy, (height + 3) * t, radius, 0, gx, gy, age);
+			} else if (age < GRAB_LAY) {
+				// The end coils round the soldier loop by loop, then holds it.
+				double const share = std::min(1.0, double(age - GRAB_REACH) / (GRAB_WRAP - GRAB_REACH));
+				Draw_Tentacle(cliprect, rootx, rooty, fx, fy, 2.0);
+				Draw_Knot(cliprect, fx, fy, share, 1.0, age);
 			} else {
-				double tilt = 0;
-				double bx = fx;
-				double by = fy;
-				double length = height + 3;
-				if (age < GRAB_LAY) {
-					tilt = Smooth(double(age - GRAB_WRAP) / (GRAB_LAY - GRAB_WRAP)) * 1.5708;
-				} else {
-					tilt = 1.5708;
-					double const t = Smooth(double(age - GRAB_LAY) / (GRAB_DRAG - GRAB_LAY));
-					bx = fx + (lipx - fx) * t;
-					by = fy + (lipy - fy) * t;
-					if (age >= GRAB_DRAG) {
-						length *= 1 - std::clamp(double(age - GRAB_DRAG) / (GRAB_END - GRAB_DRAG), 0.0, 1.0);
-					}
+				double const t = Smooth(double(age - GRAB_LAY) / (GRAB_DRAG - GRAB_LAY));
+				double const bx = fx + (lipx - fx) * t;
+				double const by = fy + (lipy - fy) * t;
+				double scale = 1.0;
+				if (age >= GRAB_DRAG) {
+					scale = 1 - std::clamp(double(age - GRAB_DRAG) / (GRAB_END - GRAB_DRAG), 0.0, 1.0);
 				}
-				Draw_Tentacle(cliprect, rootx, rooty, bx, by);
-				// The cocoon lies with its feet toward the mouth and its head away from it.
-				Draw_Cocoon(cliprect, bx, by, length, radius, tilt, gx, gy, age);
+				Draw_Tentacle(cliprect, rootx, rooty, bx, by, 2.2);
+				Draw_Knot(cliprect, bx, by, 1.0, scale, age);
 			}
 		}
 		for (VeinholeCrush const & crush : data->Crushes) {
