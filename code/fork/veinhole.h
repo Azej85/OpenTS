@@ -97,6 +97,10 @@ bool Veinhole_Vein_Under(CellClass const & cell);
 // and the veins of a monster of the last level show red pieces.
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect);
 
+// Pits left by dead monsters: drawn on the ground under the objects, and the veins in them are not drawn.
+void Veinhole_Draw_Pits(Rect const & cliprect);
+bool Veinhole_In_Pit(Cell const & cell);
+
 // Color scheme for the crystals of a cell that is turning red under veins of the last level.
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original);
 

@@ -187,8 +187,9 @@ struct VeinholeData
 	int NextFeed = 0;
 	int NextHeal = 0;
 
-	// Frame until which an electromagnetic pulse keeps the monster closed.
+	// Frame until which an electromagnetic pulse keeps the monster closed, and for how many frames it was closed.
 	int ClosedUntil = 0;
+	int ClosedFrames = 0;
 
 	// The cell the monster last ate from, the Tiberium it ate and the frame its colored veins fade out.
 	int FeedFrom = 0;
@@ -1241,6 +1242,7 @@ void Veinhole_EMP(VeinholeMonsterClass * monster, int duration)
 	int const frames = seconds > 0 ? seconds * TICKS_PER_SECOND : duration;
 	VeinholeData & data = Monsters().Fetch(monster);
 	data.ClosedUntil = std::max(data.ClosedUntil, Frame + frames);
+	data.ClosedFrames = data.ClosedUntil - Frame;
 	if (Rule->EMPulseSparkles != nullptr) {
 		AnimClass * sparks = new AnimClass(Rule->EMPulseSparkles, monster->Center_Coord(), 0, std::max(1, frames / 30));
 		(void)sparks;
@@ -1395,6 +1397,11 @@ static void Dirty_Feeding(void)
 {
 	Monsters().For_Each([](AbstractClass * object, VeinholeData & data) {
 		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
+		if (!monster->IsDead && Frame <= data.ClosedUntil + 1) {
+			Point2D c;
+			TacticalMap->Coord_To_Pixel(monster->Center_Coord(), c);
+			TacticalMap->Register_Dirty_Area(Rect(c.X - 84, c.Y - 76, 168, 120) - TacticalRect.Top_Left());
+		}
 		if (monster->IsDead || data.Fields.empty() || !Rules_For(Veinhole_Level(monster)).EatsTiberium) {
 			return;
 		}
@@ -1497,6 +1504,26 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 //---------------------------------------------------------------------------------------------
 // Crates left by killed monsters, keyed by cell.
 
+// Pits left where monsters died: the packed cell and the frame of death.
+static std::vector<std::pair<int, int>> & Pits(void)
+{
+	static std::vector<std::pair<int, int>> pits;
+	return(pits);
+}
+
+
+bool Veinhole_In_Pit(Cell const & cell)
+{
+	for (auto const & pit : Pits()) {
+		Cell const center = Unpack_Cell(pit.first);
+		if (abs(cell.X - center.X) <= 1 && abs(cell.Y - center.Y) <= 1) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
 static std::vector<std::pair<int, int>> & Crates(void)
 {
 	static std::vector<std::pair<int, int>> crates;
@@ -1554,6 +1581,7 @@ int Veinhole_Crate_Money(Cell const & cell)
 
 void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 {
+	Pits().push_back({Pack_Cell(monster->CellID), Frame});
 	Drop_Crate(monster);
 	VeinholeData * data = Monsters().Find(monster);
 	if (data != nullptr) {
@@ -1916,6 +1944,58 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 }
 
 
+// Turns the orange of the veins in a cell to the dry grey brown of withered veins.
+static void Wither_Vein(CellClass const & cell, Rect const & cliprect, VeinholeMonsterClass const * monster)
+{
+	// Right after death the veins are a dull dark orange; over half a minute they fade to grey brown.
+	int died = Frame;
+	for (auto const & pit : Pits()) {
+		if (pit.first == Pack_Cell(monster->CellID)) {
+			died = pit.second;
+		}
+	}
+	double const fade = std::clamp((Frame - died) / double(TICKS_PER_SECOND * 30), 0.0, 1.0);
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		return;
+	}
+	center += TacticalRect.Top_Left();
+	Rect area = Intersect(Intersect(Rect(center.X - 25, center.Y - 13, 50, 26), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = area.Y; y < area.Y + area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + y * stride);
+		for (int x = area.X; x < area.X + area.Width; x++) {
+			if (abs(x - center.X) / 24.0 + abs(y - center.Y) / 12.0 > 1.0) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+			int const r = rgb.Get_Red();
+			int const g = rgb.Get_Green();
+			int const b = rgb.Get_Blue();
+			if (r < 90 || r - b < 50 || r < g + 20) {
+				continue;
+			}
+			int const shade = (r + g + b) / 3;
+			double const dr = r * 0.6 + 5;
+			double const dg = g * 0.75 + 5;
+			double const db = b * 0.5 + 25;
+			row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(
+				int(dr + (shade * 0.55 + 45 - dr) * fade),
+				int(dg + (shade * 0.5 + 40 - dg) * fade),
+				int(db + (shade * 0.42 + 32 - db) * fade));
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
@@ -1930,7 +2010,18 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			break;
 		}
 	}
+	VeinholeMonsterClass const * dead_owner = nullptr;
+	for (int i = 0; owner == nullptr && i < VeinholeMonsterClass::VeinholeMonsters.Count() && index >= 0 && index < Map_Cell_Count(); i++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+		if (monster->IsDead && monster->GrowthState != nullptr && monster->GrowthState[index]) {
+			dead_owner = monster;
+		}
+	}
+	if (owner == nullptr && dead_owner == nullptr) {
+		return;
+	}
 	if (owner == nullptr) {
+		Wither_Vein(cell, cliprect, dead_owner);
 		return;
 	}
 	VeinholeData const * data = Monsters().Find(owner);
@@ -1988,6 +2079,103 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 }
 
 
+void Veinhole_Draw_Pits(Rect const & cliprect)
+{
+	if (TacticalMap == nullptr || LogicalSurface == nullptr || Pits().empty() || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (auto const & pit : Pits()) {
+		Cell const cell = Unpack_Cell(pit.first);
+		Point2D center;
+		if (!TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), center)) {
+			continue;
+		}
+		center += TacticalRect.Top_Left();
+		Rect const area = Intersect(Intersect(Rect(center.X - 72, center.Y - 36, 144, 72), cliprect), LogicalSurface->Get_Rect());
+		if (!area.Is_Valid()) {
+			continue;
+		}
+		// An empty pit: dark soil, darkest in the middle, with a ragged edge and faint lines running to the middle.
+		for (int y = area.Y; y < area.Y + area.Height; y++) {
+			unsigned short * row = (unsigned short *)(bits + y * stride);
+			for (int x = area.X; x < area.X + area.Width; x++) {
+				int const dx = x - center.X;
+				int const dy = y - center.Y;
+				double const d = std::hypot(dx / 68.0, dy / 33.0);
+				if (d > 1.0) {
+					continue;
+				}
+				if (d > 0.78 && Hash_Fraction(7, dx, dy, pit.first) > (1.0 - d) * 4.5) {
+					continue;
+				}
+				double const angle = std::atan2(dy * 2.0, double(dx));
+				double const line = Hash_Fraction(8, int((angle + 3.2) * 9), 0, pit.first);
+				double const light = d + (line < 0.3 ? 0.12 : 0) + (Hash_Fraction(9, dx, dy, 0) - 0.5) * 0.12;
+				int const r = std::clamp(int(22 + 62 * light), 0, 255);
+				int const g = std::clamp(int(16 + 44 * light), 0, 255);
+				int const b = std::clamp(int(10 + 26 * light), 0, 255);
+				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(r, g, b);
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+}
+
+
+// A closed monster takes a bluish violet tint, and a bar above it shows how long it stays closed.
+static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * monster, VeinholeData const & data)
+{
+	if (Frame >= data.ClosedUntil || data.ClosedFrames <= 0) {
+		return;
+	}
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
+		return;
+	}
+	center += cliprect.Top_Left();
+	Rect const area = Intersect(Intersect(Rect(center.X - 80, center.Y - 60, 160, 100), cliprect), LogicalSurface->Get_Rect());
+	if (area.Is_Valid() && LogicalSurface->Bytes_Per_Pixel() == 2) {
+		unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+		if (bits != nullptr) {
+			int const stride = LogicalSurface->Stride();
+			for (int y = area.Y; y < area.Y + area.Height; y++) {
+				unsigned short * row = (unsigned short *)(bits + y * stride);
+				for (int x = area.X; x < area.X + area.Width; x++) {
+					double const d = std::hypot((x - center.X) / 78.0, (y - center.Y + 12) / 46.0);
+					if (d > 1.0) {
+						continue;
+					}
+					double const mix = 0.45 * (1 - d * d);
+					RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(
+						int(rgb.Get_Red() * (1 - mix) + 150 * mix),
+						int(rgb.Get_Green() * (1 - mix) + 110 * mix),
+						int(rgb.Get_Blue() * (1 - mix) + 235 * mix));
+				}
+			}
+			LogicalSurface->Unlock();
+		}
+	}
+	int const left = std::max(0, data.ClosedUntil - Frame);
+	int const width = 90;
+	int const filled = width * left / data.ClosedFrames;
+	Point2D const top(center.X - width / 2 - cliprect.X, center.Y - 66 - cliprect.Y);
+	for (int line = 0; line < 6; line++) {
+		LogicalSurface->Draw_Line(cliprect, top + Point2D(-1, line), top + Point2D(width, line), DSurface::Build_Hicolor_Pixel(28, 26, 40));
+	}
+	for (int line = 1; line < 5; line++) {
+		if (filled > 0) {
+			LogicalSurface->Draw_Line(cliprect, top + Point2D(0, line), top + Point2D(filled - 1, line), DSurface::Build_Hicolor_Pixel(line == 1 ? 190 : 150, line == 1 ? 180 : 140, 255));
+		}
+	}
+}
+
+
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
@@ -2007,6 +2195,7 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 			continue;
 		}
 		Draw_Feeding(cliprect, monster, *data);
+		Draw_Closed(cliprect, monster, *data);
 		Point2D center;
 		if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
 			continue;
@@ -2088,6 +2277,7 @@ static void Serialize_Pairs(SaveStreamClass & stream, std::vector<std::pair<int,
 void Veinhole_Serialize(SaveStreamClass & stream)
 {
 	Serialize_Pairs(stream, Crates());
+	Serialize_Pairs(stream, Pits());
 	{
 		std::vector<std::pair<int, int>> under(Under().begin(), Under().end());
 		Serialize_Pairs(stream, under);
@@ -2114,6 +2304,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		}
 		s.Serialize(data.NextGrab);
 		s.Serialize(data.ClosedUntil);
+		s.Serialize(data.ClosedFrames);
 		s.Serialize(data.FeedFrom);
 		s.Serialize(data.FeedType);
 		s.Serialize(data.FeedUntil);
