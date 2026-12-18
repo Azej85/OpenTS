@@ -5396,7 +5396,8 @@ bool CellClass::Can_Place_Veins(void)
 					if (adjacent.Land == LAND_WATER || adjacent.Land == LAND_ROCK || adjacent.Land == LAND_ICE || adjacent.Land == LAND_BEACH) {
 						return(false);
 					}
-					if (adjacent.Overlay != OVERLAY_NONE && !OverlayTypes[adjacent.Overlay]->IsVeins) {
+					if (adjacent.Overlay != OVERLAY_NONE && !OverlayTypes[adjacent.Overlay]->IsVeins &&
+						!(OverlayTypes[adjacent.Overlay]->IsTiberium && Veinhole_Veins_Touch_Tiberium())) {
 						return(false);
 					}
 				}
@@ -5506,6 +5507,10 @@ void CellClass::Place_Veins(void)
 					continue;
 				}
 				if (adjacent.Overlay != OVERLAY_VEINS && adjacent.Overlay != OVERLAY_NONE && OverlayTypes[adjacent.Overlay]->IsVeins) {
+					continue;
+				}
+				// Veins allowed next to Tiberium leave its crystals in place instead of drawing an edge over them.
+				if (adjacent.Overlay != OVERLAY_NONE && OverlayTypes[adjacent.Overlay]->IsTiberium) {
 					continue;
 				}
 

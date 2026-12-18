@@ -81,6 +81,9 @@ int Veinhole_Building_Light(BuildingClass const * building);
 // Cutting: a sonic wave or a firestorm wall clears the veins at a cell; they grow back while the monster lives.
 void Veinhole_Cut_Veins(Cell const & cell);
 
+// Whether Ext.VeinsTouchTiberium= lets veins grow on cells next to Tiberium.
+bool Veinhole_Veins_Touch_Tiberium(void);
+
 // Selling: a refinery takes the load of a vein harvester and pays Ext.VeinPrice= per load unit.
 bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass const * from);
 bool Veinhole_Sell_Veins(BuildingClass const * building, HouseClass * house, int amount);

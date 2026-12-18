@@ -104,6 +104,9 @@ struct VeinholeGeneral
 	// Veins hurt only vehicles with heavy armor when set.
 	bool VeinsHurtOnlyHeavy = false;
 
+	// Veins may grow on cells next to Tiberium when set; the original keeps one bare cell between them.
+	bool VeinsTouchTiberium = false;
+
 	// Frames between two bites of Tiberium.
 	int FeedRate = 45;
 
@@ -316,6 +319,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.RedSpreadTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedSpreadTime"), General.RedSpreadTime));
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
+	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
 }
 
@@ -440,6 +444,12 @@ static bool Is_Closed(VeinholeMonsterClass const * monster)
 {
 	VeinholeData const * data = Monsters().Find(monster);
 	return(data != nullptr && Frame < data->ClosedUntil);
+}
+
+
+bool Veinhole_Veins_Touch_Tiberium(void)
+{
+	return(General.VeinsTouchTiberium);
 }
 
 
