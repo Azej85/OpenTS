@@ -279,6 +279,12 @@ namespace
 					ok = monster->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true) == RESULT_DESTROYED;
 				}
 			}
+		} else if (what == "firestorm") {
+			// Switches the firestorm defense of the player's house on or off without a generator.
+			ok = PlayerPtr != NULL;
+			if (ok) {
+				PlayerPtr->FirestormDefenseActivated = arg(1) != "off";
+			}
 		} else if (what == "veinemp") {
 			// Hits the veinhole monster centered at cell X,Y with an electromagnetic pulse.
 			Cell const cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));

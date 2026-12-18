@@ -571,6 +571,9 @@ static void Promote(VeinholeMonsterClass * monster, VeinholeData & data)
 	}
 	Veinhole_Set_Level(monster, data.Level + 1);
 	DebugString("VEINHOLE %d,%d rose to level %d\n", monster->CellID.X, monster->CellID.Y, Veinhole_Level(monster));
+	if (PlayerPtr == NULL || !Map[monster->CellID].IsMapped[PlayerPtr]) {
+		return;
+	}
 	Session.Messages.Add_Message(NULL, 0, "Veinhole growth detected.", PlayerPtr != NULL ? PlayerPtr->Scheme : 0,
 		TextPrintType(TPF_6PT_GRAD | TPF_USE_GRAD_PAL | TPF_FULLSHADOW), 1200);
 	Submit_Radar_Event(RADAREVENT_ENEMY_SENSED, monster->CellID);
@@ -789,6 +792,8 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 		if (age >= GRAB_END) {
 			int const strength = soldier->Class->MaxStrength;
 			grab = VeinholeGrab();
+			// Counts the swallowed soldier as lost, so scores and mission triggers see its death.
+			soldier->Record_The_Kill(nullptr);
 			delete soldier;
 			int const full = Veinhole_Type(monster)->MaxStrength;
 			monster->Strength = std::min(full, monster->Strength + strength * General.KillHeal / 100);
@@ -979,6 +984,7 @@ static void Update_Red_Tiberium(void)
 		any = any || (!monster->IsDead && Veinhole_Level(monster) >= 3);
 	}
 	std::vector<std::pair<int, int>> & timers = Red_Timers();
+	std::unordered_map<int, int> const earlier(timers.begin(), timers.end());
 	std::vector<std::pair<int, int>> next;
 	if (any) {
 		Map.Reset_Iterator();
@@ -996,12 +1002,8 @@ static void Update_Red_Tiberium(void)
 			} else {
 				continue;
 			}
-			int time = ENTWINE_STEP;
-			for (auto const & entry : timers) {
-				if (entry.first == Pack(cell)) {
-					time += entry.second;
-				}
-			}
+			auto const found = earlier.find(Pack(cell));
+			int const time = ENTWINE_STEP + (found != earlier.end() ? found->second : 0);
 			if (time >= limit) {
 				Turn_Red(cell);
 			} else {
@@ -1080,7 +1082,7 @@ void Veinhole_Update_Buildings(void)
 	int const full = Entwine_Full();
 	for (int index = 0; index < Buildings.Count(); index++) {
 		BuildingClass * building = Buildings[index];
-		if (building->IsInLimbo || building->Strength <= 0 || building->Class->IsWall || building->Class->IsInvisibleInGame) {
+		if (building->IsInLimbo || building->Strength <= 0 || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame) {
 			continue;
 		}
 		int total = 0;
