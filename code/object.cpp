@@ -130,6 +130,7 @@
 #include "ambient.h"
 #include "tagtype.h"
 #include "tracker.h"
+#include "fork/veinhole.h"
 
 #include <algorithm>
 #include <cassert>
@@ -1628,6 +1629,7 @@ ResultType ObjectClass::Take_Damage(int & damage, int distance, WarheadTypeClass
 		*/
 		if (!forced) {
 			damage = Modify_Damage(damage, warhead, Class_Of()->Armor, distance);
+			damage = Veinhole_Damage_Bonus(this, damage, warhead, source);
 		}
 		if (damage == 0) return(RESULT_NONE);
 

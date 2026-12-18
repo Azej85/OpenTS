@@ -9,6 +9,7 @@
 
 #include "always.h"
 #include "fork/veinhole.h"
+#include "vein.h"
 
 #include "wave.h"
 
@@ -313,14 +314,25 @@ void WaveClass::Sonic_Damage(Coord const & coord)
 
 		bool isbridge = (cptr->IsUnderBridge && StartCoord.Z >= LEVEL_LEPTON_H * (cptr->Height + BRIDGE_CELL_HEIGHT));
 
+		// The monster is no occupier of its cell, so the wave would pass through it unharmed.
+		VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(cptr->CellID);
 		ObjectClass * obj = cptr->Cell_Occupier(isbridge);
 		while (obj != NULL) {
+			if (obj == monster) {
+				monster = NULL;
+			}
 			if (obj != Source) {
 				if (obj->IsActive && obj->IsDown && !obj->IsInLimbo && obj->Strength > 0) {
-					obj->Take_Damage(damage, 0, warhead, Source);
+					// Each object takes the full damage; Take_Damage rewrites the value it is handed.
+					int hit = damage;
+					obj->Take_Damage(hit, 0, warhead, Source);
 				}
 			}
 			obj = obj->Next;
+		}
+		if (monster != NULL && !monster->IsDead && monster->Strength > 0) {
+			int hit = damage;
+			monster->Take_Damage(hit, 0, warhead, Source);
 		}
 
 		if (cptr->Overlay != OVERLAY_NONE) {

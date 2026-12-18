@@ -358,6 +358,10 @@ namespace
 			}
 		} else if (what == "ion") {
 		IonStormClass::Ion_Storm_Begin(TICKS_PER_SECOND * std::atoi(arg(1).c_str()), TICKS_PER_SECOND * std::atoi(arg(2).c_str()));
+	} else if (what == "bolt") {
+		Cell const cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));
+		IonStormClass::Lightning_Bolt(cell);
+		DebugString("FTEST f=%d bolt %d,%d\n", frame, cell.X, cell.Y);
 	} else if (what == "super") {
 			SuperClass * found = NULL;
 			for (int i = 0; PlayerPtr != NULL && i < PlayerPtr->SuperWeapon.Count(); i++) {

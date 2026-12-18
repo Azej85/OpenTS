@@ -140,6 +140,13 @@ struct VeinholeGeneral
 	// Does a sonic wave shatter the Tiberium on its way as well as the veins?
 	bool SonicCrushTiberium = false;
 
+	// Percent of the damage a monster takes while its mouth is open, and the most of its full strength one ion storm bolt takes.
+	int OpenMouthDamage = 200;
+	int StormBoltShare = 25;
+
+	// Percent of the damage sonic weapons deal to anything made of Tiberium.
+	int SonicTiberiumDamage = 150;
+
 	// Frames between two self repairs of one percent of full strength; 0 turns self repair off.
 	int HealRate = 90;
 
@@ -370,6 +377,9 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.SiloBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeSiloBite"), General.SiloBite));
 	General.MaxShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeMaxShare"), General.MaxShare), 0, 100);
 	General.SonicCrushTiberium = ini.Get_Bool("General", FORK_INI_KEY("SonicCrushTiberium"), General.SonicCrushTiberium);
+	General.OpenMouthDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeOpenMouthDamage"), General.OpenMouthDamage), 0, 1000);
+	General.StormBoltShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeStormBoltShare"), General.StormBoltShare), 0, 100);
+	General.SonicTiberiumDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("SonicTiberiumDamage"), General.SonicTiberiumDamage), 0, 1000);
 	General.HealRate = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeHealRate"), General.HealRate));
 	General.KillHeal = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeKillHeal"), General.KillHeal), 0, 100);
 	General.TentacleRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRange"), General.TentacleRange), 0, 10);
@@ -4471,6 +4481,72 @@ void Veinhole_Tint_Turning(CellClass const & cell, Rect const & cliprect)
 /// <summary>
 /// Returns whether the unit fires a sonic wave and the cell holds veins, thin or solid, that the wave would cut.
 /// </summary>
+// Scales damage by a percent; the fraction left over counts as one more point by chance, so small hits keep the bonus.
+static int Scale_Damage(int damage, int percent)
+{
+	int const total = damage * percent;
+	int scaled = total / 100;
+	if (total % 100 > 0 && Random_Pick(0, 99) < total % 100) {
+		scaled++;
+	}
+	return(std::max(1, scaled));
+}
+
+
+static bool Fires_Sonic(TechnoClass const * techno, WarheadTypeClass const * warhead)
+{
+	if (techno == nullptr || warhead == nullptr) {
+		return(false);
+	}
+	for (int index = 0; index < 2; index++) {
+		WeaponTypeClass const * weapon = techno->Get_Class_Weapon_Data(index)->Weapon;
+		if (weapon != nullptr && weapon->IsSonic && weapon->WarheadPtr == warhead) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+static bool Is_Made_Of_Tiberium(ObjectClass const * object)
+{
+	switch (object->Fetch_RTTI()) {
+		case RTTI_VEINHOLEMONSTER:
+			return(true);
+		case RTTI_TERRAIN:
+			return(((TerrainClass const *)object)->Class->IsTiberiumSpawn);
+		case RTTI_INFANTRY:
+		case RTTI_UNIT:
+		case RTTI_AIRCRAFT:
+			return(Is_Tiberium_Unit((TechnoClass const *)object));
+		default:
+			return(false);
+	}
+}
+
+
+int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeClass const * warhead, TechnoClass const * source)
+{
+	if (damage <= 0 || target == nullptr) {
+		return(damage);
+	}
+	if (Fires_Sonic(source, warhead) && Is_Made_Of_Tiberium(target)) {
+		damage = Scale_Damage(damage, General.SonicTiberiumDamage);
+	}
+	if (target->Fetch_RTTI() == RTTI_VEINHOLEMONSTER) {
+		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)target;
+		// Mouth frames 8 to 11 show the throat; there the monster is soft.
+		if (!Is_Closed(monster) && monster->ShapeFrame >= 7) {
+			damage = Scale_Damage(damage, General.OpenMouthDamage);
+		}
+		if (warhead != nullptr && warhead == Rule->IonStormWarhead && General.StormBoltShare > 0) {
+			damage = std::min(damage, std::max(1, Veinhole_Type(monster)->MaxStrength * General.StormBoltShare / 100));
+		}
+	}
+	return(damage);
+}
+
+
 bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell)
 {
 	if (techno == NULL || techno->Get_Class_Weapon_Data(0)->Weapon == NULL || !techno->Get_Class_Weapon_Data(0)->Weapon->IsSonic) {

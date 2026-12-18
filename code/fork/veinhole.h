@@ -33,6 +33,8 @@ class Coord;
 class ObjectTypeClass;
 class SaveStreamClass;
 class TechnoClass;
+class ObjectClass;
+class WarheadTypeClass;
 class VeinholeMonsterClass;
 
 
@@ -72,6 +74,8 @@ void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength);
 void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage);
 // Units made of Tiberium are immune to veins in the original rules; a monster that absorbs them overrides that.
 bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim);
+// Sonic weapons hit anything made of Tiberium harder; an open mouth takes more; one ion storm bolt never fells a monster.
+int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeClass const * warhead, TechnoClass const * source);
 
 // Gas: returns true when the level replaces the original cloud from the mouth; the second level releases gas
 // under the units on its veins, the last level none. A dying monster of the last level fills its patch with gas.
