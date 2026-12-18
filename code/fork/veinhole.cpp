@@ -1281,6 +1281,7 @@ static void Update_Firestorm(void)
 		if (Map.In_Radar(cell) && (Map[cell].Overlay == OVERLAY_VEINS || Under().count(Pack_Cell(cell)) != 0)) {
 			Veinhole_Cut_Veins(cell);
 		}
+		// Whatever vein is left under the wall is charred through.
 		if (Map.In_Radar(cell)) {
 			std::pair<int, int> & own = Charred()[Pack_Cell(cell)];
 			own.first |= 1 << 4;
@@ -2151,22 +2152,26 @@ static void Char_Vein(CellClass const & cell, Rect const & cliprect, int walls, 
 			if (abs(dx) / 24.0 + abs(dy) / 12.0 > 1.0) {
 				continue;
 			}
-			double const heat = level * (0.55 + 0.45 * Char_Heat(walls, dx / 48.0 + dy / 24.0, dy / 24.0 - dx / 48.0));
+			bool const wall = (walls & (1 << 4)) != 0;
+			double const heat = wall ? level : level * Char_Heat(walls, dx / 48.0 + dy / 24.0, dy / 24.0 - dx / 48.0);
+			if (heat <= 0.02) {
+				continue;
+			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
 			int const red = rgb.Get_Red();
-			bool const vein = Is_Vein_Orange(rgb, true) || (red > 100 && red - rgb.Get_Blue() > 60 && red - rgb.Get_Green() > 25);
+			bool const vein = Is_Vein_Orange(rgb, true) || (wall && red > 100 && red - rgb.Get_Blue() > 60 && red - rgb.Get_Green() > 25);
 			if (!vein) {
 				continue;
 			}
 			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
 			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
 			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
-			if (Hash_Fraction(10, mx >> 2, my >> 2, 0) < 0.35 + 0.65 * heat) {
+			if (wall || Hash_Fraction(10, mx >> 2, my >> 2, 0) < heat * 1.3 - 0.15) {
 				int const coal = 18 + shade / 5 + int(Hash_Fraction(12, mx, my, 1) * 10);
 				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(coal + 4, coal + 1, coal);
 			} else {
-				int const scorch = 30 + shade / 4;
-				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(scorch + 12, scorch + 4, scorch);
+				double const dark = 1.0 - 0.55 * heat;
+				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(int(rgb.Get_Red() * dark), int(rgb.Get_Green() * dark * dark), int(rgb.Get_Blue() * dark * dark));
 			}
 		}
 	}
@@ -2174,12 +2179,8 @@ static void Char_Vein(CellClass const & cell, Rect const & cliprect, int walls, 
 }
 
 
-static void Tint_Vein(CellClass const & cell, Rect const & cliprect);
-
-
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
-	Tint_Vein(cell, cliprect);
 	if (TacticalMap != nullptr && LogicalSurface != nullptr && LogicalSurface->Bytes_Per_Pixel() == 2 && !Charred().empty()) {
 		auto const found = Charred().find(Pack_Cell(cell.CellID));
 		double const level = Char_Level(cell.CellID);
@@ -2187,11 +2188,6 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			Char_Vein(cell, cliprect, found->second.first, level);
 		}
 	}
-}
-
-
-static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
-{
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
 		return;
 	}
