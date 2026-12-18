@@ -165,6 +165,8 @@ struct VeinholeGeneral
 	// Tiberium that the veins of the last level turn fields into, and the seconds a cell takes next to such a
 	// vein and next to red Tiberium.
 	std::string RedTiberiumName;
+	// What a red cell adds to an infantry path, in cells; a cell next to red costs a sixth of it.
+	float RedPathCost = 30;
 	TiberiumType RedTiberium = TIBERIUM_NONE;
 	int RedTime = 60;
 	int RedSpreadTime = 20;
@@ -378,6 +380,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		}
 	}
 	General.VeinPrice = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinPrice"), General.VeinPrice));
+	General.RedPathCost = ini.Get_Float("General", FORK_INI_KEY("VeinholeRedPathCost"), General.RedPathCost);
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedTiberium"))) {
 		General.RedTiberiumName = ini.Get_String("General", FORK_INI_KEY("VeinholeRedTiberium"));
 		General.RedTiberium = TIBERIUM_NONE;
@@ -1366,6 +1369,56 @@ bool Veinhole_Poisons_All(TiberiumType type)
 bool Veinhole_Shuns_Tiberium(CellClass const & cell)
 {
 	return(Veinhole_Poisons_All(cell.Tiberium_Type_Here()));
+}
+
+
+float Veinhole_Path_Penalty(CellClass const & cell, FootClass const * foot)
+{
+	if (foot == nullptr || foot->What_Am_I() != RTTI_INFANTRY || Red_Tiberium() == TIBERIUM_NONE) {
+		return(0);
+	}
+	if (Veinhole_Shuns_Tiberium(cell)) {
+		return(General.RedPathCost);
+	}
+	// Soldiers keep a cell away from a red field, unless the shorter way is worth the risk.
+	for (int facing = FACING_FIRST; facing < FACING_COUNT; facing++) {
+		Cell const adjacent = ::Adjacent_Cell(cell.CellID, (FacingType)facing);
+		if (Map.In_Radar(adjacent) && Veinhole_Shuns_Tiberium(Map[adjacent])) {
+			return(General.RedPathCost / 6);
+		}
+	}
+	return(0);
+}
+
+
+bool Veinhole_Path_Blocks_Shortcut(CellClass const & cell, FootClass const * foot)
+{
+	return(foot != nullptr && foot->What_Am_I() == RTTI_INFANTRY && Veinhole_Shuns_Tiberium(cell));
+}
+
+
+bool Veinhole_Red_Between(Cell const & from, Cell const & to, FootClass const * foot)
+{
+	if (foot == nullptr || foot->What_Am_I() != RTTI_INFANTRY || Red_Tiberium() == TIBERIUM_NONE) {
+		return(false);
+	}
+	int const x1 = std::min(from.X, to.X) - 3;
+	int const x2 = std::max(from.X, to.X) + 3;
+	int const y1 = std::min(from.Y, to.Y) - 3;
+	int const y2 = std::max(from.Y, to.Y) + 3;
+	// Long walks keep the fast corridor search; red fields are avoided on the last stretch near them.
+	if (x2 - x1 > 64 || y2 - y1 > 64) {
+		return(false);
+	}
+	for (int y = y1; y <= y2; y++) {
+		for (int x = x1; x <= x2; x++) {
+			Cell const cell{short(x), short(y)};
+			if (Map.In_Radar(cell) && Veinhole_Shuns_Tiberium(Map[cell])) {
+				return(true);
+			}
+		}
+	}
+	return(false);
 }
 
 

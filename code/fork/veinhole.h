@@ -16,6 +16,7 @@
 class AbstractClass;
 class BuildingClass;
 class CellClass;
+class FootClass;
 class UnitClass;
 class ColorScheme;
 class HouseClass;
@@ -171,6 +172,12 @@ TiberiumType Veinhole_Tiberium_Onto_Vein(CellClass & cell, TiberiumType type);
 // Red Tiberium poisons every infantry, Tiberium-proof ones too, and harvesters do not seek it out.
 bool Veinhole_Poisons_All(TiberiumType type);
 bool Veinhole_Shuns_Tiberium(CellClass const & cell);
+// Extra path cost for a soldier stepping onto red Tiberium or next to it.
+float Veinhole_Path_Penalty(CellClass const & cell, FootClass const * foot);
+// Red Tiberium between a soldier and its goal: the path search may leave its corridor to walk around it.
+bool Veinhole_Red_Between(Cell const & from, Cell const & to, FootClass const * foot);
+// A shortcut a finished path takes may not lead a soldier over red Tiberium.
+bool Veinhole_Path_Blocks_Shortcut(CellClass const & cell, FootClass const * foot);
 
 // An electromagnetic pulse closes the monster for the time its level sets.
 void Veinhole_EMP(VeinholeMonsterClass * monster, int duration);

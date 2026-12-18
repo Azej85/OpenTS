@@ -30,6 +30,7 @@
 #include "unit.h"
 #include "unittype.h"
 #include "vector.h"
+#include "fork/veinhole.h"
 
 #include "tube.hh"
 
@@ -208,6 +209,8 @@ double AStarClass::Get_Movement_Cost(CellClass **from, CellClass **to, bool brid
 	if (to_cell->IsPredictedPath) {
 		cost = cost * 4.0f;
 	}
+
+	cost += Veinhole_Path_Penalty(*to_cell, foot);
 
 	if (bridge && IsAvoidBridges) {
 
@@ -1168,6 +1171,7 @@ int AStarClass::Try_Diagonal_Shortcut(FootClass * foot, FacingType * moves, unsi
 		while (!is_blocked && moves_remaining > 0) {
 			is_blocked = foot->Can_Enter_Cell(scan_cell_ptr, diagonal_direction, scan_height) != MOVE_OK
 			|| scan_cell_ptr->IsPredictedPath
+			|| Veinhole_Path_Blocks_Shortcut(*scan_cell_ptr, foot)
 			|| Map.Cell_Threat(diagonal_start_cell, *house) * threat_avoidance >= 1.0;
 
 			moves_remaining--;
@@ -1489,7 +1493,7 @@ bool AStarClass::Plot_Straight_Line(FacingType * moves, int move_count, Cell con
 					threats++;
 				}
 
-				blocked = foot->Can_Enter_Cell(cellptr, first_dir, height) != MOVE_OK || cellptr->IsPredictedPath || threats > 3 || (!fearless && threats > 0);
+				blocked = foot->Can_Enter_Cell(cellptr, first_dir, height) != MOVE_OK || cellptr->IsPredictedPath || Veinhole_Path_Blocks_Shortcut(*cellptr, foot) || threats > 3 || (!fearless && threats > 0);
 				count1--;
 
 				int step_height = cellptr->Height;
@@ -1513,7 +1517,7 @@ bool AStarClass::Plot_Straight_Line(FacingType * moves, int move_count, Cell con
 					threats++;
 				}
 
-				blocked = foot->Can_Enter_Cell(cellptr, second_dir, height) != MOVE_OK || cellptr->IsPredictedPath || threats > 3 || (!fearless && threats > 0);
+				blocked = foot->Can_Enter_Cell(cellptr, second_dir, height) != MOVE_OK || cellptr->IsPredictedPath || Veinhole_Path_Blocks_Shortcut(*cellptr, foot) || threats > 3 || (!fearless && threats > 0);
 				count2--;
 
 				int step_height = cellptr->Height;
@@ -1792,7 +1796,7 @@ PathStruct * AStarClass::Find_Path(Cell const & from, Cell const & to, FootClass
 		/// Hierarchical search isn't possible if cells are not inside the playable map
 		with_hs = false;
 	} else {
-		with_hs = true;
+		with_hs = !Veinhole_Red_Between(from, to, foot);
 	}
 
 	if (from_zone != to_zone) {
