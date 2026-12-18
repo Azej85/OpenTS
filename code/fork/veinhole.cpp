@@ -2185,18 +2185,76 @@ static void Char_Vein(CellClass const & cell, Rect const & cliprect, int walls, 
 }
 
 
-// Smooth noise 0..1 over map pixels: hashed corners of a grid of the given size, blended in between.
-static double Smooth_Noise(int seed, int mx, int my, int size)
+// One piece of a red strand of the last level: from one point to the next in cell units, narrowing on the way.
+struct GlowSegment {
+	double X1, Y1, X2, Y2, Width1, Width2;
+};
+
+
+// Grows a strand from a point: it winds a little at every step and now and then forks into a thinner branch.
+static void Grow_Strand(std::vector<GlowSegment> & segments, int seed, int & draw, double x, double y, double angle, double width, int steps, int depth)
 {
-	int const gx = (int)std::floor(double(mx) / size);
-	int const gy = (int)std::floor(double(my) / size);
-	double const fx = double(mx) / size - gx;
-	double const fy = double(my) / size - gy;
-	double const sx = fx * fx * (3 - 2 * fx);
-	double const sy = fy * fy * (3 - 2 * fy);
-	double const top = Hash_Fraction(seed, gx, gy, 0) * (1 - sx) + Hash_Fraction(seed, gx + 1, gy, 0) * sx;
-	double const bottom = Hash_Fraction(seed, gx, gy + 1, 0) * (1 - sx) + Hash_Fraction(seed, gx + 1, gy + 1, 0) * sx;
-	return(top * (1 - sy) + bottom * sy);
+	for (int step = 0; step < steps; step++) {
+		angle += (Hash_Fraction(seed, draw++, 1, 0) - 0.5) * 1.1;
+		double const length = 0.32 + Hash_Fraction(seed, draw++, 2, 0) * 0.18;
+		double const nx = x + std::cos(angle) * length;
+		double const ny = y + std::sin(angle) * length;
+		double const next = width * 0.86;
+		segments.push_back({x, y, nx, ny, width, next});
+		if (depth < 2 && step > 0 && Hash_Fraction(seed, draw++, 3, 0) < 0.28) {
+			double const side = Hash_Fraction(seed, draw++, 4, 0) < 0.5 ? -1.0 : 1.0;
+			Grow_Strand(segments, seed, draw, nx, ny, angle + side * (0.6 + Hash_Fraction(seed, draw++, 5, 0) * 0.5), next * 0.75, steps - step - 1, depth + 1);
+		}
+		x = nx;
+		y = ny;
+		width = next;
+	}
+}
+
+
+// The strands of a monster, the same every time for the same cell.
+static std::vector<GlowSegment> const & Glow_Strands(Cell const & cell)
+{
+	static std::unordered_map<int, std::vector<GlowSegment>> strands;
+	int const packed = Pack_Cell(cell);
+	auto found = strands.find(packed);
+	if (found != strands.end()) {
+		return(found->second);
+	}
+	std::vector<GlowSegment> & segments = strands[packed];
+	int draw = 0;
+	int const count = 6 + int(Hash_Fraction(packed, draw++, 6, 0) * 3);
+	double const base = Hash_Fraction(packed, draw++, 7, 0) * 6.2832;
+	for (int strand = 0; strand < count; strand++) {
+		double const angle = base + strand * 6.2832 / count + (Hash_Fraction(packed, draw++, 8, 0) - 0.5) * 0.7;
+		int const steps = 5 + int(Hash_Fraction(packed, draw++, 9, 0) * 4);
+		Grow_Strand(segments, packed, draw, std::cos(angle) * 0.5, std::sin(angle) * 0.5, angle, 0.45, steps, 0);
+	}
+	return(segments);
+}
+
+
+// The red of the last level spreads like veins over the veins: a small core at the mouth and winding strands that
+// branch out in every direction and thin away, each with a soft glow around it.
+static double Glow_Zone(Cell const & monster, double gx, double gy)
+{
+	double zone = std::clamp((1.3 - std::sqrt(gx * gx + gy * gy)) / 0.7, 0.0, 1.0);
+	for (GlowSegment const & segment : Glow_Strands(monster)) {
+		double const vx = segment.X2 - segment.X1;
+		double const vy = segment.Y2 - segment.Y1;
+		double const reach = std::max(segment.Width1, segment.Width2) * 2.2;
+		if (gx < std::min(segment.X1, segment.X2) - reach || gx > std::max(segment.X1, segment.X2) + reach ||
+			gy < std::min(segment.Y1, segment.Y2) - reach || gy > std::max(segment.Y1, segment.Y2) + reach) {
+			continue;
+		}
+		double const t = std::clamp(((gx - segment.X1) * vx + (gy - segment.Y1) * vy) / (vx * vx + vy * vy), 0.0, 1.0);
+		double const distance = std::hypot(gx - (segment.X1 + t * vx), gy - (segment.Y1 + t * vy));
+		double const width = segment.Width1 + (segment.Width2 - segment.Width1) * t;
+		double const strand = std::clamp((width - distance) / (width * 0.7), 0.0, 1.0);
+		double const halo = 0.35 * std::clamp((width * 2.2 - distance) / (width * 1.5), 0.0, 1.0);
+		zone = std::max(zone, std::max(strand, halo));
+	}
+	return(zone);
 }
 
 
@@ -2310,9 +2368,7 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			if (glow != nullptr) {
 				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
-				// A round zone with a ragged edge that wanders in and out, so it never shows the square of the cells.
-				double const edge = 3.5 + 1.7 * (Smooth_Noise(21, mx, my, 44) - 0.5) + 0.7 * (Smooth_Noise(22, mx, my, 15) - 0.5);
-				zone = std::clamp((edge - std::sqrt(gx * gx + gy * gy)) / 1.1, 0.0, 1.0);
+				zone = Glow_Zone(glow->CellID, gx, gy);
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && Veinhole_Level(hole) == 2)) {
 				// A red haze over the bare ground of the zone, in fine dark red grains.
@@ -2323,10 +2379,10 @@ void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				if (zone <= 0 || lit < 28 || lit > 150 || std::max({r, g, b}) - std::min({r, g, b}) > 60) {
 					continue;
 				}
-				if (Hash_Fraction(7, mx, my, 0) < 0.3 * zone) {
+				if (Hash_Fraction(7, mx, my, 0) < 0.5 * zone) {
 					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 70 + lit), lit / 3, lit / 4);
 				} else {
-					double const a = 0.24 * zone;
+					double const a = 0.45 * zone;
 					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (170 - r) * a), int(g * (1 - a)), int(b * (1 - a)));
 				}
 				continue;
