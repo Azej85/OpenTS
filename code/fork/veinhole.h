@@ -27,6 +27,7 @@ class TechnoTypeClass;
 class ShapeSet;
 class CCINIClass;
 class Cell;
+class Coord;
 class ObjectTypeClass;
 class SaveStreamClass;
 class TechnoClass;
@@ -108,6 +109,11 @@ bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cel
 void Veinhole_Release_Cell(Cell const & cell);
 void Veinhole_Vein_Reduced(Cell const & cell);
 void Veinhole_Sonic_Clear(Cell const & cell);
+// A sonic wave from start to end cuts a straight scar: the veins and crystals of every cell in it are shattered.
+void Veinhole_Sonic_Scar(void const * wave, Coord const & start, Coord const & end);
+// Around drawing an overlay: keeps the pixels inside a scar and puts them back, so the overlay is cut along the scar.
+bool Veinhole_Scar_Cut_Begin(CellClass const & cell, Rect const & cliprect);
+void Veinhole_Scar_Cut_End(void);
 // Is any cell still showing the grit and dust of a sonic wave?
 bool Veinhole_Any_Crushed(void);
 // Draws the crushed veins of a cell on the ground, or with top its dust and shattering crystals over the overlays.

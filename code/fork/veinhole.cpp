@@ -2215,9 +2215,211 @@ static constexpr int CRUSH_TIME = TICKS_PER_SECOND * 20;
 static constexpr int CRUSH_DUST = TICKS_PER_SECOND * 6;
 
 
+// The straight scar a sonic wave leaves: the wave that cuts it, its line and the frame it last cut.
+struct ScarData {
+	void const * Wave;
+	Coord Start;
+	Coord End;
+	int Frame;
+};
+
+
+static std::vector<ScarData> & SonicScars(void)
+{
+	static std::vector<ScarData> scars;
+	return(scars);
+}
+
+
+// Half the width of a scar in pixels, and how far its ragged edge wanders.
+static constexpr double SCAR_HALF = 19.0;
+static constexpr double SCAR_RAG = 4.0;
+
+
+// A point of the map in flat map pixels, the same at any scroll.
+static void Map_Pixel(Coord const & coord, double & x, double & y)
+{
+	x = (coord.X - coord.Y) * double(ISO_TILE_PIXEL_W / 2) / CELL_LEPTON_W;
+	y = (coord.X + coord.Y) * double(ISO_TILE_PIXEL_H / 2) / CELL_LEPTON_H;
+}
+
+
+// How deep a map pixel lies inside a scar: above 0 inside, at most 1 on its line; the edge is ragged along its length.
+static double Scar_Depth(ScarData const & scar, double x, double y)
+{
+	double ax, ay, bx, by;
+	Map_Pixel(scar.Start, ax, ay);
+	Map_Pixel(scar.End, bx, by);
+	double const vx = bx - ax;
+	double const vy = by - ay;
+	double const length = std::max(1.0, std::hypot(vx, vy));
+	double const along = ((x - ax) * vx + (y - ay) * vy) / length;
+	if (along < -6 || along > length + 6) {
+		return(0);
+	}
+	double const side = ((x - ax) * vy - (y - ay) * vx) / length;
+	int const step = int(std::floor(along / 3.0));
+	double const t = along / 3.0 - step;
+	int const which = side < 0 ? 0 : 1;
+	double const rag = SCAR_RAG * (Hash_Fraction(57, step, which, 0) * (1 - t) + Hash_Fraction(57, step + 1, which, 0) * t);
+	double const edge = SCAR_HALF - rag;
+	return(std::abs(side) < edge ? 1.0 - std::abs(side) / edge : 0.0);
+}
+
+
+// The deepest an active scar reaches a map pixel.
+static double Scar_At(double x, double y)
+{
+	double depth = 0;
+	for (ScarData const & scar : SonicScars()) {
+		if (Frame - scar.Frame <= CRUSH_TIME) {
+			depth = std::max(depth, Scar_Depth(scar, x, y));
+		}
+	}
+	return(depth);
+}
+
+
+// The map pixel of the middle of a cell, where a view puts the cell's coordinate.
+static void Cell_Map_Pixel(Cell const & cell, double & x, double & y)
+{
+	Map_Pixel(Coord(cell, 0), x, y);
+}
+
+
+void Veinhole_Sonic_Scar(void const * wave, Coord const & start, Coord const & end)
+{
+	ScarData * scar = nullptr;
+	for (ScarData & each : SonicScars()) {
+		if (each.Wave == wave && each.Start.X == start.X && each.Start.Y == start.Y && Frame - each.Frame <= 2) {
+			scar = &each;
+		}
+	}
+	if (scar == nullptr) {
+		SonicScars().push_back({wave, start, end, Frame});
+		scar = &SonicScars().back();
+		DebugString("VEINHOLE scar %d,%d -> %d,%d\n", start.As_Cell().X, start.As_Cell().Y, end.As_Cell().X, end.As_Cell().Y);
+	}
+	scar->End = end;
+	scar->Frame = Frame;
+	// Every cell whose middle lies in the scar is shattered, so the scar is cut clean along its line.
+	Cell const a = start.As_Cell();
+	Cell const b = end.As_Cell();
+	for (int y = std::min(a.Y, b.Y) - 2; y <= std::max(a.Y, b.Y) + 2; y++) {
+		for (int x = std::min(a.X, b.X) - 2; x <= std::max(a.X, b.X) + 2; x++) {
+			Cell const cell{short(x), short(y)};
+			double mx, my;
+			Cell_Map_Pixel(cell, mx, my);
+			if (Map.In_Radar(cell) && Scar_Depth(*scar, mx, my) > 0) {
+				Veinhole_Sonic_Clear(cell);
+			}
+		}
+	}
+}
+
+
+// Pixels kept while a cell is drawn, so the part inside a scar (or outside it) can be put back.
+static std::vector<std::pair<unsigned short *, unsigned short>> & Kept_Pixels(void)
+{
+	static std::vector<std::pair<unsigned short *, unsigned short>> kept;
+	return(kept);
+}
+
+
+// Keeps the pixels around a cell that a scar decides; inside picks those in the scar, otherwise those outside it.
+static bool Keep_Scar_Pixels(CellClass const & cell, Rect const & cliprect, bool inside)
+{
+	Kept_Pixels().clear();
+	if (SonicScars().empty() || TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return(false);
+	}
+	double cx, cy;
+	Cell_Map_Pixel(cell.CellID, cx, cy);
+	bool nearby = false;
+	for (ScarData const & scar : SonicScars()) {
+		double ax, ay, bx, by;
+		Map_Pixel(scar.Start, ax, ay);
+		Map_Pixel(scar.End, bx, by);
+		double const vx = bx - ax;
+		double const vy = by - ay;
+		double const length = std::max(1.0, std::hypot(vx, vy));
+		double const along = ((cx - ax) * vx + (cy - ay) * vy) / length;
+		double const side = std::abs(((cx - ax) * vy - (cy - ay) * vx) / length);
+		nearby = nearby || (Frame - scar.Frame <= CRUSH_TIME && along > -60 && along < length + 60 && side < SCAR_HALF + 60);
+	}
+	if (!nearby) {
+		return(false);
+	}
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		return(false);
+	}
+	center += TacticalRect.Top_Left();
+	Rect const area = Intersect(Intersect(Rect(center.X - 50, center.Y - 64, 100, 100), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return(false);
+	}
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return(false);
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = area.Y; y < area.Y + area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + y * stride);
+		for (int x = area.X; x < area.X + area.Width; x++) {
+			bool const in = Scar_At(cx + (x - center.X), cy + (y - center.Y)) > 0;
+			if (in == inside) {
+				Kept_Pixels().push_back({row + x, row[x]});
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+	return(!Kept_Pixels().empty());
+}
+
+
+static void Restore_Kept_Pixels(void)
+{
+	if (Kept_Pixels().empty() || LogicalSurface->Lock(Point2D(0, 0)) == nullptr) {
+		return;
+	}
+	for (auto const & entry : Kept_Pixels()) {
+		*entry.first = entry.second;
+	}
+	LogicalSurface->Unlock();
+	Kept_Pixels().clear();
+}
+
+
+bool Veinhole_Scar_Cut_Begin(CellClass const & cell, Rect const & cliprect)
+{
+	return(Keep_Scar_Pixels(cell, cliprect, true));
+}
+
+
+void Veinhole_Scar_Cut_End(void)
+{
+	Restore_Kept_Pixels();
+}
+
+
 void Veinhole_Sonic_Clear(Cell const & cell)
 {
 	CellClass & cellptr = Map[cell];
+	// A wave shatters only the cells of its straight scar, so the cleared ground runs along the shot.
+	bool scarred = false;
+	bool active = false;
+	double mx, my;
+	Cell_Map_Pixel(cell, mx, my);
+	for (ScarData const & scar : SonicScars()) {
+		if (scar.Frame == Frame) {
+			active = true;
+			scarred = scarred || Scar_Depth(scar, mx, my) > 0;
+		}
+	}
+	if (active && !scarred) {
+		return;
+	}
 	bool const veins = cellptr.Overlay == OVERLAY_VEINS || Under().count(Pack_Cell(cell)) != 0;
 	TiberiumType const type = cellptr.Tiberium_Type_Here();
 	bool const crystals = General.SonicCrushTiberium && type != TIBERIUM_NONE;
@@ -2272,7 +2474,11 @@ void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect 
 		bool const thin = cell.Overlay == OVERLAY_VEINS && cell.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN;
 		if (crush.Veins && CrushShape != nullptr && (cell.Overlay == OVERLAY_NONE || thin)) {
 			int const stage = std::min(3, age * 4 / CRUSH_TIME);
+			bool const clip = Keep_Scar_Pixels(cell, cliprect, false);
 			Draw_Shape(*LogicalSurface, *dirt, (ShapeSet const *)CrushShape, stage * 3 + (cell.CellID.X + cell.CellID.Y) % 3, point, cliprect, flat, 0, -2 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
+			if (clip) {
+				Restore_Kept_Pixels();
+			}
 		}
 		return;
 	}
@@ -2299,6 +2505,9 @@ void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect 
 
 static void Update_Crushed(void)
 {
+	SonicScars().erase(std::remove_if(SonicScars().begin(), SonicScars().end(), [](ScarData const & scar) {
+		return(Frame - scar.Frame > CRUSH_TIME + 1 || Frame < scar.Frame);
+	}), SonicScars().end());
 	for (auto entry = Crushed().begin(); entry != Crushed().end();) {
 		int const age = Frame - entry->second.Frame;
 		// Dust drifts every other frame; the settled grit fades a little every second.

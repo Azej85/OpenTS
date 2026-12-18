@@ -937,6 +937,7 @@ void WaveClass::AI(void)
 void WaveClass::Sonic_AI(void)
 {
 	Wave_Shape_AI();
+	Veinhole_Sonic_Scar(this, StartCoord, EndCoord);
 	for (int i = 0; i < AffectedCells.Count(); i++) {
 		Sonic_Damage(AffectedCells[i]->Cell_Coord());
 	}

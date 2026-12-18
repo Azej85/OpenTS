@@ -2360,6 +2360,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 			return;
 		}
 
+		bool const scar = Veinhole_Scar_Cut_Begin(*this, cliprect);
 		if (Ramp != RAMP_NONE) {
 			ShapeDepthShapeClass slopedepth(SlopeZShapes[Ramp - 1], 0);
 			Draw_Shape(*LogicalSurface, *scheme->Converter, tibshape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, NORMAL_LIGHT, SlopeZShapes[Ramp - 1] != NULL ? &slopedepth : NULL);
@@ -2367,6 +2368,9 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 			Draw_Shape(*LogicalSurface, *scheme->Converter, tibshape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, NORMAL_LIGHT);
 		}
 		Veinhole_Tint_Turning(*this, cliprect);
+		if (scar) {
+			Veinhole_Scar_Cut_End();
+		}
 	} else if (otype->IsWall) {
 		Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_90DEG, Brightness);
 	} else if (otype->HeapID == OVERLAY_VEINS) {
@@ -2374,6 +2378,7 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 			return;
 		}
 		ConvertClass *drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
+		bool const scar = Veinhole_Scar_Cut_Begin(*this, cliprect);
 		if (Ramp != RAMP_NONE) {
 			ShapeDepthShapeClass slopedepth(SlopeZShapes[Ramp - 1], 0);
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness, SlopeZShapes[Ramp - 1] != NULL ? &slopedepth : NULL, Point2D(CELL_PIXEL_W, -2));
@@ -2381,6 +2386,9 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness);
 		}
 		Veinhole_Tint_Vein(*this, cliprect);
+		if (scar) {
+			Veinhole_Scar_Cut_End();
+		}
 	} else {
 		int offsetY = (otype->IsDrawFlat) ? 0 : CELL_PIXEL_W / -2;
 		if (otype->IsARock) {
