@@ -2374,9 +2374,6 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 	} else if (otype->IsWall) {
 		Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_90DEG, Brightness);
 	} else if (otype->HeapID == OVERLAY_VEINS) {
-		if (Veinhole_In_Pit(CellID)) {
-			return;
-		}
 		ConvertClass *drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
 		bool const scar = Veinhole_Scar_Cut_Begin(*this, cliprect);
 		if (Ramp != RAMP_NONE) {

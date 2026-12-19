@@ -3737,23 +3737,11 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 //---------------------------------------------------------------------------------------------
 // Crates left by killed monsters, keyed by cell.
 
-// Pits left where monsters died: the packed cell and the frame of death.
+// Where monsters died: the packed cell and the frame of death.
 static std::vector<std::pair<int, int>> & Pits(void)
 {
 	static std::vector<std::pair<int, int>> pits;
 	return(pits);
-}
-
-
-bool Veinhole_In_Pit(Cell const & cell)
-{
-	for (auto const & pit : Pits()) {
-		Cell const center = Unpack_Cell(pit.first);
-		if (abs(cell.X - center.X) <= 1 && abs(cell.Y - center.Y) <= 1) {
-			return(true);
-		}
-	}
-	return(false);
 }
 
 
@@ -3934,6 +3922,25 @@ static void Hand_Over_Veins(VeinholeMonsterClass * dead)
 
 void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 {
+	// The cells of the body keep living veins, also where the crater ground stops veins from growing.
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			Cell const cell = monster->CellID + Cell(x, y);
+			int const index = Map_Cell_Index(cell);
+			if (index < 0 || index >= Map_Cell_Count() || Map[cell].Cell_Object() != nullptr || Map[cell].Ramp > RAMP_SOUTH ||
+				(Map[cell].Overlay != OVERLAY_NONE && Map[cell].Overlay != OVERLAY_VEINS)) {
+				continue;
+			}
+			Map[cell].Overlay = OVERLAY_VEINS;
+			if (Map[cell].Ramp == RAMP_NONE) {
+				Map[cell].OverlayData = OVERLAYDATA_FIRST_SOLID_VEIN + abs(x + y * 3) % 3;
+			} else {
+				Map[cell].OverlayData = 2 * Map[cell].Ramp + abs(x + y) % 2 + OVERLAYDATA_FIRST_RAMP_VEIN;
+			}
+			Map[cell].Recalc_Attributes();
+			monster->GrowthState[index] = true;
+		}
+	}
 	Hand_Over_Veins(monster);
 	Pits().push_back({Pack_Cell(monster->CellID), Frame});
 	Drop_Crate(monster);
@@ -4457,22 +4464,55 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 static void Wither_Vein_Since(CellClass const & cell, Rect const & cliprect, int since);
 
 
-static void Wither_Vein(CellClass const & cell, Rect const & cliprect, VeinholeMonsterClass const * monster)
-{
-	int died = Frame;
-	for (auto const & pit : Pits()) {
-		if (pit.first == Pack_Cell(monster->CellID)) {
-			died = pit.second;
-		}
-	}
-	Wither_Vein_Since(cell, cliprect, died);
-}
+static void Wither_Vein_Fade(CellClass const & cell, Rect const & cliprect, double fade);
 
 
 // Right after the veins lose their monster they are a dull dark orange; over half a minute they fade to grey brown.
 static void Wither_Vein_Since(CellClass const & cell, Rect const & cliprect, int since)
 {
-	double const fade = std::clamp((Frame - since) / double(TICKS_PER_SECOND * 30), 0.0, 1.0);
+	Wither_Vein_Fade(cell, cliprect, std::clamp((Frame - since) / double(TICKS_PER_SECOND * 30), 0.0, 1.0));
+}
+
+
+// How far from its center the farthest vein a dead monster still has lies, worked out once a frame.
+static double Drying_Front(VeinholeMonsterClass const * dead)
+{
+	static std::map<VeinholeMonsterClass const *, std::pair<int, double>> fronts;
+	auto & entry = fronts[dead];
+	if (entry.first == Frame && Frame != 0) {
+		return(entry.second);
+	}
+	double front = 0;
+	int const reach = 30;
+	for (int y = -reach; y <= reach; y++) {
+		for (int x = -reach; x <= reach; x++) {
+			Cell const cell = dead->CellID + Cell(x, y);
+			int const index = Map_Cell_Index(cell);
+			if (index >= 0 && index < Map_Cell_Count() && dead->GrowthState[index] && Map[cell].Overlay == OVERLAY_VEINS) {
+				front = std::max(front, std::hypot(double(x), double(y)));
+			}
+		}
+	}
+	entry = {Frame, front};
+	return(front);
+}
+
+
+// The veins of a dead monster dry from the edge in: the outermost cells are withered, the ring inside them turns dull,
+// and the rest keeps its living look. Returns how withered the cell is, or a negative value when it is not.
+static double Drying(VeinholeMonsterClass const * dead, Cell const & cell)
+{
+	double const distance = std::hypot(double(cell.X - dead->CellID.X), double(cell.Y - dead->CellID.Y));
+	double const start = Drying_Front(dead) - 1.0;
+	if (distance < start) {
+		return(-1);
+	}
+	return(std::clamp(distance - start, 0.0, 1.0));
+}
+
+
+static void Wither_Vein_Fade(CellClass const & cell, Rect const & cliprect, double fade)
+{
 	Point2D center;
 	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
 		return;
@@ -4679,8 +4719,12 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 		return;
 	}
 	if (owner == nullptr && hole == nullptr) {
-		Wither_Vein(cell, cliprect, dead_owner);
-		return;
+		double const dry = Drying(dead_owner, cell.CellID);
+		if (dry >= 0) {
+			Wither_Vein_Fade(cell, cliprect, dry);
+			return;
+		}
+		owner = dead_owner;
 	}
 	if (owner == nullptr) {
 		owner = hole;
@@ -4890,55 +4934,12 @@ static void Draw_Soot(Rect const & cliprect)
 }
 
 
-void Veinhole_Draw_Pits(Rect const & cliprect)
+void Veinhole_Draw_Soot(Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
 	}
 	Draw_Soot(cliprect);
-	if (Pits().empty()) {
-		return;
-	}
-	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
-	if (bits == nullptr) {
-		return;
-	}
-	int const stride = LogicalSurface->Stride();
-	for (auto const & pit : Pits()) {
-		Cell const cell = Unpack_Cell(pit.first);
-		Point2D center;
-		if (!TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), center)) {
-			continue;
-		}
-		center += TacticalRect.Top_Left();
-		Rect const area = Intersect(Intersect(Rect(center.X - 72, center.Y - 36, 144, 72), cliprect), LogicalSurface->Get_Rect());
-		if (!area.Is_Valid()) {
-			continue;
-		}
-		// An empty pit: dark soil, darkest in the middle, with a ragged edge and faint lines running to the middle.
-		for (int y = area.Y; y < area.Y + area.Height; y++) {
-			unsigned short * row = (unsigned short *)(bits + y * stride);
-			for (int x = area.X; x < area.X + area.Width; x++) {
-				int const dx = x - center.X;
-				int const dy = y - center.Y;
-				double const d = std::hypot(dx / 68.0, dy / 33.0);
-				if (d > 1.0) {
-					continue;
-				}
-				if (d > 0.78 && Hash_Fraction(7, dx, dy, pit.first) > (1.0 - d) * 4.5) {
-					continue;
-				}
-				double const angle = std::atan2(dy * 2.0, double(dx));
-				double const line = Hash_Fraction(8, int((angle + 3.2) * 9), 0, pit.first);
-				double const light = d + (line < 0.3 ? 0.12 : 0) + (Hash_Fraction(9, dx, dy, 0) - 0.5) * 0.12;
-				int const r = std::clamp(int(22 + 62 * light), 0, 255);
-				int const g = std::clamp(int(16 + 44 * light), 0, 255);
-				int const b = std::clamp(int(10 + 26 * light), 0, 255);
-				row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(r, g, b);
-			}
-		}
-	}
-	LogicalSurface->Unlock();
 }
 
 

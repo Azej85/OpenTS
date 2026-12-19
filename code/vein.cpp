@@ -385,7 +385,7 @@ void VeinholeMonsterClass::AI(void)
 /// </summary>
 void VeinholeMonsterClass::Draw_All(void)
 {
-	Veinhole_Draw_Pits(TacticalRect);
+	Veinhole_Draw_Soot(TacticalRect);
 	for (int i = VeinholeMonsters.Count() - 1; i >= 0; i--) {
 		VeinholeMonsters[i]->Draw_It();
 	}
