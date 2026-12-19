@@ -3290,6 +3290,13 @@ static bool Cliff_Rock(int r, int g, int b)
 }
 
 
+// Vein pixels already on screen; a dirt cliff face is every other pixel of the wall.
+static bool Cliff_Vein_Color(int r, int g, int b)
+{
+	return(r > 120 && r - b > 80 && g < r);
+}
+
+
 // A small seeded generator, so that every redraw grows the same vines.
 struct CliffRandom
 {
@@ -3323,6 +3330,7 @@ class CliffWall
 		// Measures the wall over the screen columns from x0 to x1, whose lower edge line runs at the given height.
 		void Measure(int x0, int x1, int ex0, int ey0, int ex1, int ey1)
 		{
+			Dirt = false;
 			First = x0;
 			Foot.assign(x1 - x0 + 1, -1);
 			Height.assign(x1 - x0 + 1, 0);
@@ -3361,6 +3369,18 @@ class CliffWall
 			}
 		}
 
+		// Takes a dirt wall as tall as its drop in levels, since its brown face cannot be told from the ground by color.
+		void Measure_Dirt(int x0, int x1, int ex0, int ey0, int ex1, int ey1, int height)
+		{
+			Dirt = true;
+			First = x0;
+			Foot.assign(x1 - x0 + 1, -1);
+			Height.assign(x1 - x0 + 1, std::min(height, 60));
+			for (int x = x0; x <= x1; x++) {
+				Foot[x - x0] = ex1 == ex0 ? ey0 : ey0 + (ey1 - ey0) * (x - ex0) / (ex1 - ex0);
+			}
+		}
+
 		bool Has(int x) const { return(x >= First && x < First + (int)Foot.size() && Foot[x - First] >= 0); }
 		int Foot_At(int x) const { return(Foot[x - First]); }
 		int Height_At(int x) const { return(Height[x - First]); }
@@ -3371,6 +3391,9 @@ class CliffWall
 				return(false);
 			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(Original(x, y));
+			if (Dirt) {
+				return(!Cliff_Vein_Color(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()));
+			}
 			return(Cliff_Rock(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()));
 		}
 
@@ -3445,6 +3468,7 @@ class CliffWall
 		Rect Surface;
 		Rect Clip;
 		int First = 0;
+		bool Dirt = false;
 		std::vector<int> Foot;
 		std::vector<int> Height;
 		std::unordered_map<int, unsigned short> Changed;
@@ -3452,7 +3476,7 @@ class CliffWall
 
 
 // One vine from the foot up, with side branches; follows the makeup of the accepted mockup.
-static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, double length, int depth, std::vector<std::vector<std::pair<int, int>>> & vines)
+static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, double length, double reach, int depth, std::vector<std::vector<std::pair<int, int>>> & vines)
 {
 	std::vector<std::pair<int, int>> points;
 	double fx = x;
@@ -3462,7 +3486,7 @@ static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, do
 		turn = std::clamp(turn + random.Range(-0.4, 0.4), -1.3, 1.3);
 		fx += turn;
 		int const xi = int(std::lround(fx));
-		if (!wall.Has(xi) || y < wall.Foot_At(xi) - wall.Height_At(xi) / 2) {
+		if (!wall.Has(xi) || y < wall.Foot_At(xi) - wall.Height_At(xi) * reach) {
 			break;
 		}
 		points.push_back({xi, y});
@@ -3477,7 +3501,7 @@ static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, do
 	if (depth < 2) {
 		for (int j = 2; j < count - 2; j += 3) {
 			if (random.Next() < 0.35) {
-				Cliff_Vine(wall, random, points[j].first + (random.Next() < 0.5 ? -1 : 1), points[j].second, (count - j) * random.Range(0.4, 0.8), depth + 1, vines);
+				Cliff_Vine(wall, random, points[j].first + (random.Next() < 0.5 ? -1 : 1), points[j].second, (count - j) * random.Range(0.4, 0.8), reach, depth + 1, vines);
 			}
 		}
 	}
@@ -3485,9 +3509,10 @@ static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, do
 
 
 // Veins from below climb up to half of the wall: a low dark mass at the foot, and vines over the rock only.
-static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed)
+// A light growth, on a dirt cliff that may still be blown up, has no mass and only a few short, thin vines.
+static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, bool light)
 {
-	for (int x = x0; x <= x1; x++) {
+	for (int x = x0; x <= x1 && !light; x++) {
 		if (!wall.Has(x)) {
 			continue;
 		}
@@ -3502,9 +3527,10 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed)
 	}
 	CliffRandom random(seed);
 	std::vector<std::vector<std::pair<int, int>>> vines;
-	for (int x = x0 + random.Int(0, 3); x <= x1; x += random.Int(4, 7)) {
+	double const reach = light ? 0.42 : 0.5;
+	for (int x = x0 + random.Int(0, 3); x <= x1; x += light ? random.Int(8, 13) : random.Int(4, 7)) {
 		if (wall.Has(x)) {
-			Cliff_Vine(wall, random, x, wall.Foot_At(x), wall.Height_At(x) * 0.5 * random.Range(0.7, 1.0), 0, vines);
+			Cliff_Vine(wall, random, x, wall.Foot_At(x), wall.Height_At(x) * reach * random.Range(0.7, 1.0), reach, 0, vines);
 		}
 	}
 	for (auto const & points : vines) {
@@ -3517,7 +3543,7 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed)
 			}
 			double const t = double(i) / std::max(1, count);
 			unsigned char const * core = ((i + x) % 5 == 0 && t < 0.7) ? CLIFF_VEIN[CLIFF_VEINS - 1 - (x & 1)] : CLIFF_VEIN[std::clamp(int(CLIFF_VEINS * (0.6 - 0.2 * t)) + ((x + y) & 1), 0, CLIFF_VEINS - 1)];
-			int const width = t < 0.35 ? 2 : 1;
+			int const width = t < (light ? 0.3 : 0.35) ? 2 : 1;
 			for (int dx = 0; dx < width; dx++) {
 				wall.Paint(x + dx, y, core, 0.8, 0.4);
 			}
@@ -3530,9 +3556,9 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed)
 
 
 // Veins from above stop at the edge: a band along the top of the wall and short vines hanging a quarter down.
-static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed)
+static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed, bool light)
 {
-	for (int x = x0; x <= x1; x++) {
+	for (int x = x0; x <= x1 && !light; x++) {
 		if (!wall.Has(x)) {
 			continue;
 		}
@@ -3557,12 +3583,12 @@ static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed)
 		}
 	}
 	CliffRandom random(seed);
-	for (int x = x0 + random.Int(0, 3); x <= x1; x += random.Int(3, 6)) {
+	for (int x = x0 + random.Int(0, 3); x <= x1; x += light ? random.Int(9, 15) : random.Int(3, 6)) {
 		if (!wall.Has(x)) {
 			continue;
 		}
 		int const top = wall.Foot_At(x) - wall.Height_At(x);
-		double const length = wall.Height_At(x) * 0.25 * random.Range(0.5, 1.0);
+		double const length = wall.Height_At(x) * (light ? 0.18 : 0.25) * random.Range(0.5, 1.0);
 		double fx = x;
 		double turn = random.Range(-0.3, 0.3);
 		for (int j = 0; j < int(length); j++) {
@@ -3638,7 +3664,8 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 	center += TacticalRect.Top_Left();
 
 	// A foot cell shows the ground veins of its neighbors, but only where no rock stands, as the mockup did.
-	if (foot) {
+	// The rubble at the foot of a destroyable cliff is part of the cliff tile and keeps its look.
+	if (foot && !cell.Is_Tile_Destroyable_Cliff()) {
 		ShapeSet const * ground = (ShapeSet const *)OverlayTypes[OVERLAY_VEINS]->Get_Image_Data();
 		if (ground != nullptr) {
 			Rect const area = Intersect(Intersect(Rect(center.X - 26, center.Y - 14, 52, 28), cliprect), LogicalSurface->Get_Rect());
@@ -3693,13 +3720,19 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 			case 2: ex0 = center.X; ey0 = center.Y + 12 + low; ex1 = center.X + 24; ey1 = center.Y + low; break;
 			default: ex0 = center.X - 24; ey0 = center.Y + low; ex1 = center.X; ey1 = center.Y + 12 + low; break;
 		}
+		// A destroyable cliff keeps its own look; it only takes light growth until it is blown into a slope.
+		bool const dirt = cell.Is_Tile_Destroyable_Cliff() || Map[cell.CellID + other_cell[side]].Is_Tile_Destroyable_Cliff();
 		// Measured a little wider than the cell, so vines from next to it may lean over the border.
-		wall.Measure(ex0 - 6, ex1 + 6, ex0, ey0, ex1, ey1);
+		if (dirt) {
+			wall.Measure_Dirt(ex0 - 6, ex1 + 6, ex0, ey0, ex1, ey1, drops[side] * LEVEL_PIXEL_H_1);
+		} else {
+			wall.Measure(ex0 - 6, ex1 + 6, ex0, ey0, ex1, ey1);
+		}
 		unsigned int const seed = (unsigned int)(cell.CellID.X * 7919 + cell.CellID.Y * 104729 + side * 13);
 		if (side < 2) {
-			Cliff_Climb(wall, ex0, ex1, seed);
+			Cliff_Climb(wall, ex0, ex1, seed, dirt);
 		} else {
-			Cliff_Hang(wall, ex0, ex1, seed);
+			Cliff_Hang(wall, ex0, ex1, seed, dirt);
 		}
 	}
 	wall.Tidy();
