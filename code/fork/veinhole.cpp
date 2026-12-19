@@ -50,6 +50,8 @@
 #include "fork/fork.h"
 #include "fork/sidetable.h"
 #include "globals.h"
+#include "dialog.h"
+#include "scheme.h"
 #include "inline.h"
 #include "mixfile.h"
 #include "msglist.h"
@@ -7022,13 +7024,37 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 	int const width = 90;
 	int const filled = width * left / data.ClosedFrames;
 	Point2D const top(center.X - width / 2 - cliprect.X, center.Y - 66 - cliprect.Y);
+	// In the last ten seconds the bar turns orange and blinks, so the player sees the monster is about to wake.
+	bool const ending = left <= 10 * TICKS_PER_SECOND;
+	bool const lit = !ending || (Frame % 10) < 7;
 	for (int line = 0; line < 6; line++) {
 		LogicalSurface->Draw_Line(cliprect, top + Point2D(-1, line), top + Point2D(width, line), DSurface::Build_Hicolor_Pixel(28, 26, 40));
 	}
 	for (int line = 1; line < 5; line++) {
-		if (filled > 0) {
-			LogicalSurface->Draw_Line(cliprect, top + Point2D(0, line), top + Point2D(filled - 1, line), DSurface::Build_Hicolor_Pixel(line == 1 ? 190 : 150, line == 1 ? 180 : 140, 255));
+		if (filled > 0 && lit) {
+			int const color = ending
+				? DSurface::Build_Hicolor_Pixel(255, line == 1 ? 200 : 150, line == 1 ? 120 : 60)
+				: DSurface::Build_Hicolor_Pixel(line == 1 ? 190 : 150, line == 1 ? 180 : 140, 255);
+			LogicalSurface->Draw_Line(cliprect, top + Point2D(0, line), top + Point2D(filled - 1, line), color);
 		}
+	}
+	// Above the bar the word EMP and the seconds left.
+	static ColorScheme * const blue = Fetch_Scheme_By_Name("LightBlue");
+	static ColorScheme * const orange = Fetch_Scheme_By_Name("LightOrange") != nullptr ? Fetch_Scheme_By_Name("LightOrange") : Fetch_Scheme_By_Name("Yellow");
+	static ColorScheme * const black = Fetch_Scheme_By_Name("Black");
+	ColorScheme * const scheme = ending ? orange : blue;
+	if (scheme != nullptr) {
+		char text[16];
+		std::snprintf(text, sizeof(text), "EMP %d s", (left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND);
+		Point2D const at = top + Point2D(width / 2, -12);
+		// A dark outline keeps the words readable over the orange veins.
+		if (black != nullptr) {
+			static Point2D const around[] = { Point2D(-1, 0), Point2D(1, 0), Point2D(0, -1), Point2D(0, 1), Point2D(1, 1) };
+			for (Point2D const & offset : around) {
+				Fancy_Text_Print(text, *LogicalSurface, cliprect, at + offset, black, TBLACK, TextPrintType(TPF_6PT_GRAD | TPF_CENTER | TPF_NOSHADOW));
+			}
+		}
+		Fancy_Text_Print(text, *LogicalSurface, cliprect, at, scheme, TBLACK, TextPrintType(TPF_6PT_GRAD | TPF_CENTER | TPF_NOSHADOW));
 	}
 }
 
