@@ -2149,6 +2149,28 @@ bool Veinhole_Tree_Spreads_Red(Cell const & cell)
 
 
 static double Hash_Fraction(int a, int b, int c, int d);
+static RGBClass Feed_Ramp(ColorScheme const * scheme, int index);
+static bool Is_Vein_Orange(RGBClass const & rgb, bool mouth);
+
+
+// A third of the growth of the last level shows red, in the same small pieces as its veins on the ground.
+static bool Last_Level_Piece(int x, int y)
+{
+	return(Hash_Fraction(5, x >> 2, y >> 2, 0) < 0.3 && Hash_Fraction(6, x, y, 0) < 0.8);
+}
+
+
+static RGBClass Last_Level_Red(int red, int green, int blue)
+{
+	int const shade = (red + green + blue) / 3;
+	return(Feed_Ramp(nullptr, std::clamp(16 + int(std::lround((1 - std::min(255.0, shade * 1.7) / 255) * 15)), 16, 28)));
+}
+
+
+static bool Last_Level_Owner(VeinholeMonsterClass const * owner)
+{
+	return(owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 3);
+}
 
 // Pixels of terrain objects drawn in this frame. The veins painted afterwards on the cells behind them leave these
 // pixels alone, as the vein artwork itself would through the depth buffer.
@@ -2288,6 +2310,14 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 	if (percent <= 0 || body == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
 	}
+	bool last_level = false;
+	Cell const middle = building->Get_Cell();
+	for (int dy = -3; dy <= 3 && !last_level; dy++) {
+		for (int dx = -3; dx <= 3 && !last_level; dx++) {
+			Cell const near_cell = middle + Cell(dx, dy);
+			last_level = Map.In_Radar(near_cell) && Last_Level_Owner(VeinholeMonsterClass::Get_Vein_Owner_At(near_cell));
+		}
+	}
 	// A canvas a little wider than the shapes, so strands may wrap round the outline.
 	int const margin = 3;
 	int const width = std::max(body->Get_Width(), bib != nullptr ? bib->Get_Width() : 0) + 2 * margin;
@@ -2325,6 +2355,12 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 	std::vector<unsigned char> covered(mask.size(), 0);
 	auto const paint = [&](int x, int y, int red, int green, int blue) {
 		if (x >= 0 && y >= 0 && x < width && y < height) {
+			if (last_level && Last_Level_Piece(x, y)) {
+				RGBClass const rgb = Last_Level_Red(std::clamp(red, 0, 255), std::clamp(green, 0, 255), std::clamp(blue, 0, 255));
+				red = rgb.Get_Red();
+				green = rgb.Get_Green();
+				blue = rgb.Get_Blue();
+			}
 			painted[size_t(y) * width + x] = DSurface::Build_Hicolor_Pixel(std::clamp(red, 0, 255), std::clamp(green, 0, 255), std::clamp(blue, 0, 255));
 			covered[size_t(y) * width + x] = 1;
 		}
@@ -3411,6 +3447,9 @@ class CliffWall
 		// Pixels covered by higher ground in front of the cell are left alone.
 		void Set_Cell(CellClass const * cell, Point2D const & center) { Owner = cell; OwnerCenter = center; }
 
+		// Vines of the last level turn red in pieces that stay put on the map as the view scrolls.
+		void Set_Last_Level(bool last, Point2D const & origin) { LastLevel = last; Origin = origin; }
+
 		bool Has(int x) const { return(x >= First && x < First + (int)Foot.size() && Foot[x - First] >= 0); }
 		int Foot_At(int x) const { return(Foot[x - First]); }
 		int Height_At(int x) const { return(Height[x - First]); }
@@ -3492,6 +3531,10 @@ class CliffWall
 		{
 			unsigned short & pixel = Pixel(x, y);
 			Changed.emplace(Key(x, y), pixel);
+			if (LastLevel && Last_Level_Piece(x - Origin.X, y - Origin.Y)) {
+				pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(Last_Level_Red(r, g, b));
+				return;
+			}
 			pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(r, g, b);
 		}
 
@@ -3503,6 +3546,8 @@ class CliffWall
 		bool Dirt = false;
 		CellClass const * Owner = nullptr;
 		Point2D OwnerCenter;
+		bool LastLevel = false;
+		Point2D Origin;
 		std::vector<int> Foot;
 		std::vector<int> Height;
 		std::unordered_map<int, unsigned short> Changed;
@@ -3680,17 +3725,22 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 	// A cliff cell takes no veins, but shows the ones within two cells on the same level; in stairs and corners
 	// the cells along a wall touch only other cliff cells.
 	bool foot = false;
+	Cell grower = cell.CellID;
 	if (!veins && cell.Land_Type() != LAND_WATER && cell.Ramp == RAMP_NONE) {
 		for (int dy = -2; dy <= 2 && !foot; dy++) {
 			for (int dx = -2; dx <= 2 && !foot; dx++) {
 				Cell const spot = cell.CellID + Cell(dx, dy);
 				foot = Map.In_Radar(spot) && Solid_Veins(Map[spot]) && Map[spot].Height == cell.Height;
+				if (foot) {
+					grower = spot;
+				}
 			}
 		}
 	}
 	if (!veins && !foot) {
 		return;
 	}
+	bool const last_level = Last_Level_Owner(VeinholeMonsterClass::Get_Vein_Owner_At(grower));
 
 	Point2D center;
 	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
@@ -3728,6 +3778,19 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 				Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, ground, OVERLAYDATA_FIRST_SOLID_VEIN + (cell.CellID.X + cell.CellID.Y) % 3, point, area, ShapeFlags_Type(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
 				bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
 				if (bits != nullptr) {
+					if (last_level) {
+						int const stride = LogicalSurface->Stride();
+						Point2D const origin = center - Point2D((cell.CellID.X - cell.CellID.Y) * 24, (cell.CellID.X + cell.CellID.Y) * 12);
+						for (int y = area.Y; y < area.Y + area.Height; y++) {
+							unsigned short * row = (unsigned short *)(bits + y * stride);
+							for (int x = area.X; x < area.X + area.Width; x++) {
+								RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+								if (Is_Vein_Orange(rgb, false) && Last_Level_Piece(x - origin.X, y - origin.Y)) {
+									row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Last_Level_Red(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()));
+								}
+							}
+						}
+					}
 					for (auto const & entry : rock) {
 						*(unsigned short *)(bits + entry.first) = entry.second;
 					}
@@ -3743,6 +3806,8 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 	}
 	CliffWall wall(bits, LogicalSurface->Stride(), LogicalSurface->Get_Rect(), cliprect);
 	wall.Set_Cell(&cell, center);
+	Point2D const origin = center - Point2D((cell.CellID.X - cell.CellID.Y) * 24, (cell.CellID.X + cell.CellID.Y) * 12);
+	wall.Set_Last_Level(last_level, origin);
 	for (int side = 0; side < 4; side++) {
 		if (drops[side] == 0) {
 			continue;
