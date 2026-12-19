@@ -167,6 +167,11 @@ struct VeinholeLevelRules
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
 
+	// Vein cells the monster must hold, and for how many seconds on end, and the share of its strength it must keep, to rise.
+	int PromoteVeins = 0;
+	int PromoteVeinsSeconds = 0;
+	int PromoteHealth = 0;
+
 	// Seconds an electromagnetic pulse keeps the monster closed, and the money in the crate it leaves when killed.
 	int EMPTime = 0;
 	int CrateMoney = 0;
@@ -303,6 +308,9 @@ struct VeinholeData
 	// Credits worth of Tiberium eaten since the monster reached its level, and the frame it did.
 	int Food = 0;
 	int LevelFrame = 0;
+
+	// Frame since which the monster has held enough vein cells to rise, or -1 while it holds too few.
+	int VeinsFrame = -1;
 
 	// Credits worth of Tiberium eaten in all; every bit of it lets the veins grow past the limit of the level.
 	int Grown = 0;
@@ -633,6 +641,24 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].PromoteMinutes = std::max(0, atoi(values[i].c_str()));
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePromoteVeins"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePromoteVeins")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PromoteVeins = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePromoteVeinsSeconds"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePromoteVeinsSeconds")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PromoteVeinsSeconds = std::max(0, atoi(values[i].c_str()));
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePromoteHealth"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePromoteHealth")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PromoteHealth = std::clamp(atoi(values[i].c_str()), 0, 100);
+		}
+	}
 	General.FeedRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeFeedRate"), General.FeedRate));
 	General.FoodPerVein = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeFoodPerVein"), General.FoodPerVein));
 	General.SiloBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeSiloBite"), General.SiloBite));
@@ -818,6 +844,7 @@ void Veinhole_Set_Level(VeinholeMonsterClass * monster, int level)
 	data.Level = level;
 	data.Food = 0;
 	data.LevelFrame = Frame;
+	data.VeinsFrame = -1;
 	int const new_max = Veinhole_Type(monster)->MaxStrength;
 	if (old_max > 0 && new_max != old_max && monster->Strength > 0) {
 		monster->Strength = std::max(1, (int)((long long)monster->Strength * new_max / old_max));
@@ -1478,7 +1505,21 @@ static void Promote(VeinholeMonsterClass * monster, VeinholeData & data)
 	if (data.Level >= LEVEL_COUNT || rules.PromoteFood <= 0 || data.Food < rules.PromoteFood) {
 		return;
 	}
+	// The veins must cover enough land for a while on end; cutting them back starts the wait again.
+	if (rules.PromoteVeins > 0 && monster->VeinCount < rules.PromoteVeins) {
+		data.VeinsFrame = -1;
+		return;
+	}
+	if (rules.PromoteVeins > 0 && data.VeinsFrame < 0) {
+		data.VeinsFrame = Frame;
+	}
 	if (Frame - data.LevelFrame < rules.PromoteMinutes * TICKS_PER_MINUTE) {
+		return;
+	}
+	if (rules.PromoteVeins > 0 && Frame - data.VeinsFrame < rules.PromoteVeinsSeconds * TICKS_PER_SECOND) {
+		return;
+	}
+	if (monster->Strength * 100 < Veinhole_Type(monster)->MaxStrength * rules.PromoteHealth) {
 		return;
 	}
 	Veinhole_Set_Level(monster, data.Level + 1);
@@ -2959,6 +3000,8 @@ void Veinhole_EMP(VeinholeMonsterClass * monster, int duration)
 	int const seconds = Rules_For(Veinhole_Level(monster)).EMPTime;
 	int const frames = seconds > 0 ? seconds * TICKS_PER_SECOND : duration;
 	VeinholeData & data = Monsters().Fetch(monster);
+	// Time spent closed does not count towards rising to the next level.
+	data.LevelFrame += std::max(0, Frame + frames - std::max(data.ClosedUntil, Frame));
 	data.ClosedUntil = std::max(data.ClosedUntil, Frame + frames);
 	data.ClosedFrames = data.ClosedUntil - Frame;
 	if (Rule->EMPulseSparkles != nullptr) {
@@ -4510,9 +4553,10 @@ void Veinhole_Test_Report(void)
 	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
 		VeinholeData const * data = Monsters().Find(monster);
-		DebugString("VEINHOLE report %d,%d level=%d food=%d grown=%d veins=%d limit=%d silos=%d land=%d\n", monster->CellID.X, monster->CellID.Y,
+		DebugString("VEINHOLE report %d,%d level=%d food=%d grown=%d veins=%d limit=%d silos=%d land=%d held=%d age=%d\n", monster->CellID.X, monster->CellID.Y,
 			Veinhole_Level(monster), data != nullptr ? data->Food : 0, data != nullptr ? data->Grown : 0, monster->VeinCount, Vein_Limit(monster),
-			data != nullptr ? (int)data->Silos.size() : 0, Land_Cells());
+			data != nullptr ? (int)data->Silos.size() : 0, Land_Cells(),
+			data != nullptr && data->VeinsFrame >= 0 ? Frame - data->VeinsFrame : -1, data != nullptr ? Frame - data->LevelFrame : 0);
 	}
 }
 
@@ -6170,6 +6214,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.Food);
 		s.Serialize(data.Grown);
 		s.Serialize(data.LevelFrame);
+		s.Serialize(data.VeinsFrame);
 		s.Serialize(data.NextFeed);
 		s.Serialize(data.NextHeal);
 		s.Serialize(data.Scanned);
