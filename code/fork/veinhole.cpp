@@ -158,6 +158,10 @@ struct VeinholeGeneral
 	// Veins may grow on cells next to Tiberium when set; the original keeps one bare cell between them.
 	bool VeinsTouchTiberium = false;
 
+	// Veins grow on outer and inner slope corners and draw every slope from this image when set.
+	bool VeinSlopes = false;
+	std::string VeinSlopeImage = "VEINSLOP.SHP";
+
 	// A destroyed harvester spills its load as a patch of Tiberium when set.
 	bool HarvesterSpill = false;
 
@@ -586,6 +590,8 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
 	General.HarvesterSpill = ini.Get_Bool("General", FORK_INI_KEY("HarvesterSpill"), General.HarvesterSpill);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
+	General.VeinSlopes = ini.Get_Bool("General", FORK_INI_KEY("VeinSlopes"), General.VeinSlopes);
+	General.VeinSlopeImage = ini.Get_String("General", FORK_INI_KEY("VeinSlopeImage"), General.VeinSlopeImage.c_str());
 }
 
 
@@ -774,6 +780,36 @@ static bool Is_Closed(VeinholeMonsterClass const * monster)
 bool Veinhole_Veins_Touch_Tiberium(void)
 {
 	return(General.VeinsTouchTiberium);
+}
+
+
+// The slope image holds VEIN_SLOPE_FRAMES frames for each ramp from RAMP_WEST to RAMP_MID_SW, in the order of the flat vein frames.
+static int const VEIN_SLOPE_FRAMES = OVERLAYDATA_FIRST_SOLID_VEIN + 3;
+
+
+bool Veinhole_Vein_Slopes(void)
+{
+	return(General.VeinSlopes && Load_Shape(General.VeinSlopeImage.c_str()) != nullptr);
+}
+
+
+RampType Veinhole_Vein_Ramp_Limit(void)
+{
+	return(Veinhole_Vein_Slopes() ? RAMP_MID_SW : RAMP_SOUTH);
+}
+
+
+ShapeSet const * Veinhole_Vein_Slope_Shape(CellClass const & cell, int & frame)
+{
+	if (cell.Ramp == RAMP_NONE || cell.Ramp > RAMP_MID_SW || !Veinhole_Vein_Slopes()) {
+		return(nullptr);
+	}
+	int data = cell.OverlayData;
+	if (data >= VEIN_SLOPE_FRAMES) {
+		data = OVERLAYDATA_FIRST_SOLID_VEIN + (data - OVERLAYDATA_FIRST_RAMP_VEIN) % 2;
+	}
+	frame = (cell.Ramp - 1) * VEIN_SLOPE_FRAMES + data;
+	return((ShapeSet const *)Load_Shape(General.VeinSlopeImage.c_str()));
 }
 
 
@@ -3995,12 +4031,12 @@ void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 		for (int x = -1; x <= 1; x++) {
 			Cell const cell = monster->CellID + Cell(x, y);
 			int const index = Map_Cell_Index(cell);
-			if (index < 0 || index >= Map_Cell_Count() || Map[cell].Cell_Object() != nullptr || Map[cell].Ramp > RAMP_SOUTH ||
+			if (index < 0 || index >= Map_Cell_Count() || Map[cell].Cell_Object() != nullptr || Map[cell].Ramp > Veinhole_Vein_Ramp_Limit() ||
 				(Map[cell].Overlay != OVERLAY_NONE && Map[cell].Overlay != OVERLAY_VEINS)) {
 				continue;
 			}
 			Map[cell].Overlay = OVERLAY_VEINS;
-			if (Map[cell].Ramp == RAMP_NONE) {
+			if (Map[cell].Ramp == RAMP_NONE || Veinhole_Vein_Slopes()) {
 				Map[cell].OverlayData = OVERLAYDATA_FIRST_SOLID_VEIN + abs(x + y * 3) % 3;
 			} else {
 				Map[cell].OverlayData = 2 * Map[cell].Ramp + abs(x + y) % 2 + OVERLAYDATA_FIRST_RAMP_VEIN;

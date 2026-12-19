@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "ramp.hh"
 #include "theater.hh"
 #include "tiberium.hh"
 
@@ -155,6 +156,12 @@ void Veinhole_Vein_Grew(Cell const & cell);
 
 // Whether Ext.VeinsTouchTiberium= lets veins grow on cells next to Tiberium.
 bool Veinhole_Veins_Touch_Tiberium(void);
+
+// Veins on slopes: with Ext.VeinSlopes= set and its image found, veins also grow on slope corners, and a vein on
+// any slope keeps the flat frame numbers and draws from the slope image. Ramp_Limit is the steepest ramp veins take.
+bool Veinhole_Vein_Slopes(void);
+RampType Veinhole_Vein_Ramp_Limit(void);
+ShapeSet const * Veinhole_Vein_Slope_Shape(CellClass const & cell, int & frame);
 
 // Veins under Tiberium: with Ext.VeinsTouchTiberium= set, a monster's veins grow on under the crystals of a
 // Tiberium cell, which keeps its overlay. Grow_Under claims the cell for the monster and returns true while

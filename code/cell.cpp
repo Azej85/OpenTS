@@ -2376,7 +2376,14 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 	} else if (otype->HeapID == OVERLAY_VEINS) {
 		ConvertClass *drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
 		bool const scar = Veinhole_Scar_Cut_Begin(*this, cliprect);
-		if (Ramp != RAMP_NONE) {
+		int slopeframe = 0;
+		ShapeSet const * slopeshape = Veinhole_Vein_Slope_Shape(*this, slopeframe);
+		if (slopeshape != nullptr) {
+			// Depth images exist only for the four plain slopes; a corner is drawn without one.
+			ShapeSet const * depth = Ramp <= ARRAY_SIZE(SlopeZShapes) ? SlopeZShapes[Ramp - 1] : nullptr;
+			ShapeDepthShapeClass slopedepth(depth, 0);
+			Draw_Shape(*LogicalSurface, *drawer, slopeshape, slopeframe, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness, depth != nullptr ? &slopedepth : nullptr, Point2D(CELL_PIXEL_W, -2));
+		} else if (Ramp != RAMP_NONE) {
 			ShapeDepthShapeClass slopedepth(SlopeZShapes[Ramp - 1], 0);
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness, SlopeZShapes[Ramp - 1] != NULL ? &slopedepth : NULL, Point2D(CELL_PIXEL_W, -2));
 		} else {
@@ -5419,12 +5426,13 @@ int CellClass::Get_Vein_Frame(void) const
 /// <returns>bool; May veins be placed here?</returns>
 bool CellClass::Can_Place_Veins(void)
 {
-	if (Ramp <= RAMP_SOUTH) {
+	RampType const limit = Veinhole_Vein_Ramp_Limit();
+	if (Ramp <= limit) {
 		if (Land != LAND_WATER && Land != LAND_ROCK && Land != LAND_ICE && Land != LAND_BEACH) {
 			if (Overlay == OVERLAY_NONE || OverlayTypes[Overlay]->IsVeins) {
 				for (int dir = FACING_N; dir < FACING_COUNT; dir += FACING_90) {
 					CellClass & adjacent = Adjacent_Cell(FacingType(dir));
-					if (adjacent.Ramp > RAMP_SOUTH && Ramp == RAMP_NONE) {
+					if (adjacent.Ramp > limit && Ramp == RAMP_NONE) {
 						if (adjacent.Overlay == OVERLAY_NONE || !OverlayTypes[adjacent.Overlay]->IsVeins) {
 							return(false);
 						}
@@ -5465,7 +5473,7 @@ void CellClass::Redraw_Veins(void)
 	 */
 	OverlayData = 0;
 	int frame = Get_Vein_Frame();
-	if (frame == 0 || Ramp != RAMP_NONE) {
+	if (frame == 0 || (Ramp != RAMP_NONE && !Veinhole_Vein_Slopes())) {
 		Overlay = OVERLAY_NONE;
 	} else {
 		OverlayData = 3 * frame + abs(Scen->RandomNumber() % 3);
@@ -5479,7 +5487,7 @@ void CellClass::Redraw_Veins(void)
 	for (FacingType dir = FACING_N; dir < FACING_COUNT; dir = FacingType(dir + FACING_90)) {
 		CellClass & adjacent = Adjacent_Cell(dir);
 
-		if (adjacent.Ramp == RAMP_NONE && adjacent.Overlay == OVERLAY_VEINS && adjacent.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+		if ((adjacent.Ramp == RAMP_NONE || Veinhole_Vein_Slopes()) && adjacent.Overlay == OVERLAY_VEINS && adjacent.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
 
 			int adjframe = adjacent.Get_Vein_Frame();
 
@@ -5529,7 +5537,7 @@ void CellClass::Place_Veins(void)
 		Map.Radar_Background(CellID);
 		Overlay = OVERLAY_VEINS;
 
-		if (Ramp == RAMP_NONE) {
+		if (Ramp == RAMP_NONE || Veinhole_Vein_Slopes()) {
 			OverlayData = abs(Scen->RandomNumber()) % 3 + OVERLAYDATA_FIRST_SOLID_VEIN;
 
 			for (FacingType dir = FACING_N; dir < FACING_COUNT; dir = FacingType(dir + FACING_90)) {
@@ -5550,7 +5558,7 @@ void CellClass::Place_Veins(void)
 					continue;
 				}
 
-				if (adjacent.Ramp == RAMP_NONE) {
+				if (adjacent.Ramp == RAMP_NONE || Veinhole_Vein_Slopes()) {
 					int frame = adjacent.Get_Vein_Frame();
 					if (adjacent.Overlay == OVERLAY_NONE || (frame <= 15 && adjacent.OverlayData / 3 != frame)) {
 						Rect adjrect(0, 0, 0, 0);
