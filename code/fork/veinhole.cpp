@@ -5920,6 +5920,37 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 
 // Reddens the ground the body's own artwork brings round it, as the cells round it are reddened, since the body is
 // drawn over them.
+// The orange veins painted into the 3x3 plate of the body's artwork turn red like the veins round it. The body is drawn
+// after its cells are tinted, so its plate is tinted here, after the objects; ground and flesh keep their colours.
+static void Draw_Red_Plate_Veins(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & center)
+{
+	TentacleCanvas canvas(cliprect);
+	for (int dy = -38; dy <= 38; dy++) {
+		for (int dx = -74; dx <= 74; dx++) {
+			if (abs(dx) / 74.0 + abs(dy) / 38.0 > 1.0) {
+				continue;
+			}
+			unsigned short * pixel = canvas.At(center.X + dx, center.Y - 16 + dy);
+			if (pixel == nullptr) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(*pixel);
+			if (!Is_Vein_Orange(rgb, false)) {
+				continue;
+			}
+			double const gx = dx / 48.0 + dy / 24.0;
+			double const gy = dy / 24.0 - dx / 48.0;
+			if (Red_Core(monster, gx, gy) < 0.5) {
+				continue;
+			}
+			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
+			int const color = std::clamp(16 + int(std::lround((1 - std::min(255.0, shade * 1.7) / 255) * 15)), 16, 28);
+			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(nullptr, color));
+		}
+	}
+}
+
+
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
 	Drawn_Terrain().clear();
@@ -5937,6 +5968,9 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 		Point2D center;
 		if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
 			continue;
+		}
+		if (Rules_For(Veinhole_Level(monster)).RedLook && !Is_Closed(monster) && Dying_Ticks(monster) < 0) {
+			Draw_Red_Plate_Veins(cliprect, monster, center);
 		}
 		Draw_Mouth_Tentacles(cliprect, monster, center);
 		// A level with one tentacle sends it from the middle of its mouth, the others from the rim toward the prey.
