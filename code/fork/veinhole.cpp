@@ -1626,6 +1626,16 @@ static bool Is_Grabbed(InfantryClass const * soldier)
 }
 
 
+// Ground distance in leptons from the middle of the monster's cell to the object.
+static int Reach_Distance(VeinholeMonsterClass const * monster, ObjectClass const * object)
+{
+	Coord const at = object->Center_Coord();
+	double const dx = at.X - (monster->CellID.X * 256 + 128);
+	double const dy = at.Y - (monster->CellID.Y * 256 + 128);
+	return((int)std::sqrt(dx * dx + dy * dy));
+}
+
+
 static int Tentacle_Range(VeinholeMonsterClass const * monster)
 {
 	int const range = Rules_For(Veinhole_Level(monster)).TentacleRange;
@@ -1645,21 +1655,14 @@ static bool Can_Grab(VeinholeMonsterClass const * monster, InfantryClass const *
 	if (!Is_Ground_Target(soldier)) {
 		return(false);
 	}
-	Cell const cell = soldier->Get_Cell();
-	int const reach = Tentacle_Range(monster);
-	return(abs(cell.X - monster->CellID.X) <= reach && abs(cell.Y - monster->CellID.Y) <= reach && !Is_Grabbed(soldier));
+	return(Reach_Distance(monster, soldier) <= Tentacle_Range(monster) * 256 + 128 && !Is_Grabbed(soldier));
 }
 
 
-// Light vehicles on the ground within reach; heavy ones are left to the veins, aircraft are out of reach.
+// Ground vehicles within reach: light ones are dragged into the mouth, heavy ones into the gas zone; aircraft are out of reach.
 static bool Can_Crush(VeinholeMonsterClass const * monster, UnitClass const * unit)
 {
-	if (General.CrushDamage <= 0 || !Is_Ground_Target(unit) || unit->Class->Armor == ARMOR_STEEL || unit->HeightAGL > 5) {
-		return(false);
-	}
-	Cell const cell = unit->Get_Cell();
-	int const reach = Tentacle_Range(monster);
-	if (abs(cell.X - monster->CellID.X) > reach || abs(cell.Y - monster->CellID.Y) > reach) {
+	if (!Is_Ground_Target(unit) || unit->HeightAGL > 5 || Reach_Distance(monster, unit) > Tentacle_Range(monster) * 256 + 128) {
 		return(false);
 	}
 	bool held = false;
@@ -1728,11 +1731,11 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 			best_held = held;
 		}
 	}
-	if (best_unit != nullptr && (best == nullptr || free_grab == nullptr || best_unit_distance < best_distance)) {
+	if (best_unit != nullptr && (best == nullptr || free_grab == nullptr)) {
 		free_crush->Victim = best_unit;
 		free_crush->Start = Frame;
 		data.NextGrab = Frame + General.TentacleRate;
-		DebugString("VEINHOLE %d,%d crushes %s\n", monster->CellID.X, monster->CellID.Y, (char const *)best_unit->Class->IniName);
+		DebugString("VEINHOLE f=%d %d,%d crushes %s at %d\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)best_unit->Class->IniName, Reach_Distance(monster, best_unit));
 		return;
 	}
 	if (best == nullptr || free_grab == nullptr) {
@@ -1820,11 +1823,45 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 			crush = VeinholeCrush();
 			continue;
 		}
-		// Held fast: it neither drives off nor fires while the tentacle squeezes it.
-		unit->Assign_Target(nullptr);
-		unit->Assign_Destination(nullptr);
-		unit->Stop_Driver();
 		int const age = Frame - crush.Start;
+		bool const heavy = unit->Class->Armor == ARMOR_STEEL;
+		bool in_zone = false;
+		bool const zone = Hunter_At(unit->Get_Cell(), in_zone) == monster && in_zone;
+		int const distance = Reach_Distance(monster, unit);
+		// A light vehicle that reaches the mouth is bitten through and eaten, leaving no wreck.
+		if (!heavy && age >= GRAB_REACH && (distance <= 384 || (age > TICKS_PER_MINUTE && distance <= 3 * 256))) {
+			int const strength = unit->Class->MaxStrength;
+			Feed_On_Kill(monster, unit->Class->Raw_Cost());
+			crush = VeinholeCrush();
+			DebugString("VEINHOLE f=%d %d,%d eats %s\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)unit->Class->IniName);
+			unit->Record_The_Kill(nullptr);
+			unit->Limbo();
+			delete unit;
+			int const full = Veinhole_Type(monster)->MaxStrength;
+			monster->Strength = std::min(full, monster->Strength + strength * General.KillHeal / 100);
+			continue;
+		}
+		// A light vehicle is dragged without firing; a heavy one keeps its guns.
+		if (!heavy) {
+			unit->Assign_Target(nullptr);
+		}
+		auto const pulled = Pulled().find(unit);
+		bool const stepping = pulled != Pulled().end() && unit->NavCom == &Map[Unpack(pulled->second.second)];
+		if (age < GRAB_REACH || (heavy && zone)) {
+			unit->Assign_Destination(nullptr);
+			unit->Stop_Driver();
+		} else if ((age - GRAB_REACH) % ((heavy ? 6 : 3) * TICKS_PER_SECOND) == 0) {
+			Cell const cell = unit->Get_Cell();
+			Cell const step((short)(cell.X + (monster->CellID.X > cell.X) - (monster->CellID.X < cell.X)),
+				(short)(cell.Y + (monster->CellID.Y > cell.Y) - (monster->CellID.Y < cell.Y)));
+			unit->Assign_Mission(MISSION_MOVE);
+			unit->Assign_Destination(&Map[step]);
+			Pulled()[unit] = std::make_pair(Frame, Pack_Cell(step));
+		} else if (!stepping && unit->NavCom != nullptr) {
+			// Orders of its owner do not free it; only the pull moves it.
+			unit->Assign_Destination(nullptr);
+			unit->Stop_Driver();
+		}
 		if (age >= GRAB_REACH && (age - GRAB_REACH) % TICKS_PER_SECOND == 0 && General.CrushDamage > 0) {
 			int damage = General.CrushDamage;
 			unit->Take_Damage(damage, 0, Rule->VeinholeWarhead);
@@ -1852,6 +1889,9 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 		// A closed monster keeps its mouth shut and does nothing but hold what its tentacles already caught.
 		monster->LogicTimer = 0;
 		monster->DesiredState = VeinholeMonsterClass::IDLE;
+		for (VeinholeCrush & crush : Monsters().Fetch(monster).Crushes) {
+			crush = VeinholeCrush();
+		}
 		Run_Grabs(monster);
 		return;
 	}
@@ -1918,6 +1958,9 @@ bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
 int Veinhole_Speed_Percent(FootClass const * foot)
 {
 	if (foot == nullptr || foot->HeightAGL > 5) {
+		return(100);
+	}
+	if (foot->RTTI == RTTI_UNIT && Is_Dragged(foot)) {
 		return(100);
 	}
 	bool in_zone = false;
