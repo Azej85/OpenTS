@@ -417,6 +417,8 @@ namespace
 			}
 			ok = found != NULL;
 			if (ok) {
+				// A test fires at once, without waiting for the weapon to charge.
+				found->Forced_Charge(false);
 				found->Place(Cell(std::atoi(arg(2).c_str()), std::atoi(arg(3).c_str())), false);
 			}
 		} else if (what == "aim") {
