@@ -33,6 +33,7 @@
 #include "terrain.h"
 #include "terrtype.h"
 #include "unittype.h"
+#include "warhead.h"
 #include "infatype.h"
 #include "particle.h"
 #include "partsys.h"
@@ -178,6 +179,10 @@ struct VeinholeGeneral
 	// Percent of the damage a monster takes while its mouth is open, and the most of its full strength one ion storm bolt takes.
 	int OpenMouthDamage = 200;
 	int StormBoltShare = 25;
+
+	// Does one super weapon strike kill a monster of any level, and the extra warheads counted as super weapons.
+	bool SuperWeaponKills = true;
+	std::vector<std::string> SuperWarheads;
 
 	// Percent of the damage sonic weapons deal to anything made of Tiberium.
 	int SonicTiberiumDamage = 150;
@@ -527,6 +532,10 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.SonicCrushTiberium = ini.Get_Bool("General", FORK_INI_KEY("SonicCrushTiberium"), General.SonicCrushTiberium);
 	General.OpenMouthDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeOpenMouthDamage"), General.OpenMouthDamage), 0, 1000);
 	General.StormBoltShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeStormBoltShare"), General.StormBoltShare), 0, 100);
+	General.SuperWeaponKills = ini.Get_Bool("General", FORK_INI_KEY("VeinholeSuperWeaponKills"), General.SuperWeaponKills);
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeSuperWarheads"))) {
+		General.SuperWarheads = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeSuperWarheads")));
+	}
 	General.SonicTiberiumDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("SonicTiberiumDamage"), General.SonicTiberiumDamage), 0, 1000);
 	General.HealRate = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeHealRate"), General.HealRate));
 	General.KillHeal = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeKillHeal"), General.KillHeal), 0, 100);
@@ -5321,9 +5330,57 @@ static bool Is_Made_Of_Tiberium(ObjectClass const * object)
 }
 
 
+static bool Is_Super_Weapon_Hit(WarheadTypeClass const * warhead, TechnoClass const * source)
+{
+	if (source != nullptr && source->TClass != nullptr && source->TClass->IsHunterSeeker) {
+		return(true);
+	}
+	if (warhead == nullptr) {
+		return(false);
+	}
+	if (warhead == Rule->IonCannonWarhead) {
+		return(true);
+	}
+	for (char const * launcher : {"MultiLauncher", "ChemLauncher"}) {
+		WeaponType const index = WeaponTypeClass::From_Name(launcher);
+		if (index != WEAPON_NONE && Weapons[index]->WarheadPtr == warhead) {
+			return(true);
+		}
+	}
+	for (auto const & name : General.SuperWarheads) {
+		if (stricmp(name.c_str(), warhead->Name()) == 0) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+VeinholeMonsterClass * Veinhole_Super_Weapon_Target(Cell const & cell, WarheadTypeClass const * warhead, TechnoClass const * source)
+{
+	if (!General.SuperWeaponKills || !Is_Super_Weapon_Hit(warhead, source)) {
+		return(nullptr);
+	}
+	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
+		VeinholeMonsterClass * monster = VeinholeMonsterClass::VeinholeMonsters[i];
+		if (!monster->IsDead && abs(monster->CellID.X - cell.X) <= 1 && abs(monster->CellID.Y - cell.Y) <= 1) {
+			return(monster);
+		}
+	}
+	return(nullptr);
+}
+
+
 int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeClass const * warhead, TechnoClass const * source)
 {
-	if (damage <= 0 || target == nullptr) {
+	if (target == nullptr || damage < 0) {
+		return(damage);
+	}
+	// One super weapon strike kills a monster of any level, even at the edge of the blast.
+	if (General.SuperWeaponKills && target->Fetch_RTTI() == RTTI_VEINHOLEMONSTER && Is_Super_Weapon_Hit(warhead, source)) {
+		return(std::max(1, target->Strength));
+	}
+	if (damage == 0) {
 		return(damage);
 	}
 	if (Fires_Sonic(source, warhead) && Is_Made_Of_Tiberium(target)) {

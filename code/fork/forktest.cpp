@@ -21,6 +21,7 @@
 #include "ccfile.h"
 #include "ccini.h"
 #include "cell.h"
+#include "combat.h"
 #include "dbgprint.h"
 #include "fork/cursors.h"
 #include "fork/footprint.h"
@@ -36,6 +37,7 @@
 #include "infantry.h"
 #include "infatype.h"
 #include "ion.h"
+#include "ionblast.h"
 #include "queue.h"
 #include "rules.h"
 #include "saveload.h"
@@ -358,6 +360,20 @@ namespace
 			}
 		} else if (what == "ion") {
 		IonStormClass::Ion_Storm_Begin(TICKS_PER_SECOND * std::atoi(arg(1).c_str()), TICKS_PER_SECOND * std::atoi(arg(2).c_str()));
+	} else if (what == "blast") {
+		Cell const cell((short)std::atoi(arg(2).c_str()), (short)std::atoi(arg(3).c_str()));
+		Coord const coord = cell.As_Coord(Map.Get_Height_GL(cell.As_Coord()));
+		if (arg(1) == "IonCannon") {
+			new IonBlastClass(coord);
+			ok = true;
+		} else {
+			WeaponType const index = WeaponTypeClass::From_Name(arg(1).c_str());
+			ok = index != WEAPON_NONE;
+			if (ok) {
+				Explosion_Damage(coord, Weapons[index]->Attack, nullptr, Weapons[index]->WarheadPtr);
+			}
+		}
+		DebugString("FTEST f=%d blast %s %d,%d\n", frame, arg(1).c_str(), cell.X, cell.Y);
 	} else if (what == "bolt") {
 		Cell const cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));
 		IonStormClass::Lightning_Bolt(cell);

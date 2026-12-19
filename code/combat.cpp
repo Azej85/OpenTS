@@ -72,6 +72,7 @@
 #include "vanim.h"
 #include "vein.h"
 #include "warhead.h"
+#include "fork/veinhole.h"
 
 #include "mph.hh"
 
@@ -387,6 +388,12 @@ void Explosion_Damage(Coord const & coord, int strength, TechnoClass * source, W
 				}
 			}
 		}
+	}
+
+	VeinholeMonsterClass * struck = Veinhole_Super_Weapon_Target(cell, warhead, source);
+	if (struck != NULL) {
+		objects.Delete(struck);
+		objects.Add(struck);
 	}
 
 	/*

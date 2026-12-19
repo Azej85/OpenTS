@@ -79,10 +79,13 @@ bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim);
 bool Veinhole_Provokes_At(Cell const & cell);
 // Veins cling to units made of Tiberium: they walk slower, and in the zone around the body they are held still for a while.
 int Veinhole_Speed_Percent(FootClass const * foot);
-// Sonic weapons hit anything made of Tiberium harder; an open mouth takes more; one ion storm bolt never fells a monster.
 // A building set down on veins that entwine starts out held by them, with no grace to cut them first.
 void Veinhole_Building_Placed(BuildingClass * building);
+// Sonic weapons hit anything made of Tiberium harder; an open mouth takes more; one ion storm bolt never fells a monster;
+// one super weapon strike kills a monster of any level.
 int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeClass const * warhead, TechnoClass const * source);
+// Returns the living monster whose 3x3 body covers the cell when a super weapon strikes it, otherwise nullptr.
+VeinholeMonsterClass * Veinhole_Super_Weapon_Target(Cell const & cell, WarheadTypeClass const * warhead, TechnoClass const * source);
 
 // Gas: returns true when the level replaces the original cloud from the mouth; the second level releases gas
 // under the units on its veins, the last level none. A dying monster of the last level fills its patch with gas.
