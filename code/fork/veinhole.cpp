@@ -109,6 +109,9 @@ struct VeinholeLevelRules
 	// Whether units its veins hurt fire back at it; a passive monster provokes no one.
 	bool Provokes = true;
 
+	// Whether its mouth thrusts out tentacles when it attacks, instead of raising the gas spout.
+	bool MouthTentacles = false;
+
 	// Damage per strike in the zone around its body, with no floor: there units made of Tiberium are killed and eaten.
 	int ZoneDamage = 0;
 
@@ -474,6 +477,12 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].Provokes = values[i].empty() || strchr("yYtT1", values[i][0]) != nullptr;
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeMouthTentacles"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeMouthTentacles")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].MouthTentacles = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsTiberium"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEatsTiberium")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
@@ -664,6 +673,21 @@ void const * Veinhole_Shape(VeinholeMonsterClass const * monster, void const * o
 {
 	void const * shape = Rules_For(Veinhole_Level(monster)).Shape;
 	return(shape != nullptr ? shape : original);
+}
+
+
+// Frames of the art where the gas spout rises, from the first to the highest.
+static int const SPOUT_FIRST = 7;
+static int const SPOUT_LAST = 10;
+
+
+int Veinhole_Body_Frame(VeinholeMonsterClass const * monster, int frame)
+{
+	// A monster that thrusts out tentacles keeps its mouth open wide instead of raising the spout.
+	if (frame >= SPOUT_FIRST && frame <= SPOUT_LAST && Rules_For(Veinhole_Level(monster)).MouthTentacles) {
+		return(frame == SPOUT_FIRST ? 3 : 4);
+	}
+	return(frame);
 }
 
 
@@ -4155,6 +4179,36 @@ static void Draw_Tentacle(Rect const & cliprect, double rx, double ry, double tx
 }
 
 
+// Draws the tentacles a monster thrusts up out of its open mouth while it attacks, in place of the gas spout.
+static void Draw_Mouth_Tentacles(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & center)
+{
+	int const frame = monster->ShapeFrame;
+	if (frame < SPOUT_FIRST || frame > SPOUT_LAST || !Rules_For(Veinhole_Level(monster)).MouthTentacles || Map.Is_Fogged(monster->Center_Coord())) {
+		return;
+	}
+	static double const rise[SPOUT_LAST - SPOUT_FIRST + 1] = {0.35, 0.65, 0.9, 1.0};
+	// Roots in the mouth; the one at the back is drawn first so the front ones cover it.
+	static double const roots[3][2] = {{0, -4}, {-9, 2}, {8, 1}};
+	double const mx = center.X - 3;
+	double const my = center.Y - 3;
+	double const phase = Frame * 0.15;
+	TentacleCanvas canvas(cliprect);
+	for (int k = 0; k < 3; k++) {
+		double const height = 30 * rise[frame - SPOUT_FIRST] * (0.8 + 0.1 * ((k + 2) % 3));
+		double const bx = mx + roots[k][0];
+		double const by = my + roots[k][1];
+		std::vector<TubePoint> points;
+		for (int step = 0; step <= 24; step++) {
+			double const t = step / 24.0;
+			double const x = bx + 4 * std::sin(t * 2.2 + phase + k * 2.1) * t + roots[k][0] * 0.5 * t;
+			double const y = by - height * t;
+			points.push_back({x, y, y, 4.6 + (1.8 - 4.6) * t});
+		}
+		Draw_Tube(canvas, points, false, phase * 3);
+	}
+}
+
+
 // Draws the tentacle's end coiled into a knot round a seized soldier. Each loop winds in turn as the share
 // grows from 0 to 1, and the knot shrinks to nothing as the scale falls.
 static void Draw_Knot(Rect const & cliprect, double cx, double cy, double share, double scale, int phase)
@@ -4912,6 +4966,7 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 		if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
 			continue;
 		}
+		Draw_Mouth_Tentacles(cliprect, monster, center);
 		for (VeinholeGrab const & grab : data->Grabs) {
 			if (grab.Victim == nullptr) {
 				continue;

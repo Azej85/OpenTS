@@ -417,7 +417,7 @@ void VeinholeMonsterClass::Draw_It(void)
 {
 	if (!IsDead) {
 		ShapeSet const * shape = (ShapeSet const *)Veinhole_Shape(this, MonsterShape);
-		int frame = ShapeFrame;
+		int frame = Veinhole_Body_Frame(this, ShapeFrame);
 
 		Coord coord = CellID.As_Coord();
 		if (Map[coord].IsFogged) {
