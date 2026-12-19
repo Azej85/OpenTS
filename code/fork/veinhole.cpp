@@ -924,14 +924,14 @@ static int Land_Cells(void)
 
 
 // Vein cells the monster may own: what its level grows by itself, and one more for every bit of Tiberium it ate,
-// never past a share of the land of the map.
+// never past a share of the land of the map. A level that does not eat is full grown and keeps the limit of its level.
 static int Vein_Limit(VeinholeMonsterClass const * monster)
 {
 	int limit = Rules_For(Veinhole_Level(monster)).MaxGrowth;
 	if (limit <= 0) {
 		return(limit);
 	}
-	if (General.FoodPerVein > 0) {
+	if (General.FoodPerVein > 0 && Rules_For(Veinhole_Level(monster)).EatsTiberium) {
 		VeinholeData const * data = Monsters().Find(monster);
 		limit += data != nullptr ? data->Grown / General.FoodPerVein : 0;
 	}
