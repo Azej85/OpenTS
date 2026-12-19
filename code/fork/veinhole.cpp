@@ -3315,7 +3315,7 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 		int walls = 0;
 		for (int side = 0; side < 2; side++) {
 			Cell const other = cell.CellID + behind[side];
-			if (Map.In_Radar(other) && Map[other].Height - cell.Height >= 2) {
+			if (Map.In_Radar(other) && Map[other].Height - cell.Height >= 2 && (cell.Is_Tile_Cliff() || Map[other].Is_Tile_Cliff())) {
 				walls |= 1 << side;
 			}
 		}
@@ -3331,7 +3331,8 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 			continue;
 		}
 		int const drop = side < 2 ? Map[other].Height - cell.Height : cell.Height - Map[other].Height;
-		if (drop < 2) {
+		// Only a real cliff has a wall to cover; a bare height step has none.
+		if (drop < 2 || (!cell.Is_Tile_Cliff() && !Map[other].Is_Tile_Cliff())) {
 			continue;
 		}
 		int const step = std::min(drop, 2 + VEIN_CLIFF_STEPS - 1) - 2;
