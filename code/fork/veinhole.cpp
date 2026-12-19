@@ -3595,19 +3595,6 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 	if (!Veinhole_Vein_Cliffs() || cell.IsFogged || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || TacticalMap == nullptr) {
 		return;
 	}
-	bool const veins = Solid_Veins(cell);
-	// A cliff cell takes no veins, but shows the ones that reached it on the same level.
-	bool foot = false;
-	if (!veins && cell.Land_Type() != LAND_WATER && cell.Ramp == RAMP_NONE) {
-		for (int dir = FACING_N; dir < FACING_COUNT && !foot; dir += FACING_90) {
-			CellClass const & adjacent = Map[Adjacent_Cell(cell.CellID, FacingType(dir))];
-			foot = Solid_Veins(adjacent) && adjacent.Height == cell.Height;
-		}
-	}
-	if (!veins && !foot) {
-		return;
-	}
-
 	// Sides 0 and 1 are the walls behind a lower cell; 2 and 3 the walls below the front edges of a higher one.
 	static Cell const other_cell[4] = { Cell(-1, 0), Cell(0, -1), Cell(1, 0), Cell(0, 1) };
 	int drops[4] = { 0, 0, 0, 0 };
@@ -3625,6 +3612,22 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 		}
 	}
 	if (!any) {
+		return;
+	}
+
+	bool const veins = Solid_Veins(cell);
+	// A cliff cell takes no veins, but shows the ones within two cells on the same level; in stairs and corners
+	// the cells along a wall touch only other cliff cells.
+	bool foot = false;
+	if (!veins && cell.Land_Type() != LAND_WATER && cell.Ramp == RAMP_NONE) {
+		for (int dy = -2; dy <= 2 && !foot; dy++) {
+			for (int dx = -2; dx <= 2 && !foot; dx++) {
+				Cell const spot = cell.CellID + Cell(dx, dy);
+				foot = Map.In_Radar(spot) && Solid_Veins(Map[spot]) && Map[spot].Height == cell.Height;
+			}
+		}
+	}
+	if (!veins && !foot) {
 		return;
 	}
 
