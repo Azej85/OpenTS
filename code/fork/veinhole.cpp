@@ -11,6 +11,7 @@
 #include "always.h"
 
 #include "fork/veinhole.h"
+#include "fork/wreck.h"
 
 #include "_map.h"
 #include "_rules.h"
@@ -124,6 +125,9 @@ struct VeinholeLevelRules
 	// How many tentacles its mouth thrusts out, whether its grabbing tentacle comes from the middle of the mouth
 	// rather than its rim, and how much thicker than the usual its tentacles are.
 	int MouthTentacleCount = 3;
+	// Red tentacles that rise from the ground at the edge of the 5x5 field round the head and pierce what they reach.
+	int RedTentacles = 0;
+	int RedTentacleRange = 8;
 	bool TentacleCenter = false;
 	double TentacleScale = 1.0;
 
@@ -291,6 +295,13 @@ struct VeinholeCrush
 	int Start = 0;
 };
 
+// A target a red tentacle has pierced and holds until it dies.
+struct VeinholeStab
+{
+	TechnoClass * Victim = nullptr;
+	int Start = 0;
+};
+
 // Frames of a grab: the tentacle reaches, wraps, lays the cocoon down, drags it and swallows it.
 static int const GRAB_REACH = 10;
 static int const GRAB_WRAP = 30;
@@ -304,7 +315,9 @@ struct VeinholeData
 
 	VeinholeGrab Grabs[MAX_GRABS];
 	VeinholeCrush Crushes[MAX_GRABS];
+	VeinholeStab Stabs[MAX_GRABS];
 	int NextGrab = 0;
+	int NextStab = 0;
 
 	// Credits worth of Tiberium eaten since the monster reached its level, and the frame it did.
 	int Food = 0;
@@ -524,6 +537,20 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			if (!values[i].empty()) {
 				General.Levels[i].MouthTentacleCount = std::clamp(atoi(values[i].c_str()), 0, 3);
+			}
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedTentacles"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeRedTentacles")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].RedTentacles = std::clamp(atoi(values[i].c_str()), 0, 3);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedTentacleRange"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeRedTentacleRange")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			if (!values[i].empty()) {
+				General.Levels[i].RedTentacleRange = std::clamp(atoi(values[i].c_str()), 0, 12);
 			}
 		}
 	}
@@ -1614,6 +1641,9 @@ void Veinhole_Death_Gas(VeinholeMonsterClass * monster)
 }
 
 
+static bool Is_Held(TechnoClass const * techno);
+
+
 static bool Is_Grabbed(InfantryClass const * soldier)
 {
 	bool grabbed = false;
@@ -1655,23 +1685,17 @@ static bool Can_Grab(VeinholeMonsterClass const * monster, InfantryClass const *
 	if (!Is_Ground_Target(soldier)) {
 		return(false);
 	}
-	return(Reach_Distance(monster, soldier) <= Tentacle_Range(monster) * 256 + 128 && !Is_Grabbed(soldier));
+	return(Reach_Distance(monster, soldier) <= Tentacle_Range(monster) * 256 + 128 && !Is_Held(soldier));
 }
 
 
 // Ground vehicles within reach: light ones are dragged into the mouth, heavy ones into the gas zone; aircraft are out of reach.
 static bool Can_Crush(VeinholeMonsterClass const * monster, UnitClass const * unit)
 {
-	if (!Is_Ground_Target(unit) || unit->HeightAGL > 5 || Reach_Distance(monster, unit) > Tentacle_Range(monster) * 256 + 128) {
+	if (!Is_Ground_Target(unit) || unit->HeightAGL > 5 || Is_Wreck(unit) || Reach_Distance(monster, unit) > Tentacle_Range(monster) * 256 + 128) {
 		return(false);
 	}
-	bool held = false;
-	Monsters().For_Each([unit, &held](AbstractClass *, VeinholeData & data) {
-		for (VeinholeCrush const & crush : data.Crushes) {
-			held = held || crush.Victim == unit;
-		}
-	});
-	return(!held);
+	return(!Is_Held(unit));
 }
 
 
@@ -1755,6 +1779,109 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 }
 
 
+static bool Is_Held(TechnoClass const * techno)
+{
+	bool held = false;
+	Monsters().For_Each([techno, &held](AbstractClass *, VeinholeData & data) {
+		for (int index = 0; index < MAX_GRABS; index++) {
+			held = held || data.Grabs[index].Victim == techno || data.Crushes[index].Victim == techno || data.Stabs[index].Victim == techno;
+		}
+	});
+	return(held);
+}
+
+
+static void Start_Stab(VeinholeMonsterClass * monster)
+{
+	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(monster));
+	VeinholeData & data = Monsters().Fetch(monster);
+	if (rules.RedTentacles <= 0 || Frame < data.NextStab) {
+		return;
+	}
+	VeinholeStab * free_stab = nullptr;
+	for (int index = 0; index < rules.RedTentacles && index < MAX_GRABS; index++) {
+		if (data.Stabs[index].Victim == nullptr) {
+			free_stab = &data.Stabs[index];
+			break;
+		}
+	}
+	if (free_stab == nullptr) {
+		return;
+	}
+	int const reach = rules.RedTentacleRange * 256 + 128;
+	TechnoClass * best = nullptr;
+	int best_distance = 0;
+	auto consider = [&](TechnoClass * techno) {
+		if (techno->IsInLimbo || techno->Strength <= 0 || !Is_Ground_Target(techno) || techno->HeightAGL > 5
+			|| (techno->RTTI == RTTI_UNIT && Is_Wreck((UnitClass const *)techno))) {
+			return;
+		}
+		int const distance = Reach_Distance(monster, techno);
+		if (distance > reach || (best != nullptr && distance >= best_distance) || Is_Held(techno)) {
+			return;
+		}
+		best = techno;
+		best_distance = distance;
+	};
+	for (int index = 0; index < Infantry.Count(); index++) {
+		consider(Infantry[index]);
+	}
+	for (int index = 0; index < Units.Count(); index++) {
+		consider(Units[index]);
+	}
+	if (best == nullptr) {
+		return;
+	}
+	free_stab->Victim = best;
+	free_stab->Start = Frame;
+	data.NextStab = Frame + General.TentacleRate;
+	DebugString("VEINHOLE f=%d %d,%d stabs %s at %d\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)best->TClass->IniName, best_distance);
+}
+
+
+// Seconds a red tentacle needs to kill a target of full strength: soldiers fast, heavy armor slowly.
+static int Stab_Damage(TechnoClass const * techno)
+{
+	int const full = std::max(1, techno->TClass->MaxStrength);
+	switch (techno->TClass->Armor) {
+		case ARMOR_NONE:
+			return(std::max(1, full / 2));
+		case ARMOR_STEEL:
+			return(30);
+		default:
+			return(std::max(1, full / 6));
+	}
+}
+
+
+static void Run_Stabs(VeinholeMonsterClass * monster)
+{
+	for (int index = 0; index < MAX_GRABS; index++) {
+		VeinholeStab & stab = Monsters().Fetch(monster).Stabs[index];
+		TechnoClass * techno = stab.Victim;
+		if (techno == nullptr) {
+			continue;
+		}
+		// A vehicle left as a wreck is no longer a target.
+		if (techno->IsInLimbo || techno->Strength <= 0 || (techno->RTTI == RTTI_UNIT && Is_Wreck((UnitClass const *)techno))) {
+			stab = VeinholeStab();
+			continue;
+		}
+		// Pinned: it neither moves nor fires while the tentacle is in it.
+		techno->Assign_Target(nullptr);
+		if (techno->Is_Foot()) {
+			((FootClass *)techno)->Assign_Destination(nullptr);
+			((FootClass *)techno)->Stop_Driver();
+		}
+		int const age = Frame - stab.Start;
+		if (age >= GRAB_REACH && (age - GRAB_REACH) % TICKS_PER_SECOND == 0) {
+			int damage = Stab_Damage(techno);
+			techno->Take_Damage(damage, 0, Rule->VeinholeWarhead);
+		}
+	}
+}
+
+
 // Lets a soldier go when its monster dies; a wrapped soldier comes back at the place it was taken from.
 static void Release(VeinholeGrab & grab)
 {
@@ -1819,7 +1946,7 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 		if (unit == nullptr) {
 			continue;
 		}
-		if (unit->IsInLimbo || unit->Strength <= 0) {
+		if (unit->IsInLimbo || unit->Strength <= 0 || Is_Wreck(unit)) {
 			crush = VeinholeCrush();
 			continue;
 		}
@@ -1892,12 +2019,17 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 		for (VeinholeCrush & crush : Monsters().Fetch(monster).Crushes) {
 			crush = VeinholeCrush();
 		}
+		for (VeinholeStab & stab : Monsters().Fetch(monster).Stabs) {
+			stab = VeinholeStab();
+		}
 		Run_Grabs(monster);
 		return;
 	}
 	if (Tentacle_Count(monster) > 0) {
 		Start_Grab(monster);
 	}
+	Start_Stab(monster);
+	Run_Stabs(monster);
 	if (Rules_For(Veinhole_Level(monster)).HoldSeconds > 0) {
 		bool intruder = false;
 		For_Each_On_Zone_Veins(monster, [&intruder](TechnoClass *) {
@@ -4719,6 +4851,11 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 				crush = VeinholeCrush();
 			}
 		}
+		for (VeinholeStab & stab : data.Stabs) {
+			if (stab.Victim == object) {
+				stab = VeinholeStab();
+			}
+		}
 	});
 	VeinholeData * data = Monsters().Find(object);
 	if (data != nullptr) {
@@ -5010,6 +5147,9 @@ void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 		for (VeinholeCrush & crush : data->Crushes) {
 			crush = VeinholeCrush();
 		}
+		for (VeinholeStab & stab : data->Stabs) {
+			stab = VeinholeStab();
+		}
 	}
 	if (data == nullptr || !data->DeathGasOut) {
 		Veinhole_Death_Gas(monster);
@@ -5043,6 +5183,11 @@ void Veinhole_Detach_All(AbstractClass const * target, bool)
 				crush = VeinholeCrush();
 			}
 		}
+		for (VeinholeStab & stab : data.Stabs) {
+			if (stab.Victim == target) {
+				stab = VeinholeStab();
+			}
+		}
 	});
 }
 
@@ -5064,6 +5209,16 @@ static RGBClass const Flesh[8] = {
 };
 
 
+// Dark red ramp of the tentacles that rise from the red ground.
+static RGBClass const RedFlesh[8] = {
+	RGBClass(30, 2, 2), RGBClass(54, 4, 6), RGBClass(82, 8, 10), RGBClass(112, 14, 16),
+	RGBClass(140, 20, 22), RGBClass(172, 32, 30), RGBClass(206, 56, 48), RGBClass(236, 100, 86)
+};
+
+// The ramp the next tentacle is drawn with.
+static RGBClass const * FleshRamp = Flesh;
+
+
 // Ramp color for a light level, dithered between neighbors so the curve shades like the game's art.
 static RGBClass Flesh_Color(double light, int x, int y)
 {
@@ -5073,7 +5228,7 @@ static RGBClass Flesh_Color(double light, int x, int y)
 	if (v - index > bayer[y & 3][x & 3] / 16.0) {
 		index++;
 	}
-	return(Flesh[std::min(index, 7)]);
+	return(FleshRamp[std::min(index, 7)]);
 }
 
 
@@ -6234,12 +6389,45 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 				continue;
 			}
 			// Three coils round the hull, each pulled a little in turn as the tentacle squeezes.
+			// (drawn below)
 			for (int coil = 0; coil < 3; coil++) {
 				double const phase = (age + coil * 5) * 0.35;
 				double const ox = std::sin(phase + coil * 2.1) * 9;
 				double const oy = (coil - 1) * 5 + std::cos(phase) * 2;
 				Draw_Tentacle(cliprect, rootx, rooty, hull.X + ox, hull.Y + oy, 1.2, thick);
 			}
+		}
+		for (VeinholeStab const & stab : data->Stabs) {
+			if (stab.Victim == nullptr || stab.Victim->IsInLimbo) {
+				continue;
+			}
+			Point2D body;
+			if (!TacticalMap->Coord_To_Pixel(stab.Victim->Center_Coord(), body)) {
+				continue;
+			}
+			// The root sits on the edge of the 5x5 field round the head, on the side of the target.
+			double const dx = body.X - center.X;
+			double const dy = body.Y - center.Y;
+			double const edge = 1.0 / std::max(0.01, std::fabs(dx) / 120 + std::fabs(dy) / 60);
+			double const rootx = center.X + dx * std::min(1.0, edge);
+			double const rooty = center.Y + dy * std::min(1.0, edge);
+			{
+				TentacleCanvas canvas(cliprect);
+				for (int my = -3; my <= 3; my++) {
+					for (int mx = -8; mx <= 8; mx++) {
+						if ((mx / 8.0) * (mx / 8.0) + (my / 3.0) * (my / 3.0) <= 1.0) {
+							canvas.Darken((int)rootx + mx, (int)rooty + my);
+						}
+					}
+				}
+			}
+			int const age = Frame - stab.Start;
+			double const t = age < GRAB_REACH ? Smooth(double(age) / GRAB_REACH) : 1.0;
+			// After the strike the tip jabs up and down into the target once a second.
+			double const jab = age < GRAB_REACH ? 0.0 : std::fabs(std::sin((age - GRAB_REACH) * 3.14159265 / TICKS_PER_SECOND)) * 6;
+			FleshRamp = RedFlesh;
+			Draw_Tentacle(cliprect, rootx, rooty, rootx + (body.X - rootx) * t, rooty + (body.Y - 4 - jab - rooty) * t, 0.6, 1.0);
+			FleshRamp = Flesh;
 		}
 	}
 }
@@ -6326,7 +6514,12 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 			s.Serialize(crush.Victim);
 			s.Serialize(crush.Start);
 		}
+		for (VeinholeStab & stab : data.Stabs) {
+			s.Serialize(stab.Victim);
+			s.Serialize(stab.Start);
+		}
 		s.Serialize(data.NextGrab);
+		s.Serialize(data.NextStab);
 		s.Serialize(data.ClosedUntil);
 		s.Serialize(data.ClosedFrames);
 		s.Serialize(data.FeedFrom);
