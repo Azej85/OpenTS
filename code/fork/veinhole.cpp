@@ -44,6 +44,7 @@
 #include "draw.h"
 #include "lightcon.h"
 #include "cell.h"
+#include "isotype.h"
 #include "fork/fork.h"
 #include "fork/sidetable.h"
 #include "globals.h"
@@ -772,6 +773,39 @@ void Veinhole_Init_Theater(TheaterType theater)
 }
 
 
+// Lowers the 3x3 cells of the body by one level into the ramped pit a monster digs when it appears during play.
+static void Dig_Pit(Cell const & cell)
+{
+	static RampType const ramps[3][3] = {
+		{ RAMP_MID_SE, RAMP_SOUTH, RAMP_MID_SW },
+		{ RAMP_EAST,   RAMP_NONE,  RAMP_WEST   },
+		{ RAMP_MID_NE, RAMP_NORTH, RAMP_MID_NW },
+	};
+	if (Map[cell].Ramp != RAMP_NONE || Map[cell].Height <= 0) {
+		return;
+	}
+	int const height = Map[cell].Height;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			CellClass const & around = Map[cell + Cell(x, y)];
+			if (around.Height != height || around.Ramp != RAMP_NONE) {
+				return;
+			}
+		}
+	}
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			CellClass & pit = Map[cell + Cell(x, y)];
+			pit.Ramp = ramps[y + 1][x + 1];
+			pit.ITType = pit.Ramp > RAMP_NONE ? IsometricTileType(pit.Ramp + IsometricTileTypeClass::RampStart - 1) : ISOTILE_CLEAR;
+			pit.SubTile = 0;
+			pit.Height--;
+			pit.Recalc_Attributes();
+		}
+	}
+}
+
+
 static void Place_Monster(Cell const & cell)
 {
 	CellClass * cellptr = &Map[cell];
@@ -805,6 +839,8 @@ void Veinhole_Read_Scenario(CCINIClass const & ini)
 		}
 		VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(cell);
 		if (monster == nullptr) {
+			// A map monster sits in a pit the map already has; one placed on level ground digs the same pit, as in play.
+			Dig_Pit(cell);
 			Place_Monster(cell);
 			monster = VeinholeMonsterClass::Get_Monster_At(cell);
 			// A monster placed on bare ground gets the ring of veins a map monster has, or its veins never start.
@@ -1064,99 +1100,6 @@ static int Vein_Limit(VeinholeMonsterClass const * monster)
 }
 
 
-// Groups of living monsters whose veins touch, rebuilt once a second: the root index of each monster's group.
-static std::vector<int> & Vein_Groups(void)
-{
-	static std::vector<int> groups;
-	static int built = -1;
-	auto & monsters = VeinholeMonsterClass::VeinholeMonsters;
-	int const second = Frame / TICKS_PER_SECOND;
-	if (built == second && (int)groups.size() == monsters.Count()) {
-		return(groups);
-	}
-	built = second;
-	int const count = monsters.Count();
-	groups.assign(count, 0);
-	for (int i = 0; i < count; i++) {
-		groups[i] = i;
-	}
-	auto root = [](std::vector<int> & g, int i) {
-		while (g[i] != i) {
-			g[i] = g[g[i]];
-			i = g[i];
-		}
-		return(i);
-	};
-	int const cells = Map_Cell_Count();
-	std::vector<short> owner(cells, -1);
-	Map.Reset_Iterator();
-	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
-		if (cellptr->Overlay != OVERLAY_VEINS) {
-			continue;
-		}
-		int const index = Map_Cell_Index(cellptr->CellID);
-		if (index < 0 || index >= cells) {
-			continue;
-		}
-		for (int i = 0; i < count; i++) {
-			VeinholeMonsterClass const * monster = monsters[i];
-			if (monster->IsDead || monster->GrowthState == nullptr || !monster->GrowthState[index]) {
-				continue;
-			}
-			if (owner[index] < 0) {
-				owner[index] = (short)i;
-			} else {
-				groups[root(groups, i)] = root(groups, owner[index]);
-			}
-		}
-	}
-	Map.Reset_Iterator();
-	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
-		int const index = Map_Cell_Index(cellptr->CellID);
-		if (index < 0 || index >= cells || owner[index] < 0) {
-			continue;
-		}
-		for (FacingType facing = FACING_FIRST; facing < FACING_COUNT; facing = (FacingType)(facing + FACING_90)) {
-			Cell const beside = Adjacent_Cell(cellptr->CellID, facing);
-			int const other = Map_Cell_Index(beside);
-			if (other >= 0 && other < cells && owner[other] >= 0 && owner[other] != owner[index]) {
-				groups[root(groups, owner[other])] = root(groups, owner[index]);
-			}
-		}
-	}
-	for (int i = 0; i < count; i++) {
-		groups[i] = root(groups, i);
-	}
-	return(groups);
-}
-
-
-// Veins and limit of all the living monsters whose veins touch this one's: they grow as one network.
-static void Group_Totals(VeinholeMonsterClass const * monster, int & veins, int & limit)
-{
-	auto & monsters = VeinholeMonsterClass::VeinholeMonsters;
-	std::vector<int> const & groups = Vein_Groups();
-	int self = -1;
-	for (int i = 0; i < monsters.Count(); i++) {
-		if (monsters[i] == monster) {
-			self = i;
-		}
-	}
-	veins = monster->VeinCount;
-	limit = Vein_Limit(monster);
-	if (self < 0 || self >= (int)groups.size()) {
-		return;
-	}
-	for (int i = 0; i < monsters.Count() && i < (int)groups.size(); i++) {
-		if (i != self && groups[i] == groups[self] && !monsters[i]->IsDead) {
-			int const other = Vein_Limit(monsters[i]);
-			veins += monsters[i]->VeinCount;
-			limit += std::max(other, 0);
-		}
-	}
-}
-
-
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 {
 	if (Is_Closed(monster)) {
@@ -1166,20 +1109,14 @@ bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 	if (limit <= 0) {
 		return(monster->GrowthCount <= Rule->MaxVeinholeGrowth - 40 && monster->VeinCount <= Rule->MaxVeinholeGrowth - 100);
 	}
-	int veins = 0;
-	int total = 0;
-	Group_Totals(monster, veins, total);
-	return(veins < total);
+	// Each monster keeps to its own limit, even where its veins touch another monster's.
+	return(monster->VeinCount < limit);
 }
 
 
 int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 {
-	int veins = 0;
-	int limit = Vein_Limit(monster);
-	if (limit > 0) {
-		Group_Totals(monster, veins, limit);
-	}
+	int const limit = Vein_Limit(monster);
 	// The queue also holds cells that never mature, so it needs room beyond the vein limit itself.
 	return(limit <= 0 ? Rule->MaxVeinholeGrowth : std::min(limit * 2, Rule->MaxVeinholeGrowth));
 }
@@ -4577,6 +4514,19 @@ int Veinhole_Test_Fill(Cell const & center, int count)
 	}
 	VeinholeMonsterClass::Init_Vein_Growth_System(true);
 	return(placed);
+}
+
+
+int Veinhole_Test_Cover(BuildingClass const * building)
+{
+	int total = 0;
+	int covered = 0;
+	Cell const origin = building->Get_Cell();
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+		total++;
+		covered += Is_Entwining_Vein(origin + *list);
+	}
+	return(total > 0 ? covered * 100 / total : 0);
 }
 
 

@@ -322,6 +322,16 @@ namespace
 			Veinhole_Test_Entwine(std::atoi(arg(1).c_str()));
 		} else if (what == "veinreport") {
 			Veinhole_Test_Report();
+		} else if (what == "probeall") {
+			// Logs every building: veins under its foundation, entwining, and what the veins stopped it doing.
+			for (int i = 0; i < Buildings.Count(); i++) {
+				BuildingClass * building = Buildings[i];
+				Cell const cell = building->Get_Cell();
+				DebugString("FTEST f=%d bprobe %s %s %d,%d cover=%d entwine=%d disabled=%d sell=%d repair=%d powered=%d str=%d\n", frame,
+					(char const *)building->Class->IniName, (char const *)building->House->Class->IniName, cell.X, cell.Y,
+					Veinhole_Test_Cover(building), Veinhole_Entwine_Percent(building), (int)Veinhole_Building_Disabled(building),
+					(int)building->Can_Demolish(), (int)building->Can_Repair(), (int)building->Is_Powered_On(), building->Strength);
+			}
 		} else if (what == "veinfeed") {
 			// Adds food to the monster at cell X,Y and sets its strength to a percent, unless that is -1.
 			ok = Veinhole_Test_Feed(Cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str())), std::atoi(arg(3).c_str()),
