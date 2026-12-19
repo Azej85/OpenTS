@@ -5412,6 +5412,13 @@ static bool Is_Super_Weapon_Hit(WarheadTypeClass const * warhead, TechnoClass co
 	if (warhead == Rule->IonCannonWarhead) {
 		return(true);
 	}
+	// The blast of a hunter seeker that blows up beside a monster has no source.
+	for (TechnoTypeClass const * hunter : {(TechnoTypeClass const *)Rule->GDIHunterSeeker, (TechnoTypeClass const *)Rule->NodHunterSeeker}) {
+		WeaponDataStruct const * slot = hunter != nullptr ? hunter->Get_Weapon(0) : nullptr;
+		if (slot != nullptr && slot->Weapon != nullptr && slot->Weapon->WarheadPtr == warhead) {
+			return(true);
+		}
+	}
 	for (char const * launcher : {"MultiLauncher", "ChemLauncher"}) {
 		WeaponType const index = WeaponTypeClass::From_Name(launcher);
 		if (index != WEAPON_NONE && Weapons[index]->WarheadPtr == warhead) {
