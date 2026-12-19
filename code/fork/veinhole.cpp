@@ -120,6 +120,12 @@ struct VeinholeLevelRules
 	// Whether its mouth thrusts out tentacles when it attacks, instead of raising the gas spout.
 	bool MouthTentacles = false;
 
+	// Whether its veins turn the Tiberium they touch red.
+	bool MakesRed = false;
+
+	// Whether its veins, vines and zone look red; otherwise they keep the orange of the lower levels.
+	bool RedLook = false;
+
 	// Damage per strike in the zone around its body, with no floor: there units made of Tiberium are killed and eaten.
 	int ZoneDamage = 0;
 
@@ -414,6 +420,8 @@ void Veinhole_Read_General(CCINIClass const & ini)
 {
 	if (&ini == RuleINI) {
 		General = VeinholeGeneral{};
+		General.Levels[LEVEL_COUNT - 1].MakesRed = true;
+		General.Levels[LEVEL_COUNT - 1].RedLook = true;
 	}
 
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeTypes"))) {
@@ -523,6 +531,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeMouthTentacles")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].MouthTentacles = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeMakesRed"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeMakesRed")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].MakesRed = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedLook"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeRedLook")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].RedLook = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsTiberium"))) {
@@ -1764,9 +1784,9 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 		Run_Grabs(monster);
 		return;
 	}
-	if (Veinhole_Level(monster) >= 3) {
+	if (Tentacle_Count(monster) > 0) {
 		Start_Grab(monster);
-	} else if (Veinhole_Level(monster) == 2) {
+	} else if (Rules_For(Veinhole_Level(monster)).HoldSeconds > 0) {
 		bool intruder = false;
 		For_Each_On_Zone_Veins(monster, [&intruder](TechnoClass *) {
 			intruder = true;
@@ -1962,7 +1982,7 @@ static bool Touches_Red_Vein(Cell const & cell)
 			continue;
 		}
 		VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(adjacent);
-		if (owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 3) {
+		if (owner != nullptr && !owner->IsDead && Rules_For(Veinhole_Level(owner)).MakesRed) {
 			return(true);
 		}
 	}
@@ -2022,7 +2042,7 @@ static void Update_Red_Under(void)
 		VeinholeMonsterClass const * owner = Under_Owner(entry.second);
 		Cell const cell = Unpack_Cell(entry.first);
 		TiberiumType const type = Map[cell].Tiberium_Type_Here();
-		if (owner == nullptr || Veinhole_Level(owner) < 3 || type == TIBERIUM_NONE || type == General.RedTiberium) {
+		if (owner == nullptr || !Rules_For(Veinhole_Level(owner)).MakesRed || type == TIBERIUM_NONE || type == General.RedTiberium) {
 			continue;
 		}
 		int & time = progress[entry.first];
@@ -2060,7 +2080,7 @@ static void Update_Red_Tiberium(void)
 	bool any = false;
 	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
-		any = any || (!monster->IsDead && Veinhole_Level(monster) >= 3);
+		any = any || (!monster->IsDead && Rules_For(Veinhole_Level(monster)).MakesRed);
 	}
 	std::vector<std::pair<int, int>> & timers = Red_Timers();
 	std::unordered_map<int, int> const earlier(timers.begin(), timers.end());
@@ -2101,7 +2121,7 @@ static VeinholeMonsterClass * Red_Vein_Owner(CellClass const & cell)
 		return(nullptr);
 	}
 	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell.CellID);
-	return(owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 3 ? owner : nullptr);
+	return(owner != nullptr && !owner->IsDead && Rules_For(Veinhole_Level(owner)).MakesRed ? owner : nullptr);
 }
 
 
@@ -2235,7 +2255,7 @@ static RGBClass Last_Level_Red(int red, int green, int blue)
 
 static bool Last_Level_Owner(VeinholeMonsterClass const * owner)
 {
-	return(owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 3);
+	return(owner != nullptr && !owner->IsDead && Rules_For(Veinhole_Level(owner)).RedLook);
 }
 
 // Pixels of terrain objects drawn in this frame. The veins painted afterwards on the cells behind them leave these
@@ -5550,7 +5570,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	TiberiumType const type = cell.Tiberium_Type_Here();
 	// A field being sucked shows its color in the veins under the crystals; the last level shows red all over.
 	bool const sucking = under && type != TIBERIUM_NONE && data != nullptr && Is_Sucking(owner, *data);
-	bool const red = !sucking && (Veinhole_Level(owner) >= 3 || hole != nullptr);
+	bool const red = !sucking && (Rules_For(Veinhole_Level(owner)).RedLook || hole != nullptr);
 	if (!sucking && !red) {
 		return;
 	}
@@ -5558,7 +5578,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	VeinholeMonsterClass const * glow = nullptr;
 	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count() && !sucking; i++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
-		if (!monster->IsDead && Veinhole_Level(monster) >= 3 && !Is_Closed(monster) &&
+		if (!monster->IsDead && Rules_For(Veinhole_Level(monster)).RedLook && !Is_Closed(monster) &&
 			abs(monster->CellID.X - cell.CellID.X) <= 5 && abs(monster->CellID.Y - cell.CellID.Y) <= 5) {
 			glow = monster;
 		}
@@ -5611,7 +5631,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
 				zone = Glow_Zone(glow->CellID, gx, gy);
 			}
-			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && Veinhole_Level(hole) == 2)) {
+			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && !Rules_For(Veinhole_Level(hole)).RedLook)) {
 				// A red haze over the bare ground of the zone, in fine dark red grains.
 				int const r = rgb.Get_Red();
 				int const g = rgb.Get_Green();
@@ -5628,7 +5648,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				}
 				continue;
 			}
-			double chance = Veinhole_Level(owner) >= 3 || sucking ? strength : 0.0;
+			double chance = Rules_For(Veinhole_Level(owner)).RedLook || sucking ? strength : 0.0;
 			chance = std::max(chance, strength + 0.45 * zone);
 			if (hole != nullptr && !sucking) {
 				double const d = abs(x - mouth.X) / 72.0 + abs(y - mouth.Y) / 36.0;
