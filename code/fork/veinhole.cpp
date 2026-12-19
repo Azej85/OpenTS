@@ -3555,6 +3555,31 @@ class CliffWall
 
 
 // One vine from the foot up, with side branches; follows the makeup of the accepted mockup.
+// The frame each cliff cell was first drawn with veins below or above it. Only the look depends on it, so it is not saved.
+static std::unordered_map<int, int> & Cliff_Growth(void)
+{
+	static std::unordered_map<int, int> table;
+	return(table);
+}
+
+
+// How far the vines on a cliff cell have grown, from 0 when veins reach the wall to 1 some twenty seconds later.
+// Vines seen in the first frames drawn, after a start or a load, are fully grown at once.
+static double Cliff_Grown(Cell const & cell)
+{
+	static int first = -1;
+	static int last = -1;
+	if (first < 0 || Frame < last) {
+		first = Frame;
+		Cliff_Growth().clear();
+	}
+	last = Frame;
+	int const time = TICKS_PER_SECOND * 20;
+	auto const found = Cliff_Growth().emplace(Pack_Cell(cell), Frame - first < 2 ? Frame - time : Frame).first;
+	return(std::clamp(double(Frame - found->second) / time, 0.0, 1.0));
+}
+
+
 static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, double length, double reach, int depth, std::vector<std::vector<std::pair<int, int>>> & vines)
 {
 	std::vector<std::pair<int, int>> points;
@@ -3589,7 +3614,7 @@ static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, do
 
 // Veins from below climb up to half of the wall: a low dark mass at the foot, and vines over the rock only.
 // A light growth, on a dirt cliff that may still be blown up, has no mass and only a few short, thin vines.
-static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, bool light)
+static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, bool light, double grown)
 {
 	// A wall whose foot is hidden behind higher ground gets no vines, as they would rise from nowhere.
 	for (int x = x0; x <= x1 && !light; x++) {
@@ -3598,7 +3623,7 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, boo
 		}
 		int const foot = wall.Foot_At(x);
 		double const v = Cliff_Smooth(x, 31, 8.0);
-		int const mass = int(wall.Height_At(x) * 0.5 * (0.05 + 0.08 * v));
+		int const mass = int(wall.Height_At(x) * 0.5 * (0.05 + 0.08 * v) * std::min(1.0, grown * 2.0));
 		for (int y = foot - mass; y <= foot; y++) {
 			if (wall.Rock(x, y)) {
 				wall.Paint(x, y, CLIFF_MASS[(x + y) % 3], 0.75, 0.5);
@@ -3607,7 +3632,7 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, boo
 	}
 	CliffRandom random(seed);
 	std::vector<std::vector<std::pair<int, int>>> vines;
-	double const reach = light ? 0.42 : 0.5;
+	double const reach = (light ? 0.42 : 0.5) * grown;
 	for (int x = x0 + random.Int(0, 3); x <= x1; x += light ? random.Int(8, 13) : random.Int(4, 7)) {
 		if (wall.Has(x) && !wall.Hidden(x, wall.Foot_At(x))) {
 			Cliff_Vine(wall, random, x, wall.Foot_At(x), wall.Height_At(x) * reach * random.Range(0.7, 1.0), reach, 0, vines);
@@ -3636,9 +3661,9 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, boo
 
 
 // Veins from above stop at the edge: a band along the top of the wall and short vines hanging a quarter down.
-static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed, bool light)
+static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed, bool light, double grown)
 {
-	for (int x = x0; x <= x1 && !light; x++) {
+	for (int x = x0; x <= x1 && !light && grown > 0.15; x++) {
 		if (!wall.Has(x)) {
 			continue;
 		}
@@ -3668,7 +3693,7 @@ static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed, bool
 			continue;
 		}
 		int const top = wall.Foot_At(x) - wall.Height_At(x);
-		double const length = wall.Height_At(x) * (light ? 0.18 : 0.25) * random.Range(0.5, 1.0);
+		double const length = wall.Height_At(x) * (light ? 0.18 : 0.25) * random.Range(0.5, 1.0) * grown;
 		double fx = x;
 		double turn = random.Range(-0.3, 0.3);
 		for (int j = 0; j < int(length); j++) {
@@ -3738,6 +3763,11 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 		}
 	}
 	if (!veins && !foot) {
+		Cliff_Growth().erase(Pack_Cell(cell.CellID));
+		return;
+	}
+	double const grown = Cliff_Grown(cell.CellID);
+	if (grown <= 0.0) {
 		return;
 	}
 	bool const last_level = Last_Level_Owner(VeinholeMonsterClass::Get_Vein_Owner_At(grower));
@@ -3831,9 +3861,9 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 		}
 		unsigned int const seed = (unsigned int)(cell.CellID.X * 7919 + cell.CellID.Y * 104729 + side * 13);
 		if (side < 2) {
-			Cliff_Climb(wall, ex0, ex1, seed, dirt);
+			Cliff_Climb(wall, ex0, ex1, seed, dirt, grown);
 		} else {
-			Cliff_Hang(wall, ex0, ex1, seed, dirt);
+			Cliff_Hang(wall, ex0, ex1, seed, dirt, grown);
 		}
 	}
 	wall.Tidy();
