@@ -2379,10 +2379,8 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 		int slopeframe = 0;
 		ShapeSet const * slopeshape = Veinhole_Vein_Slope_Shape(*this, slopeframe);
 		if (slopeshape != nullptr) {
-			// Depth images exist only for the four plain slopes; a corner is drawn without one.
-			ShapeSet const * depth = Ramp <= ARRAY_SIZE(SlopeZShapes) ? SlopeZShapes[Ramp - 1] : nullptr;
-			ShapeDepthShapeClass slopedepth(depth, 0);
-			Draw_Shape(*LogicalSurface, *drawer, slopeshape, slopeframe, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness, depth != nullptr ? &slopedepth : nullptr, Point2D(CELL_PIXEL_W, -2));
+			// Drawn at the depth of the raised corners, or the slope's own ground hides the lower rows of the frame.
+			Draw_Shape(*LogicalSurface, *drawer, slopeshape, slopeframe, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset - LEVEL_PIXEL_H_1, ZGRAD_GROUND, TileBrightness);
 		} else if (Ramp != RAMP_NONE) {
 			ShapeDepthShapeClass slopedepth(SlopeZShapes[Ramp - 1], 0);
 			Draw_Shape(*LogicalSurface, *drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, -2 - yoffset, ZGRAD_GROUND, TileBrightness, SlopeZShapes[Ramp - 1] != NULL ? &slopedepth : NULL, Point2D(CELL_PIXEL_W, -2));
