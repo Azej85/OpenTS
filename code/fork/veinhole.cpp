@@ -3476,8 +3476,9 @@ class CliffWall
 			}
 		}
 
-	private:
 		bool Hidden(int x, int y) const { return(Owner != nullptr && Cliff_Hidden(*Owner, OwnerCenter, x, y)); }
+
+	private:
 		static bool Inside(Rect const & rect, int x, int y) { return(x >= rect.X && y >= rect.Y && x < rect.X + rect.Width && y < rect.Y + rect.Height); }
 		static int Key(int x, int y) { return((x & 0xFFFF) | (y << 16)); }
 		unsigned short & Pixel(int x, int y) const { return(((unsigned short *)(Bits + y * Stride))[x]); }
@@ -3547,8 +3548,9 @@ static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, do
 // A light growth, on a dirt cliff that may still be blown up, has no mass and only a few short, thin vines.
 static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, bool light)
 {
+	// A wall whose foot is hidden behind higher ground gets no vines, as they would rise from nowhere.
 	for (int x = x0; x <= x1 && !light; x++) {
-		if (!wall.Has(x)) {
+		if (!wall.Has(x) || wall.Hidden(x, wall.Foot_At(x))) {
 			continue;
 		}
 		int const foot = wall.Foot_At(x);
@@ -3564,7 +3566,7 @@ static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed, boo
 	std::vector<std::vector<std::pair<int, int>>> vines;
 	double const reach = light ? 0.42 : 0.5;
 	for (int x = x0 + random.Int(0, 3); x <= x1; x += light ? random.Int(8, 13) : random.Int(4, 7)) {
-		if (wall.Has(x)) {
+		if (wall.Has(x) && !wall.Hidden(x, wall.Foot_At(x))) {
 			Cliff_Vine(wall, random, x, wall.Foot_At(x), wall.Height_At(x) * reach * random.Range(0.7, 1.0), reach, 0, vines);
 		}
 	}
