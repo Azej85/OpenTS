@@ -5537,16 +5537,49 @@ static double Red_Reach(VeinholeMonsterClass const * monster)
 }
 
 
-// Round the body of a red-looking level the veins are red through and through, out a little past its 3x3 cells.
-static double Red_Core(double gx, double gy)
+// No red circle round the body (the author's decision); only the red strands remain.
+static double Red_Core(double, double)
 {
-	return(std::clamp((2.5 - std::sqrt(gx * gx + gy * gy)) / 0.6, 0.0, 1.0));
+	return(0);
+}
+
+
+// Tints a bare ground pixel red: evenly all over round the body, in fine grains along the strands further out.
+static bool Red_Ground(unsigned short & pixel, RGBClass const & rgb, double zone, double core, double mouth, int mx, int my)
+{
+	int const r = rgb.Get_Red();
+	int const g = rgb.Get_Green();
+	int const b = rgb.Get_Blue();
+	int const lit = (r + g + b) / 3;
+	// Teeth in the mouth and the flesh of the body drawn on the cell keep their own colours.
+	if ((lit > 150 && mouth < 1.2) || std::max({r, g, b}) - std::min({r, g, b}) > 70) {
+		return(false);
+	}
+	if (core > 0) {
+		double const a = 0.85 * core;
+		double const grain = 0.85 + 0.3 * Hash_Fraction(7, mx, my, 0);
+		int const tr = std::min(255, int((60 + lit * 0.9) * grain));
+		int const tg = int(lit * 0.28 * grain);
+		int const tb = int(lit * 0.22 * grain);
+		pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (tr - r) * a), int(g + (tg - g) * a), int(b + (tb - b) * a));
+		return(true);
+	}
+	if (zone <= 0 || lit < 28 || lit > 150 || std::max({r, g, b}) - std::min({r, g, b}) > 60) {
+		return(false);
+	}
+	if (Hash_Fraction(7, mx, my, 0) < 0.5 * zone) {
+		pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 70 + lit), lit / 3, lit / 4);
+	} else {
+		double const a = 0.45 * zone;
+		pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (170 - r) * a), int(g * (1 - a)), int(b * (1 - a)));
+	}
+	return(true);
 }
 
 
 static double Glow_Zone(Cell const & monster, double gx, double gy, double reach)
 {
-	double zone = std::clamp((1.3 - std::sqrt(gx * gx + gy * gy)) / 0.7, 0.0, 1.0);
+	double zone = 0;
 	gx *= 3.0 / reach;
 	gy *= 3.0 / reach;
 	for (GlowSegment const & segment : Glow_Strands(monster)) {
@@ -5697,20 +5730,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				zone = std::max(zone, core * 0.8);
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && !Rules_For(Veinhole_Level(hole)).RedLook)) {
-				// A red haze over the bare ground of the zone, in fine dark red grains.
-				int const r = rgb.Get_Red();
-				int const g = rgb.Get_Green();
-				int const b = rgb.Get_Blue();
-				int const lit = (r + g + b) / 3;
-				if (zone <= 0 || lit < 28 || lit > 150 || std::max({r, g, b}) - std::min({r, g, b}) > 60) {
-					continue;
-				}
-				if (Hash_Fraction(7, mx, my, 0) < 0.5 * zone) {
-					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 70 + lit), lit / 3, lit / 4);
-				} else {
-					double const a = 0.45 * zone;
-					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (170 - r) * a), int(g * (1 - a)), int(b * (1 - a)));
-				}
+				Red_Ground(row[x], rgb, zone, core, glow != nullptr ? std::hypot((x - body.X) / 48.0, (y - body.Y + 16) / 24.0) : 9.0, mx, my);
 				continue;
 			}
 			double chance = Rules_For(Veinhole_Level(owner)).RedLook || sucking ? strength : 0.0;
@@ -5719,7 +5739,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				double const d = abs(x - mouth.X) / 72.0 + abs(y - mouth.Y) / 36.0;
 				chance = std::max(chance, std::min(1.0, 2.0 * (1.0 - d)));
 			}
-			if (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= chance || (Hash_Fraction(6, mx, my, 0) >= 0.8 && core < 0.6)) {
+			if (core < 0.5 && (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= chance || (Hash_Fraction(6, mx, my, 0) >= 0.8 && core < 0.3))) {
 				continue;
 			}
 			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
@@ -5888,61 +5908,6 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 
 // Reddens the ground the body's own artwork brings round it, as the cells round it are reddened, since the body is
 // drawn over them.
-static void Draw_Red_Plate(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & center)
-{
-	TentacleCanvas canvas(cliprect);
-	double const reach = Red_Reach(monster);
-	for (int dy = -37; dy <= 37; dy++) {
-		for (int dx = -73; dx <= 73; dx++) {
-			if (abs(dx) / 72.0 + abs(dy) / 36.0 > 1.0) {
-				continue;
-			}
-			// The artwork's ground and flesh are both centered on the mouth, about 16 pixels above the center.
-			double const ex = dx / 48.0;
-			double const ey = dy / 24.0;
-			if (ex * ex + ey * ey < 0.72 * 0.72) {
-				continue;
-			}
-			unsigned short * pixel = canvas.At(center.X + dx, center.Y - 16 + dy);
-			if (pixel == nullptr) {
-				continue;
-			}
-			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(*pixel);
-			double const gx = dx / 48.0 + dy / 24.0;
-			double const gy = dy / 24.0 - dx / 48.0;
-			double const core = Red_Core(gx, gy);
-			// The haze fades out toward the edge of the 3x3 cells, so no straight border shows on bare ground.
-			double const edge = std::clamp((1.0 - abs(dx) / 72.0 - abs(dy) / 36.0) / 0.3, 0.0, 1.0);
-			double const zone = std::max(Glow_Zone(monster->CellID, gx, gy, reach), core * 0.8) * edge;
-			int const mx = monster->CellID.X * 24 - monster->CellID.Y * 24 + dx;
-			int const my = monster->CellID.X * 12 + monster->CellID.Y * 12 + dy;
-			int const r = rgb.Get_Red();
-			int const g = rgb.Get_Green();
-			int const b = rgb.Get_Blue();
-			if (!Is_Vein_Orange(rgb, false)) {
-				int const lit = (r + g + b) / 3;
-				if (zone <= 0 || lit < 28 || lit > 150 || std::max({r, g, b}) - std::min({r, g, b}) > 60) {
-					continue;
-				}
-				if (Hash_Fraction(7, mx, my, 0) < 0.5 * zone) {
-					*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 70 + lit), lit / 3, lit / 4);
-				} else {
-					double const a = 0.45 * zone;
-					*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (170 - r) * a), int(g * (1 - a)), int(b * (1 - a)));
-				}
-				continue;
-			}
-			double const chance = std::max(0.3 + 0.45 * zone, core);
-			if (Hash_Fraction(5, mx >> 2, my >> 2, 0) >= chance || (Hash_Fraction(6, mx, my, 0) >= 0.8 && core < 0.6)) {
-				continue;
-			}
-			int const color = std::clamp(16 + int(std::lround((1 - std::min(255.0, (r + g + b) / 3 * 1.7) / 255) * 15)), 16, 28);
-			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(nullptr, color));
-		}
-	}
-}
-
-
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
 	Drawn_Terrain().clear();
@@ -5960,9 +5925,6 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 		Point2D center;
 		if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
 			continue;
-		}
-		if (Rules_For(Veinhole_Level(monster)).RedLook && !Is_Closed(monster) && Dying_Ticks(monster) < 0) {
-			Draw_Red_Plate(cliprect, monster, center);
 		}
 		Draw_Mouth_Tentacles(cliprect, monster, center);
 		// A level with one tentacle sends it from the middle of its mouth, the others from the rim toward the prey.
