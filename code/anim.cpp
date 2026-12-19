@@ -1414,7 +1414,7 @@ void AnimClass::Vein_Attack_AI(void)
 	CellClass * cellptr = &Map[(Coord const &)PositionCoord];
 	ObjectClass * optr = cellptr->Cell_Occupier();
 
-	if (optr == NULL || optr->HeightAGL > 0 || cellptr->Overlay != OVERLAY_VEINS || cellptr->OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN || cellptr->Ramp != 0) {
+	if (optr == NULL || optr->HeightAGL > 0 || cellptr->Overlay != OVERLAY_VEINS || cellptr->OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN || (cellptr->Ramp != 0 && !Veinhole_Vein_Slopes())) {
 		IsToDelete = true;
 	}
 

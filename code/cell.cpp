@@ -6019,7 +6019,7 @@ bool CellClass::Is_Tile_Destroyable_Cliff(void) const
 /// </summary>
 void CellClass::Trigger_Veins(void)
 {
-	if (Overlay == OVERLAY_VEINS && OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN && Ramp == RAMP_NONE && !IsAnimAttached) {
+	if (Overlay == OVERLAY_VEINS && OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN && (Ramp == RAMP_NONE || Veinhole_Vein_Slopes()) && !IsAnimAttached) {
 		ObjectClass * occupier = Cell_Occupier();
 		while (occupier != NULL) {
 			if (occupier->HeightAGL <= 5 && occupier->Is_Techno() &&

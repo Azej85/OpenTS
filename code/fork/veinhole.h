@@ -158,7 +158,8 @@ void Veinhole_Vein_Grew(Cell const & cell);
 bool Veinhole_Veins_Touch_Tiberium(void);
 
 // Veins on slopes: with Ext.VeinSlopes= set and its image found, veins also grow on slope corners, and a vein on
-// any slope keeps the flat frame numbers and draws from the slope image. Ramp_Limit is the steepest ramp veins take.
+// any slope keeps the flat frame numbers, draws from the slope image and attacks units as on flat ground.
+// Ramp_Limit is the steepest ramp veins take.
 bool Veinhole_Vein_Slopes(void);
 RampType Veinhole_Vein_Ramp_Limit(void);
 ShapeSet const * Veinhole_Vein_Slope_Shape(CellClass const & cell, int & frame);
