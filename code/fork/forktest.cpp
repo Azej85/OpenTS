@@ -366,7 +366,9 @@ namespace
 			BuildingClass * building = dynamic_cast<BuildingClass *>(Find(arg(1)));
 			ok = building != NULL;
 			if (ok) {
-				int const amount = building->Storage.Increase_Amount(std::atoi(arg(2).c_str()), 0);
+				// Increase_Amount gives the new amount in the slot, so the bails added are taken from the argument.
+				int const amount = std::atoi(arg(2).c_str());
+				building->Storage.Increase_Amount(amount, 0);
 				building->House->Tiberium.Increase_Amount(amount, 0);
 				DebugString("FTEST f=%d store %s +%d total=%d house=%d\n", frame, arg(1).c_str(), amount,
 					building->Storage.Get_Total_Amount(), building->House->Tiberium.Get_Total_Amount());
