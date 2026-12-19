@@ -127,6 +127,16 @@ struct VeinholeLevelRules
 	int ZoneRadius = 2;
 	int ZoneVehicleDamage = 0;
 
+	// Percent of their speed light vehicles keep in the zone around its body.
+	int ZoneVehicleSpeed = 100;
+
+	// Whether it answers an attack with gas from the ground under the units in its zone.
+	bool PoreGas = false;
+
+	// Gas clouds it releases when it dies, and how many cells round its body they reach.
+	int DeathGas = 0;
+	int DeathGasRadius = 0;
+
 	// Credits worth of Tiberium eaten and minutes spent at this level before it rises to the next; 0 food never rises.
 	int PromoteFood = 0;
 	int PromoteMinutes = 0;
@@ -183,9 +193,6 @@ struct VeinholeGeneral
 	int TentacleRange = 3;
 	int TentacleRate = 30;
 	int TentacleCount = 3;
-
-	// Gas clouds released over the patch when a monster of the last level dies.
-	int DeathGas = 24;
 
 	// Damage per second a tentacle crushes a light vehicle with.
 	int CrushDamage = 40;
@@ -465,6 +472,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].ZoneVehicleDamage = std::clamp(atoi(values[i].c_str()), 0, 1000);
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeZoneVehicleSpeed"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeZoneVehicleSpeed")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].ZoneVehicleSpeed = std::clamp(atoi(values[i].c_str()), 0, 100);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePoreGas"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePoreGas")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].PoreGas = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePullSeconds"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholePullSeconds")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
@@ -514,7 +533,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.TentacleRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRange"), General.TentacleRange), 0, 10);
 	General.TentacleRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRate"), General.TentacleRate));
 	General.TentacleCount = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacles"), General.TentacleCount), 0, MAX_GRABS);
-	General.DeathGas = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeDeathGas"), General.DeathGas), 0, 200);
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeDeathGas"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeDeathGas")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].DeathGas = std::clamp(atoi(values[i].c_str()), 0, 200);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeDeathGasRadius"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeDeathGasRadius")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].DeathGasRadius = std::clamp(atoi(values[i].c_str()), 0, 3);
+		}
+	}
 	General.CrushDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeCrushDamage"), General.CrushDamage), 0, 10000);
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEMPTime"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEMPTime")));
@@ -684,7 +714,8 @@ static int const SPOUT_LAST = 10;
 int Veinhole_Body_Frame(VeinholeMonsterClass const * monster, int frame)
 {
 	// A monster that thrusts out tentacles keeps its mouth open wide instead of raising the spout.
-	if (frame >= SPOUT_FIRST && frame <= SPOUT_LAST && Rules_For(Veinhole_Level(monster)).MouthTentacles) {
+	// The spout also tops out at the frame after these, which only the dying shows.
+	if (frame >= SPOUT_FIRST && frame <= SPOUT_LAST + 1 && Rules_For(Veinhole_Level(monster)).MouthTentacles) {
 		return(frame == SPOUT_FIRST ? 3 : 4);
 	}
 	return(frame);
@@ -1279,12 +1310,13 @@ static bool Is_Ground_Target(TechnoClass const * techno)
 }
 
 
-// Calls the action for every ground unit and soldier standing on veins within two cells of the monster's center.
+// Calls the action for every ground unit and soldier standing on veins in the zone around the monster's body.
 template<typename Action>
 static void For_Each_On_Zone_Veins(VeinholeMonsterClass const * monster, Action action)
 {
-	for (int y = -2; y <= 2; y++) {
-		for (int x = -2; x <= 2; x++) {
+	int const radius = Rules_For(Veinhole_Level(monster)).ZoneRadius;
+	for (int y = -radius; y <= radius; y++) {
+		for (int x = -radius; x <= radius; x++) {
 			Cell const cell = monster->CellID + Cell(x, y);
 			if (!Map.In_Radar(cell) || Map[cell].Overlay != OVERLAY_VEINS) {
 				continue;
@@ -1305,10 +1337,7 @@ bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 		return(true);
 	}
 	int const level = Veinhole_Level(monster);
-	if (level >= 3) {
-		return(true);
-	}
-	if (level == 2) {
+	if (Rules_For(level).PoreGas) {
 		For_Each_On_Zone_Veins(monster, [](TechnoClass * techno) {
 			// Healing gas would undo the draining; a unit the veins feed on gets none.
 			if (Veinhole_Absorbs(techno->Get_Cell(), techno)) {
@@ -1320,17 +1349,17 @@ bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 		});
 		return(true);
 	}
-	return(false);
+	// The tentacled mouth never raises the spout to spit.
+	return(Rules_For(level).MouthTentacles);
 }
 
 
 void Veinhole_Death_Gas(VeinholeMonsterClass * monster)
 {
-	if (Veinhole_Level(monster) < 3) {
-		return;
-	}
-	for (int index = 0; index < General.DeathGas; index++) {
-		Cell const cell = monster->CellID + Cell(Scen->RandomNumber() % 5 - 2, Scen->RandomNumber() % 5 - 2);
+	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(monster));
+	int const span = rules.DeathGasRadius * 2 + 1;
+	for (int index = 0; index < rules.DeathGas; index++) {
+		Cell const cell = monster->CellID + Cell(Scen->RandomNumber() % span - rules.DeathGasRadius, Scen->RandomNumber() % span - rules.DeathGasRadius);
 		if (!Map.In_Radar(cell)) {
 			continue;
 		}
@@ -1622,6 +1651,10 @@ int Veinhole_Speed_Percent(FootClass const * foot)
 		return(100);
 	}
 	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(owner));
+	// Light vehicles wade through the zone as through mud.
+	if (in_zone && foot->RTTI == RTTI_UNIT && foot->TClass->Armor != ARMOR_STEEL) {
+		return(rules.ZoneVehicleSpeed);
+	}
 	if (!Is_Prey(foot, in_zone, rules)) {
 		return(100);
 	}
@@ -4183,7 +4216,8 @@ static void Draw_Tentacle(Rect const & cliprect, double rx, double ry, double tx
 static void Draw_Mouth_Tentacles(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & center)
 {
 	int const frame = monster->ShapeFrame;
-	if (frame < SPOUT_FIRST || frame > SPOUT_LAST || !Rules_For(Veinhole_Level(monster)).MouthTentacles || Map.Is_Fogged(monster->Center_Coord())) {
+	if (frame < SPOUT_FIRST || frame > SPOUT_LAST || !Rules_For(Veinhole_Level(monster)).MouthTentacles
+		|| monster->CurrentState == VeinholeMonsterClass::DYING || Map.Is_Fogged(monster->Center_Coord())) {
 		return;
 	}
 	static double const rise[SPOUT_LAST - SPOUT_FIRST + 1] = {0.35, 0.65, 0.9, 1.0};
