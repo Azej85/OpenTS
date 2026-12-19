@@ -790,6 +790,99 @@ static int Vein_Limit(VeinholeMonsterClass const * monster)
 }
 
 
+// Groups of living monsters whose veins touch, rebuilt once a second: the root index of each monster's group.
+static std::vector<int> & Vein_Groups(void)
+{
+	static std::vector<int> groups;
+	static int built = -1;
+	auto & monsters = VeinholeMonsterClass::VeinholeMonsters;
+	int const second = Frame / TICKS_PER_SECOND;
+	if (built == second && (int)groups.size() == monsters.Count()) {
+		return(groups);
+	}
+	built = second;
+	int const count = monsters.Count();
+	groups.assign(count, 0);
+	for (int i = 0; i < count; i++) {
+		groups[i] = i;
+	}
+	auto root = [](std::vector<int> & g, int i) {
+		while (g[i] != i) {
+			g[i] = g[g[i]];
+			i = g[i];
+		}
+		return(i);
+	};
+	int const cells = Map_Cell_Count();
+	std::vector<short> owner(cells, -1);
+	Map.Reset_Iterator();
+	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+		if (cellptr->Overlay != OVERLAY_VEINS) {
+			continue;
+		}
+		int const index = Map_Cell_Index(cellptr->CellID);
+		if (index < 0 || index >= cells) {
+			continue;
+		}
+		for (int i = 0; i < count; i++) {
+			VeinholeMonsterClass const * monster = monsters[i];
+			if (monster->IsDead || monster->GrowthState == nullptr || !monster->GrowthState[index]) {
+				continue;
+			}
+			if (owner[index] < 0) {
+				owner[index] = (short)i;
+			} else {
+				groups[root(groups, i)] = root(groups, owner[index]);
+			}
+		}
+	}
+	Map.Reset_Iterator();
+	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+		int const index = Map_Cell_Index(cellptr->CellID);
+		if (index < 0 || index >= cells || owner[index] < 0) {
+			continue;
+		}
+		for (FacingType facing = FACING_FIRST; facing < FACING_COUNT; facing = (FacingType)(facing + FACING_90)) {
+			Cell const beside = Adjacent_Cell(cellptr->CellID, facing);
+			int const other = Map_Cell_Index(beside);
+			if (other >= 0 && other < cells && owner[other] >= 0 && owner[other] != owner[index]) {
+				groups[root(groups, owner[other])] = root(groups, owner[index]);
+			}
+		}
+	}
+	for (int i = 0; i < count; i++) {
+		groups[i] = root(groups, i);
+	}
+	return(groups);
+}
+
+
+// Veins and limit of all the living monsters whose veins touch this one's: they grow as one network.
+static void Group_Totals(VeinholeMonsterClass const * monster, int & veins, int & limit)
+{
+	auto & monsters = VeinholeMonsterClass::VeinholeMonsters;
+	std::vector<int> const & groups = Vein_Groups();
+	int self = -1;
+	for (int i = 0; i < monsters.Count(); i++) {
+		if (monsters[i] == monster) {
+			self = i;
+		}
+	}
+	veins = monster->VeinCount;
+	limit = Vein_Limit(monster);
+	if (self < 0 || self >= (int)groups.size()) {
+		return;
+	}
+	for (int i = 0; i < monsters.Count() && i < (int)groups.size(); i++) {
+		if (i != self && groups[i] == groups[self] && !monsters[i]->IsDead) {
+			int const other = Vein_Limit(monsters[i]);
+			veins += monsters[i]->VeinCount;
+			limit += std::max(other, 0);
+		}
+	}
+}
+
+
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 {
 	if (Is_Closed(monster)) {
@@ -799,13 +892,20 @@ bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 	if (limit <= 0) {
 		return(monster->GrowthCount <= Rule->MaxVeinholeGrowth - 40 && monster->VeinCount <= Rule->MaxVeinholeGrowth - 100);
 	}
-	return(monster->VeinCount < limit);
+	int veins = 0;
+	int total = 0;
+	Group_Totals(monster, veins, total);
+	return(veins < total);
 }
 
 
 int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 {
-	int const limit = Vein_Limit(monster);
+	int veins = 0;
+	int limit = Vein_Limit(monster);
+	if (limit > 0) {
+		Group_Totals(monster, veins, limit);
+	}
 	// The queue also holds cells that never mature, so it needs room beyond the vein limit itself.
 	return(limit <= 0 ? Rule->MaxVeinholeGrowth : std::min(limit * 2, Rule->MaxVeinholeGrowth));
 }
@@ -3697,8 +3797,78 @@ void Veinhole_Harvester_Spill(UnitClass const * unit)
 }
 
 
+// The living monsters whose veins touch the dead one's take over its veins, each the part nearest its own; only
+// the cells round the dead body fall back into the pit.
+static void Hand_Over_Veins(VeinholeMonsterClass * dead)
+{
+	auto & monsters = VeinholeMonsterClass::VeinholeMonsters;
+	int const cells = Map_Cell_Count();
+	if (dead->GrowthState == nullptr) {
+		return;
+	}
+	std::vector<VeinholeMonsterClass *> heir(cells, nullptr);
+	std::vector<Cell> wave;
+	auto is_left = [dead](Cell const & cell, int index) {
+		return(Map[cell].Overlay == OVERLAY_VEINS && dead->GrowthState[index] &&
+			(abs(cell.X - dead->CellID.X) > 2 || abs(cell.Y - dead->CellID.Y) > 2));
+	};
+	Map.Reset_Iterator();
+	for (CellClass * cellptr = Map.Iterate(); cellptr != nullptr; cellptr = Map.Iterate()) {
+		int const index = Map_Cell_Index(cellptr->CellID);
+		if (index < 0 || index >= cells || !is_left(cellptr->CellID, index)) {
+			continue;
+		}
+		for (FacingType facing = FACING_FIRST; facing < FACING_COUNT; facing = (FacingType)(facing + FACING_90)) {
+			Cell const beside = Adjacent_Cell(cellptr->CellID, facing);
+			int const other = Map_Cell_Index(beside);
+			if (other < 0 || other >= cells || Map[beside].Overlay != OVERLAY_VEINS) {
+				continue;
+			}
+			for (int i = 0; i < monsters.Count() && heir[index] == nullptr; i++) {
+				VeinholeMonsterClass * monster = monsters[i];
+				if (monster != dead && !monster->IsDead && monster->GrowthState != nullptr && monster->GrowthState[other]) {
+					heir[index] = monster;
+					wave.push_back(cellptr->CellID);
+				}
+			}
+			if (heir[index] != nullptr) {
+				break;
+			}
+		}
+	}
+	// Spreads out from the border cells through the dead monster's veins, so each heir takes the part nearest it.
+	for (std::size_t next = 0; next < wave.size(); next++) {
+		Cell const cell = wave[next];
+		VeinholeMonsterClass * monster = heir[Map_Cell_Index(cell)];
+		for (FacingType facing = FACING_FIRST; facing < FACING_COUNT; facing = (FacingType)(facing + FACING_90)) {
+			Cell const beside = Adjacent_Cell(cell, facing);
+			int const other = Map_Cell_Index(beside);
+			if (other >= 0 && other < cells && heir[other] == nullptr && Map.In_Radar(beside) && is_left(beside, other)) {
+				heir[other] = monster;
+				wave.push_back(beside);
+			}
+		}
+	}
+	int taken = 0;
+	for (Cell const & cell : wave) {
+		int const index = Map_Cell_Index(cell);
+		VeinholeMonsterClass * monster = heir[index];
+		dead->GrowthState[index] = false;
+		monster->GrowthState[index] = true;
+		if (Map[cell].OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+			monster->VeinCount++;
+		}
+		taken++;
+	}
+	if (taken > 0) {
+		DebugString("VEINHOLE %d,%d veins taken over: %d cells\n", dead->CellID.X, dead->CellID.Y, taken);
+	}
+}
+
+
 void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 {
+	Hand_Over_Veins(monster);
 	Pits().push_back({Pack_Cell(monster->CellID), Frame});
 	Drop_Crate(monster);
 	VeinholeData * data = Monsters().Find(monster);
