@@ -5920,11 +5920,12 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 
 // Reddens the ground the body's own artwork brings round it, as the cells round it are reddened, since the body is
 // drawn over them.
-// The orange veins painted into the 3x3 plate of the body's artwork turn red like the veins round it. The body is drawn
-// after its cells are tinted, so its plate is tinted here, after the objects; ground and flesh keep their colours.
+// The 3x3 plate of the body's artwork takes the red of the cells round it: its orange veins redden and the red strands
+// run on over its ground up to the flesh. The body is drawn after its cells are tinted, so its plate is tinted here.
 static void Draw_Red_Plate_Veins(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & center)
 {
 	TentacleCanvas canvas(cliprect);
+	double const reach = Red_Reach(monster);
 	for (int dy = -38; dy <= 38; dy++) {
 		for (int dx = -74; dx <= 74; dx++) {
 			if (abs(dx) / 74.0 + abs(dy) / 38.0 > 1.0) {
@@ -5935,12 +5936,17 @@ static void Draw_Red_Plate_Veins(Rect const & cliprect, VeinholeMonsterClass con
 				continue;
 			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(*pixel);
-			if (!Is_Vein_Orange(rgb, false)) {
-				continue;
-			}
 			double const gx = dx / 48.0 + dy / 24.0;
 			double const gy = dy / 24.0 - dx / 48.0;
-			if (Red_Core(monster, gx, gy) < 0.5) {
+			double const zone = Glow_Zone(monster->CellID, gx, gy, reach);
+			double const core = Red_Core(monster, gx, gy);
+			if (!Is_Vein_Orange(rgb, false)) {
+				int const mx = monster->CellID.X * 24 - monster->CellID.Y * 24 + dx;
+				int const my = monster->CellID.X * 12 + monster->CellID.Y * 12 + dy - 16;
+				Red_Ground(*pixel, rgb, zone, 0, std::hypot(dx / 48.0, dy / 24.0), mx, my);
+				continue;
+			}
+			if (std::max(core, zone) < 0.5) {
 				continue;
 			}
 			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
