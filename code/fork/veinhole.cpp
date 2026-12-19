@@ -99,6 +99,10 @@ struct VeinholeLevelRules
 
 	// Whether the monster eats Tiberium near its veins.
 	bool EatsTiberium = false;
+	// Whether it eats only the red Tiberium it makes itself.
+	bool EatsOnlyRed = false;
+	// Frames between two bites of Tiberium; 0 takes the common rate.
+	int FeedRate = 0;
 
 	// Damage per strike its veins drain from units made of Tiberium; 0 leaves them alone.
 	int AbsorbDamage = 0;
@@ -522,6 +526,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEatsTiberium")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].EatsTiberium = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsOnlyRed"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEatsOnlyRed")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].EatsOnlyRed = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeLevelFeedRate"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeLevelFeedRate")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].FeedRate = std::max(0, atoi(values[i].c_str()));
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholePromoteFood"))) {
@@ -1308,19 +1324,27 @@ static void Pull_Prey(VeinholeMonsterClass * monster)
 }
 
 
+static TiberiumType Red_Tiberium(void);
+
+
 static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
 {
 	data.FeedCells.erase(std::remove_if(data.FeedCells.begin(), data.FeedCells.end(), [](int packed) {
 		return(Map[Unpack(packed)].Tiberium_Type_Here() == TIBERIUM_NONE);
 	}), data.FeedCells.end());
-	if (data.FeedCells.empty()) {
-		return;
-	}
-	auto fullest = data.FeedCells.begin();
+	// The last level leaves common Tiberium to turn red and feeds only on the red it made.
+	bool const only_red = Rules_For(data.Level).EatsOnlyRed;
+	auto fullest = data.FeedCells.end();
 	for (auto entry = data.FeedCells.begin(); entry != data.FeedCells.end(); ++entry) {
-		if (Map[Unpack(*entry)].OverlayData > Map[Unpack(*fullest)].OverlayData) {
+		if (only_red && Map[Unpack(*entry)].Tiberium_Type_Here() != Red_Tiberium()) {
+			continue;
+		}
+		if (fullest == data.FeedCells.end() || Map[Unpack(*entry)].OverlayData > Map[Unpack(*fullest)].OverlayData) {
 			fullest = entry;
 		}
+	}
+	if (fullest == data.FeedCells.end()) {
+		return;
 	}
 	Cell const cell = Unpack(*fullest);
 	CellClass & cellptr = Map[cell];
@@ -1719,7 +1743,7 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 			Scan_Start_Veins(monster, data);
 		}
 		if (Frame >= data.NextFeed) {
-			data.NextFeed = Frame + General.FeedRate;
+			data.NextFeed = Frame + (rules.FeedRate > 0 ? rules.FeedRate : General.FeedRate);
 			Feed(monster, data);
 		}
 	}
@@ -2909,9 +2933,16 @@ static void Find_Fields(void)
 {
 	std::unordered_map<int, std::vector<int>> cells;
 	for (auto const & entry : Under()) {
-		if (Map[Unpack_Cell(entry.first)].Tiberium_Type_Here() != TIBERIUM_NONE) {
-			cells[entry.second].push_back(entry.first);
+		TiberiumType const type = Map[Unpack_Cell(entry.first)].Tiberium_Type_Here();
+		if (type == TIBERIUM_NONE) {
+			continue;
 		}
+		// A monster that eats only red Tiberium sucks from no other field.
+		VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Monster_At(Unpack_Cell(entry.second));
+		if (owner != nullptr && Rules_For(Veinhole_Level(owner)).EatsOnlyRed && type != Red_Tiberium()) {
+			continue;
+		}
+		cells[entry.second].push_back(entry.first);
 	}
 	Monsters().For_Each([&cells](AbstractClass * object, VeinholeData & data) {
 		VeinholeMonsterClass const * monster = (VeinholeMonsterClass const *)object;
