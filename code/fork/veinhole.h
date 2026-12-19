@@ -58,6 +58,8 @@ void Veinhole_Set_Level(VeinholeMonsterClass * monster, int level);
 ObjectTypeClass const * Veinhole_Type(VeinholeMonsterClass const * monster);
 void const * Veinhole_Shape(VeinholeMonsterClass const * monster, void const * original);
 int Veinhole_Body_Frame(VeinholeMonsterClass const * monster, int frame);
+// Is the last swell and burst of a dying monster over, so its body can go?
+bool Veinhole_Death_Finished(VeinholeMonsterClass const * monster);
 
 // Whether the monster may spread further, and how many cells its growth queue may hold.
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster);

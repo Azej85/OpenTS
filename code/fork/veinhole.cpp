@@ -299,6 +299,10 @@ struct VeinholeData
 
 	// Entwined silos and refineries the monster sucks from, the same way; not saved.
 	std::vector<std::array<int, 3>> Silos;
+
+	// Frame the monster began to die and whether its death gas is out; not saved, so a load replays the death.
+	int DyingSince = -1;
+	bool DeathGasOut = false;
 };
 
 
@@ -720,8 +724,33 @@ static int const SPOUT_FIRST = 7;
 static int const SPOUT_LAST = 10;
 
 
+// Every level dies the same way: it swells a last time without the spout, holds it, then bursts open and lets out
+// its gas, and only then is the body gone.
+static int const DEATH_SWELL = 12;
+static int const DEATH_BURST = 30;
+static int const DEATH_END = 50;
+
+
+static int Dying_Ticks(VeinholeMonsterClass const * monster)
+{
+	VeinholeData const * data = Monsters().Find(monster);
+	return(data != nullptr && data->DyingSince >= 0 ? Frame - data->DyingSince : -1);
+}
+
+
+bool Veinhole_Death_Finished(VeinholeMonsterClass const * monster)
+{
+	return(Dying_Ticks(monster) < 0 || Dying_Ticks(monster) >= DEATH_END);
+}
+
+
 int Veinhole_Body_Frame(VeinholeMonsterClass const * monster, int frame)
 {
+	int const dying = Dying_Ticks(monster);
+	if (dying >= 0) {
+		static int const swell[] = {0, 7, 8};
+		return(dying < DEATH_SWELL ? swell[dying / 4] : dying < DEATH_BURST ? 9 : 4);
+	}
 	// A monster that thrusts out tentacles keeps its mouth open wide instead of raising the spout.
 	// The spout also tops out at the frame after these, which only the dying shows.
 	if (frame >= SPOUT_FIRST && frame <= SPOUT_LAST + 1 && Rules_For(Veinhole_Level(monster)).MouthTentacles) {
@@ -1583,6 +1612,19 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 
 void Veinhole_AI(VeinholeMonsterClass * monster)
 {
+	if (monster->DesiredState == VeinholeMonsterClass::DYING || monster->CurrentState == VeinholeMonsterClass::DYING) {
+		VeinholeData * data = Monsters().Find(monster);
+		if (data != nullptr) {
+			if (data->DyingSince < 0) {
+				data->DyingSince = Frame;
+			}
+			if (!data->DeathGasOut && Frame - data->DyingSince >= DEATH_BURST) {
+				data->DeathGasOut = true;
+				Veinhole_Death_Gas(monster);
+			}
+		}
+		return;
+	}
 	if (Is_Closed(monster)) {
 		// A closed monster keeps its mouth shut and does nothing but hold what its tentacles already caught.
 		monster->LogicTimer = 0;
@@ -3953,7 +3995,9 @@ void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 			crush = VeinholeCrush();
 		}
 	}
-	Veinhole_Death_Gas(monster);
+	if (data == nullptr || !data->DeathGasOut) {
+		Veinhole_Death_Gas(monster);
+	}
 }
 
 
@@ -4233,7 +4277,7 @@ static void Draw_Mouth_Tentacles(Rect const & cliprect, VeinholeMonsterClass con
 {
 	int const frame = monster->ShapeFrame;
 	if (frame < SPOUT_FIRST || frame > SPOUT_LAST || !Rules_For(Veinhole_Level(monster)).MouthTentacles
-		|| monster->CurrentState == VeinholeMonsterClass::DYING || Map.Is_Fogged(monster->Center_Coord())) {
+		|| Dying_Ticks(monster) >= 0 || monster->CurrentState == VeinholeMonsterClass::DYING || Map.Is_Fogged(monster->Center_Coord())) {
 		return;
 	}
 	static double const rise[SPOUT_LAST - SPOUT_FIRST + 1] = {0.35, 0.65, 0.9, 1.0};

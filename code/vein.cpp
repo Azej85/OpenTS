@@ -342,7 +342,7 @@ void VeinholeMonsterClass::AI(void)
 		break;
 
 	case DYING:
-		if (Control.Fetch_Stage() == _state_transition_stage[CurrentState] && !IsDead) {
+		if (Control.Fetch_Stage() == _state_transition_stage[CurrentState] && !IsDead && Veinhole_Death_Finished(this)) {
 			Destroy_Monster();
 		}
 		break;
