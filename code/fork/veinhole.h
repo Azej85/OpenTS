@@ -161,6 +161,8 @@ bool Veinhole_Tree_Infested(Cell const & cell);
 void Veinhole_Test_Entwine(int percent);
 // Test hook: logs the level, food and vein count of every monster.
 void Veinhole_Test_Report(void);
+// Test hook: adds food to the monster at the cell and sets its strength to the percent given, if not negative.
+bool Veinhole_Test_Feed(Cell const & cell, int food, int percent);
 // Test hook: grows veins ring by ring round the monster at the cell until that many cells carry them.
 int Veinhole_Test_Fill(Cell const & center, int count);
 // Winds veins over a building: its concrete is overgrown and strands climb its walls from the ground on every side.

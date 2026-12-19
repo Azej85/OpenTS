@@ -193,6 +193,7 @@ namespace
 				unit->PositionCoord.X, unit->PositionCoord.Y, unit->PositionCoord.Z, (int)unit->PrimaryFacing.Current().As_Dir256(),
 				unit->IsInLimbo, unit->IsFollowing, Name_Of(puller).c_str(), Name_Of(unit->FollowingMe).c_str(),
 				Name_Of(Hitch_Target(unit)).c_str(), (int)unit->Mission, unit->Strength, reach, bend, unit->Status, (int)unit->Locomotion->Is_Moving(), (int)(unit->NavCom != NULL), Prisoners_Held(unit));
+			DebugString("FTEST f=%d %s vspeed=%d\n", frame, Name_Of(unit).c_str(), Veinhole_Speed_Percent(unit));
 		}
 		for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count(); i++) {
 			VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
@@ -212,9 +213,9 @@ namespace
 			for (int j = 0; j < i; j++) {
 				if (Infantry[j]->Class == soldier->Class) number++;
 			}
-			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d height=%d limbo=%d mission=%d str=%d\n", frame, (char const *)soldier->Class->IniName, number,
+			DebugString("FTEST f=%d %s:%d house=%s pos=%d,%d,%d height=%d limbo=%d mission=%d str=%d vspeed=%d\n", frame, (char const *)soldier->Class->IniName, number,
 				(char const *)soldier->House->Class->IniName, soldier->PositionCoord.X, soldier->PositionCoord.Y, soldier->PositionCoord.Z,
-				soldier->HeightAGL, soldier->IsInLimbo, (int)soldier->Mission, soldier->Strength);
+				soldier->HeightAGL, soldier->IsInLimbo, (int)soldier->Mission, soldier->Strength, Veinhole_Speed_Percent(soldier));
 		}
 	}
 
@@ -321,6 +322,10 @@ namespace
 			Veinhole_Test_Entwine(std::atoi(arg(1).c_str()));
 		} else if (what == "veinreport") {
 			Veinhole_Test_Report();
+		} else if (what == "veinfeed") {
+			// Adds food to the monster at cell X,Y and sets its strength to a percent, unless that is -1.
+			ok = Veinhole_Test_Feed(Cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str())), std::atoi(arg(3).c_str()),
+				arg(4).empty() ? -1 : std::atoi(arg(4).c_str()));
 		} else if (what == "veinfill") {
 			int const placed = Veinhole_Test_Fill(Cell(short(std::atoi(arg(1).c_str())), short(std::atoi(arg(2).c_str()))), std::atoi(arg(3).c_str()));
 			DebugString("FTEST f=%d veinfill placed %d\n", frame, placed);

@@ -1432,10 +1432,37 @@ static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const 
 }
 
 
+// The frame each unit was last pulled a cell towards a monster; only compared, never followed, and not saved.
+static std::unordered_map<FootClass const *, std::pair<int, int>> & Pulled(void)
+{
+	static std::unordered_map<FootClass const *, std::pair<int, int>> table;
+	return(table);
+}
+
+
+// Whether the unit is being dragged a cell towards a monster just now.
+static bool Is_Dragged(FootClass const * foot)
+{
+	auto const found = Pulled().find(foot);
+	return(found != Pulled().end() && foot->NavCom == &Map[Unpack(found->second.second)] && Frame - found->second.first < TICKS_PER_SECOND * 10);
+}
+
+
 static void Pull_Prey(VeinholeMonsterClass * monster)
 {
-	auto pull = [monster](FootClass * foot) {
+	int const every = Rules_For(Veinhole_Level(monster)).PullSeconds * TICKS_PER_SECOND;
+	if (Frame % TICKS_PER_SECOND == 0) {
+		for (auto it = Pulled().begin(); it != Pulled().end(); ) {
+			it = Frame - it->second.first > TICKS_PER_MINUTE ? Pulled().erase(it) : std::next(it);
+		}
+	}
+	auto pull = [monster, every](FootClass * foot) {
 		if (foot->IsInLimbo || foot->Strength <= 0 || foot->HeightAGL > 5 || foot->NavCom != nullptr || !Is_Tiberium_Unit(foot)) {
+			return;
+		}
+		// Each unit keeps its own beat, so a step that took long to walk does not wait for the next round number.
+		auto const last = Pulled().find(foot);
+		if (last != Pulled().end() && Frame - last->second.first < every) {
 			return;
 		}
 		bool in_zone = false;
@@ -1447,7 +1474,8 @@ static void Pull_Prey(VeinholeMonsterClass * monster)
 			(short)(cell.Y + (monster->CellID.Y > cell.Y) - (monster->CellID.Y < cell.Y)));
 		foot->Assign_Mission(MISSION_MOVE);
 		foot->Assign_Destination(&Map[step]);
-		DebugString("VEINHOLE pulls %s to %d,%d\n", (char const *)foot->TClass->IniName, step.X, step.Y);
+		Pulled()[foot] = std::make_pair(Frame, Pack_Cell(step));
+		DebugString("VEINHOLE f=%d pulls %s to %d,%d\n", Frame, (char const *)foot->TClass->IniName, step.X, step.Y);
 	};
 	for (int index = 0; index < Infantry.Count(); index++) {
 		pull(Infantry[index]);
@@ -1782,7 +1810,7 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 	free_grab->FeetY = best->PositionCoord.Y;
 	free_grab->FeetZ = best->PositionCoord.Z;
 	Monsters().Fetch(monster).NextGrab = Frame + General.TentacleRate;
-	DebugString("VEINHOLE %d,%d grabs %s\n", monster->CellID.X, monster->CellID.Y, (char const *)best->Class->IniName);
+	DebugString("VEINHOLE %d,%d grabs %s held=%d\n", monster->CellID.X, monster->CellID.Y, (char const *)best->Class->IniName, (int)best_held);
 }
 
 
@@ -1918,7 +1946,7 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 	if ((rules.AbsorbDamage > 0 || rules.ZoneDamage > 0) && Frame % 2 == 0) {
 		Drain_Body(monster, rules);
 	}
-	if (rules.PullSeconds > 0 && Frame % (rules.PullSeconds * TICKS_PER_SECOND) == 0) {
+	if (rules.PullSeconds > 0) {
 		Pull_Prey(monster);
 	}
 	Promote(monster, data);
@@ -1965,6 +1993,10 @@ int Veinhole_Speed_Percent(FootClass const * foot)
 		return(rules.ZoneVehicleSpeed);
 	}
 	if (!Is_Prey(foot, in_zone, rules)) {
+		return(100);
+	}
+	// A unit the monster drags walks at its own pace; the veins do not slow the pull.
+	if (!in_zone && Is_Dragged(foot)) {
 		return(100);
 	}
 	if (in_zone && rules.HoldSeconds > 0) {
@@ -4545,6 +4577,20 @@ int Veinhole_Test_Fill(Cell const & center, int count)
 	}
 	VeinholeMonsterClass::Init_Vein_Growth_System(true);
 	return(placed);
+}
+
+
+bool Veinhole_Test_Feed(Cell const & cell, int food, int percent)
+{
+	VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(cell);
+	if (monster == nullptr || monster->IsDead) {
+		return(false);
+	}
+	Monsters().Fetch(monster).Food += food;
+	if (percent >= 0) {
+		monster->Strength = std::max(1, Veinhole_Type(monster)->MaxStrength * percent / 100);
+	}
+	return(true);
 }
 
 
