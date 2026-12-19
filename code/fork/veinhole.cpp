@@ -2304,7 +2304,7 @@ static void Canvas_Mask(ShapeSet const * shapefile, int shapenum, std::vector<un
 }
 
 
-void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect)
+void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect, bool attached)
 {
 	int const percent = Veinhole_Entwine_Percent(building);
 	if (percent <= 0 || body == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
@@ -2572,7 +2572,7 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 	}
 
 	// While an engineer's bypass lasts, a bar over the building shows the time left before the veins switch it off.
-	int const bypass = Veinhole_Bypass_Left(building);
+	int const bypass = attached ? 0 : Veinhole_Bypass_Left(building);
 	if (bypass > 0) {
 		int top = height;
 		for (int y = 0; y < height && top == height; y++) {
@@ -4395,6 +4395,21 @@ bool Veinhole_Engineer_Bypass(BuildingClass * building)
 int Veinhole_Building_Light(BuildingClass const * building)
 {
 	return(-Veinhole_Entwine_Percent(building) * 4);
+}
+
+
+BuildingClass const * Veinhole_Anim_Building(AnimClass const * anim)
+{
+	BuildingClass const * found = nullptr;
+	Entwined().For_Each([anim, &found](AbstractClass * object, EntwineData & data) {
+		BuildingClass const * building = (BuildingClass const *)object;
+		for (int i = 0; i < BANIM_COUNT && found == nullptr && data.Progress > 0; i++) {
+			if (building->Anims[i] == anim) {
+				found = building;
+			}
+		}
+	});
+	return(found);
 }
 
 

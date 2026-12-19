@@ -61,6 +61,7 @@ struct AnimDrawContext
 	bool IsBouncing = false;
 	bool IsAttachedToCell = false;
 	bool IsFalling = false;
+	int LightAdjust = 0;
 };
 
 

@@ -475,7 +475,16 @@ void AnimClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 	context.IsBouncing = IsBouncing;
 	context.IsAttachedToCell = IsAttachedToCell;
 	context.IsFalling = IsFalling;
+	// The parts of a building that veins hold, such as a power plant turbine, darken and take veins with it.
+	BuildingClass const * entwined = IsBuildingAnim ? Veinhole_Anim_Building(this) : nullptr;
+	if (entwined != nullptr) {
+		context.LightAdjust = Veinhole_Building_Light(entwined);
+	}
 	Draw.Draw(context, point, cliprect);
+	if (entwined != nullptr && !Draw.IsInvisible && Class->Get_Image_Data() != nullptr) {
+		Veinhole_Building_Entwine(entwined, (ShapeSet const *)Class->Get_Image_Data(), Class->Start + context.Stage, nullptr, 0,
+			Point2D(point.X, point.Y + Class->YDrawOffset), cliprect, true);
+	}
 }
 
 
@@ -565,6 +574,8 @@ void AnimDrawClass::Draw(AnimDrawContext const & context, Point2D const & point,
 					brightness = Map[context.RenderCoord.As_Cell()].Brightness;
 				}
 			}
+
+			brightness += context.LightAdjust;
 
 			/*
 			**	Draw the animation shape.

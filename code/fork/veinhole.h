@@ -15,6 +15,7 @@
 #include "tiberium.hh"
 
 class AbstractClass;
+class AnimClass;
 class BuildingClass;
 class CellClass;
 class FootClass;
@@ -157,7 +158,9 @@ void Veinhole_Test_Report(void);
 // Test hook: grows veins ring by ring round the monster at the cell until that many cells carry them.
 int Veinhole_Test_Fill(Cell const & center, int count);
 // Winds veins over a building: its concrete is overgrown and strands climb its walls from the ground on every side.
-void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect);
+void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect, bool attached = false);
+// The entwined building an attached animation belongs to, or null when no veins hold its building.
+BuildingClass const * Veinhole_Anim_Building(AnimClass const * anim);
 Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect const & cliprect, std::vector<unsigned short> & before);
 void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & before, Cell const & cell, bool infested);
 void Veinhole_Vein_Grew(Cell const & cell);
