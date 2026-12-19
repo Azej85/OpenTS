@@ -756,6 +756,10 @@ int Veinhole_Body_Frame(VeinholeMonsterClass const * monster, int frame)
 	if (frame >= SPOUT_FIRST && frame <= SPOUT_LAST + 1 && Rules_For(Veinhole_Level(monster)).MouthTentacles) {
 		return(frame == SPOUT_FIRST ? 3 : 4);
 	}
+	// A monster that sends its gas out through the pores holds its swell instead of raising the spout.
+	if (frame > 9 && Rules_For(Veinhole_Level(monster)).PoreGas) {
+		return(9);
+	}
 	return(frame);
 }
 
@@ -1317,16 +1321,34 @@ static void Promote(VeinholeMonsterClass * monster, VeinholeData & data)
 }
 
 
-static ParticleTypeClass * Gas_Type(void)
+static ParticleTypeClass * Gas_Type(char const * name)
 {
-	ParticleType const type = ParticleTypeClass::From_Name("GasCloudM1");
-	return(type != PARTICLE_NONE ? ParticleTypes[type] : nullptr);
+	ParticleType type = ParticleTypeClass::From_Name(name);
+	if (type == PARTICLE_NONE) {
+		type = ParticleTypeClass::From_Name("GasCloudM1");
+	}
+	if (type == PARTICLE_NONE) {
+		return(nullptr);
+	}
+	ParticleTypeClass * ptype = ParticleTypes[type];
+	// A mod image lying loose beside the game is not in the mix cache the type looked in.
+	if (ptype->ImageData == nullptr) {
+		char file[260];
+		_makepath(file, NULL, NULL, ptype->GraphicName, ".SHP");
+		ShapeSet const * image = (ShapeSet const *)Load_Shape(file);
+		if (image != nullptr) {
+			ptype->ImageData = image;
+			ptype->MaxSize = std::max({image->Get_Width(), image->Get_Height(), 8});
+		}
+	}
+	return(ptype);
 }
 
 
-static void Spawn_Gas(Coord const & coord, int drift)
+// The small pore spurt has its foot at the gas coordinate and rises nowhere, so its cloud stays at knee height.
+static void Spawn_Gas(Coord const & coord, int drift, bool pore = false)
 {
-	ParticleTypeClass * type = Gas_Type();
+	ParticleTypeClass * type = Gas_Type(pore ? "GasPoreM1" : "GasCloudM1");
 	if (type == nullptr || GasSystem == nullptr) {
 		return;
 	}
@@ -1335,7 +1357,7 @@ static void Spawn_Gas(Coord const & coord, int drift)
 		return;
 	}
 	double const angle = (Scen->RandomNumber() % 360) * DEG_TO_RAD(1);
-	particle->GasDrift.Z = 4;
+	particle->GasDrift.Z = pore ? 0 : 4;
 	particle->GasDrift.X = DetMath::cos(angle) * drift;
 	particle->GasDrift.Y = DetMath::sin(angle) * drift;
 }
@@ -1381,9 +1403,13 @@ bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 			if (Veinhole_Absorbs(techno->Get_Cell(), techno)) {
 				return;
 			}
-			Coord coord = techno->PositionCoord;
-			coord.Z = Map.Get_Height_GL(coord) + 40;
-			Spawn_Gas(coord, 2);
+			// Aimed at the lower part of the unit's cell, a little above its bottom corner.
+			Coord coord = Coord(techno->Get_Cell(), 0);
+			coord.X += 75;
+			coord.Y += 75;
+			// The pore image draws its foot 17 pixels below the gas point, which sits as high so its cloud clears the ground.
+			coord.Z = Map.Get_Height_GL(coord) + LEVEL_LEPTON_H * 17 / LEVEL_PIXEL_H;
+			Spawn_Gas(coord, 0, true);
 		});
 		return(true);
 	}
