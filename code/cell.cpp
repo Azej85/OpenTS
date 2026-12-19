@@ -5433,6 +5433,10 @@ bool CellClass::Can_Place_Veins(void)
 			if (Overlay == OVERLAY_NONE || OverlayTypes[Overlay]->IsVeins) {
 				for (int dir = FACING_N; dir < FACING_COUNT; dir += FACING_90) {
 					CellClass & adjacent = Adjacent_Cell(FacingType(dir));
+					// A cliff tile at the top of a wall is drawn down at the foot, so veins from above stay off it.
+					if (adjacent.Height + 2 <= Height && Is_Tile_Cliff()) {
+						return(false);
+					}
 					if (adjacent.Ramp > limit && Ramp == RAMP_NONE) {
 						if (adjacent.Overlay == OVERLAY_NONE || !OverlayTypes[adjacent.Overlay]->IsVeins) {
 							return(false);
