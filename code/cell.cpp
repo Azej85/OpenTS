@@ -5425,6 +5425,9 @@ int CellClass::Get_Vein_Frame(void) const
 bool CellClass::Can_Place_Veins(void)
 {
 	RampType const limit = Veinhole_Vein_Ramp_Limit();
+	// The slope a collapsed cliff leaves runs between rock, so veins may lie beside it there.
+	bool const collapsed = IsometricTileTypeClass::SlopeSetPieces != ISOTILE_INVALID &&
+		(ITType == IsometricTileTypeClass::SlopeSetPieces || ITType == IsometricTileTypeClass::SlopeSetPieces + 1);
 	if (Ramp <= limit) {
 		if (Land != LAND_WATER && Land != LAND_ROCK && Land != LAND_ICE && Land != LAND_BEACH) {
 			if (Overlay == OVERLAY_NONE || OverlayTypes[Overlay]->IsVeins) {
@@ -5435,7 +5438,7 @@ bool CellClass::Can_Place_Veins(void)
 							return(false);
 						}
 					}
-					if (adjacent.Land == LAND_WATER || (adjacent.Land == LAND_ROCK && !Veinhole_Vein_Cliffs()) || adjacent.Land == LAND_ICE || adjacent.Land == LAND_BEACH) {
+					if (adjacent.Land == LAND_WATER || (adjacent.Land == LAND_ROCK && !Veinhole_Vein_Cliffs() && !collapsed) || adjacent.Land == LAND_ICE || adjacent.Land == LAND_BEACH) {
 						return(false);
 					}
 					if (adjacent.Overlay != OVERLAY_NONE && !OverlayTypes[adjacent.Overlay]->IsVeins &&

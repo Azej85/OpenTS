@@ -3269,9 +3269,7 @@ bool Veinhole_Vein_Cliffs(void)
 void Veinhole_Cliff_Collapsed(Cell const & cell)
 {
 	// The original game never regrows next to veins that matured before the cliff fell.
-	if (Veinhole_Vein_Cliffs()) {
-		VeinholeMonsterClass::Reopen_Growth(cell, 7);
-	}
+	VeinholeMonsterClass::Reopen_Growth(cell, 7);
 }
 
 
