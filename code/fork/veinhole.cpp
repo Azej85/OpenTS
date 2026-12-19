@@ -126,6 +126,9 @@ struct VeinholeLevelRules
 	// Whether its veins, vines and zone look red; otherwise they keep the orange of the lower levels.
 	bool RedLook = false;
 
+	// Cells from the center the red strands of a red-looking level reach; 0 means as far as its zone.
+	double RedReach = 0;
+
 	// Damage per strike in the zone around its body, with no floor: there units made of Tiberium are killed and eaten.
 	int ZoneDamage = 0;
 
@@ -495,6 +498,12 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeZoneRadius")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].ZoneRadius = std::clamp(atoi(values[i].c_str()), 1, 10);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedReach"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeRedReach")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].RedReach = values[i].empty() ? 0 : std::clamp(atof(values[i].c_str()), 0.0, 10.0);
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeZoneVehicleDamage"))) {
@@ -5486,9 +5495,19 @@ static std::vector<GlowSegment> const & Glow_Strands(Cell const & cell)
 
 // The red of the last level spreads like veins over the veins: a small core at the mouth and winding strands that
 // branch out in every direction and thin away, each with a soft glow around it.
-static double Glow_Zone(Cell const & monster, double gx, double gy)
+// The strands are grown to reach about three cells; the reach scales them to the level's own reach.
+static double Red_Reach(VeinholeMonsterClass const * monster)
+{
+	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(monster));
+	return(rules.RedReach > 0 ? rules.RedReach : rules.ZoneRadius);
+}
+
+
+static double Glow_Zone(Cell const & monster, double gx, double gy, double reach)
 {
 	double zone = std::clamp((1.3 - std::sqrt(gx * gx + gy * gy)) / 0.7, 0.0, 1.0);
+	gx *= 3.0 / reach;
+	gy *= 3.0 / reach;
 	for (GlowSegment const & segment : Glow_Strands(monster)) {
 		double const vx = segment.X2 - segment.X1;
 		double const vy = segment.Y2 - segment.Y1;
@@ -5574,12 +5593,12 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	if (!sucking && !red) {
 		return;
 	}
-	// The last level glows red over its whole 7x7 tentacle zone, strongest near the body and fading at the edge.
+	// A red-looking level glows red in strands out to its red reach, strongest near the body and fading at the edge.
 	VeinholeMonsterClass const * glow = nullptr;
 	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count() && !sucking; i++) {
 		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[i];
 		if (!monster->IsDead && Rules_For(Veinhole_Level(monster)).RedLook && !Is_Closed(monster) &&
-			abs(monster->CellID.X - cell.CellID.X) <= 5 && abs(monster->CellID.Y - cell.CellID.Y) <= 5) {
+			abs(monster->CellID.X - cell.CellID.X) <= int(Red_Reach(monster) * 1.6) + 1 && abs(monster->CellID.Y - cell.CellID.Y) <= int(Red_Reach(monster) * 1.6) + 1) {
 			glow = monster;
 		}
 	}
@@ -5629,7 +5648,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			if (glow != nullptr) {
 				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
-				zone = Glow_Zone(glow->CellID, gx, gy);
+				zone = Glow_Zone(glow->CellID, gx, gy, Red_Reach(glow));
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && !Rules_For(Veinhole_Level(hole)).RedLook)) {
 				// A red haze over the bare ground of the zone, in fine dark red grains.
