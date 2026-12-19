@@ -103,6 +103,10 @@ struct VeinholeLevelRules
 	bool EatsTiberium = false;
 	// Whether it eats only the red Tiberium it makes itself.
 	bool EatsOnlyRed = false;
+	// Whether it eats only while its veins are under the limit of its level, which food never raises.
+	bool EatsToLimit = false;
+	// Seconds a crystal over its veins takes to turn red; 0 takes the common time.
+	int RedTime = 0;
 	// Frames between two bites of Tiberium; 0 takes the common rate.
 	int FeedRate = 0;
 	// Soldiers the tentacles hold at once and their reach in cells from the center; -1 takes the common value.
@@ -634,6 +638,20 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].EatsTiberium = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsToLimit"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEatsToLimit")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].EatsToLimit = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeLevelRedTime"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeLevelRedTime")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			if (!values[i].empty()) {
+				General.Levels[i].RedTime = std::clamp(atoi(values[i].c_str()), 0, 3600);
+			}
+		}
+	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEatsOnlyRed"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEatsOnlyRed")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
@@ -1116,7 +1134,7 @@ static int Vein_Limit(VeinholeMonsterClass const * monster)
 	if (limit <= 0) {
 		return(limit);
 	}
-	if (General.FoodPerVein > 0 && Rules_For(Veinhole_Level(monster)).EatsTiberium) {
+	if (General.FoodPerVein > 0 && Rules_For(Veinhole_Level(monster)).EatsTiberium && !Rules_For(Veinhole_Level(monster)).EatsToLimit) {
 		VeinholeData const * data = Monsters().Find(monster);
 		limit += data != nullptr ? data->Grown / General.FoodPerVein : 0;
 	}
@@ -1456,6 +1474,10 @@ static TiberiumType Red_Tiberium(void);
 
 static void Feed(VeinholeMonsterClass * monster, VeinholeData & data)
 {
+	// A level that eats only up to its limit stops once its veins fill it.
+	if (Rules_For(data.Level).EatsToLimit && monster->VeinCount >= Vein_Limit(monster)) {
+		return;
+	}
 	data.FeedCells.erase(std::remove_if(data.FeedCells.begin(), data.FeedCells.end(), [](int packed) {
 		return(Map[Unpack(packed)].Tiberium_Type_Here() == TIBERIUM_NONE);
 	}), data.FeedCells.end());
@@ -2287,13 +2309,21 @@ static TiberiumType Red_Tiberium(void)
 }
 
 
+// Frames a crystal over the veins of the monster takes to turn red.
+static int Red_Frames(VeinholeMonsterClass const * owner)
+{
+	int const seconds = owner != nullptr && Rules_For(Veinhole_Level(owner)).RedTime > 0 ? Rules_For(Veinhole_Level(owner)).RedTime : General.RedTime;
+	return(std::max(1, seconds * TICKS_PER_SECOND));
+}
+
+
 // Turns the Tiberium over veins of the last level red, one cell at a time as the veins grow under the field.
 static void Update_Red_Under(void)
 {
 	std::unordered_map<int, int> & progress = Red_Progress();
-	int const limit = General.RedTime * TICKS_PER_SECOND;
 	for (auto const & entry : Under()) {
 		VeinholeMonsterClass const * owner = Under_Owner(entry.second);
+		int const limit = Red_Frames(owner);
 		Cell const cell = Unpack_Cell(entry.first);
 		TiberiumType const type = Map[cell].Tiberium_Type_Here();
 		if (owner == nullptr || !Rules_For(Veinhole_Level(owner)).MakesRed || type == TIBERIUM_NONE || type == General.RedTiberium) {
@@ -2305,6 +2335,7 @@ static void Update_Red_Under(void)
 		if (time >= limit) {
 			// The last level digests a field by turning it red: the red is its own flesh, so it grows as if it had eaten it.
 			Monsters().Fetch(owner).Grown += (Map[cell].OverlayData + 1) * Tiberiums[type]->CreditValue;
+			DebugString("VEINHOLE f=%d red %d,%d after %d\n", Frame, cell.X, cell.Y, time);
 			Turn_Red(cell);
 			progress.erase(entry.first);
 			Dirty_Cell(cell);
@@ -6569,7 +6600,9 @@ void Veinhole_Tint_Turning(CellClass const & cell, Rect const & cliprect)
 	if (found == Red_Progress().end()) {
 		return;
 	}
-	double const progress = std::clamp(double(found->second) / std::max(1, General.RedTime * TICKS_PER_SECOND), 0.0, 1.0);
+	auto const under = Under().find(found->first);
+	int const limit = Red_Frames(under != Under().end() ? Under_Owner(under->second) : nullptr);
+	double const progress = std::clamp(double(found->second) / limit, 0.0, 1.0);
 	Point2D center;
 	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
 		return;
