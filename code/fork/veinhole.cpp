@@ -240,7 +240,7 @@ struct VeinholeGeneral
 	// Damage per second a tentacle crushes a light vehicle with.
 	int CrushDamage = 40;
 
-	// Veins of the second level and up entwine a building once they cover this percent of its foundation;
+	// Veins of every level entwine a building once they cover this percent of its foundation;
 	// after the entwine time in seconds the building stops working.
 	int EntwineShare = 25;
 	int EntwineTime = 45;
@@ -380,6 +380,7 @@ static SideTable<VeinholeData> & Monsters(void);
 
 static bool Is_Entwining_Vein(Cell const & cell);
 static int Entwine_Full(void);
+static void Update_Crate_Drops(void);
 
 
 void Veinhole_Building_Placed(BuildingClass * building)
@@ -1998,8 +1999,8 @@ static bool Is_Entwining_Vein(Cell const & cell)
 	if (cellptr.Overlay != OVERLAY_VEINS || cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
 		return(false);
 	}
-	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
-	return(owner != nullptr && !owner->IsDead && Veinhole_Level(owner) >= 2);
+	// The veins of a dead monster hold on until they wither, from the edge of the field back to the pit.
+	return(VeinholeMonsterClass::Get_Vein_Owner_At(cell) != nullptr);
 }
 
 
@@ -4389,6 +4390,7 @@ static void Feed_On_Store(BuildingClass * building, int full)
 
 void Veinhole_Update_Buildings(void)
 {
+	Update_Crate_Drops();
 	if (TacticalMap != nullptr) {
 		Dirty_Feeding();
 	}
@@ -4597,6 +4599,35 @@ bool Veinhole_Engineer_Bypass(BuildingClass * building)
 	if (!Veinhole_Building_Disabled(building)) {
 		return(false);
 	}
+	// Veins whose monster is dead no longer grow back: the engineer tears them from under the building for good.
+	bool dead_only = true;
+	Cell const origin = building->Get_Cell();
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+		VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(origin + *list);
+		if (Is_Entwining_Vein(origin + *list) && owner != nullptr && !owner->IsDead) {
+			dead_only = false;
+		}
+	}
+	if (dead_only) {
+		for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL; list++) {
+			CellClass & cellptr = Map[origin + *list];
+			if (cellptr.Overlay == OVERLAY_VEINS) {
+				cellptr.Overlay = OVERLAY_NONE;
+				cellptr.OverlayData = 0;
+				cellptr.Recalc_Attributes();
+			}
+		}
+		Entwined().Remove(building);
+		building->StunDuration = 1;
+		for (int banim = 0; banim < BANIM_COUNT; banim++) {
+			if (building->Anims[banim] != nullptr && (!building->Class->AnimData[banim].Powered || building->Is_Powered_On())) {
+				building->Anims[banim]->Enable();
+			}
+		}
+		building->Mark(MARK_CHANGE);
+		DebugString("VEINHOLE engineer freed %s from dead veins\n", (char const *)building->Class->IniName);
+		return(true);
+	}
 	Entwined().Fetch(building).Bypass = General.BypassTime * TICKS_PER_SECOND;
 	// The stun runs out on the next tick, which powers the building on again.
 	building->StunDuration = 1;
@@ -4674,10 +4705,72 @@ static std::vector<std::pair<int, int>> & Crates(void)
 }
 
 
+bool Veinhole_Dead_Pit_Vein(Cell const & cell)
+{
+	for (auto const & pit : Pits()) {
+		Cell const center = Unpack_Cell(pit.first);
+		if (abs(cell.X - center.X) <= 2 && abs(cell.Y - center.Y) <= 2) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+// Crates still to fall into the pits of dead monsters: the pit cell with the money, and the frame each falls.
+static std::vector<std::pair<int, int>> & Crate_Drops(void)
+{
+	static std::vector<std::pair<int, int>> drops;
+	return(drops);
+}
+
+
+static std::vector<std::pair<int, int>> & Crate_Drop_Frames(void)
+{
+	static std::vector<std::pair<int, int>> frames;
+	return(frames);
+}
+
+
+// Ticks after the body is gone before its crate lies on the floor of the pit.
+static int const CRATE_DELAY = 22;
+
+
+// Lays the crate on the floor of the pit once the body is gone; a unit standing there holds it back a while.
+static void Update_Crate_Drops(void)
+{
+	for (std::size_t i = 0; i < Crate_Drops().size() && i < Crate_Drop_Frames().size();) {
+		Cell const cell = Unpack(Crate_Drops()[i].first);
+		int const money = Crate_Drops()[i].second;
+		if (Frame < Crate_Drop_Frames()[i].second || Map[cell].Cell_Object() != nullptr || Rule->WoodCrateImg == nullptr) {
+			i++;
+			continue;
+		}
+		Crate_Drops().erase(Crate_Drops().begin() + i);
+		Crate_Drop_Frames().erase(Crate_Drop_Frames().begin() + i);
+		Map[cell].Overlay = OVERLAY_NONE;
+		Map[cell].OverlayData = 0;
+		ScenarioInit++;
+		new OverlayClass(Rule->WoodCrateImg, cell);
+		ScenarioInit--;
+		Map[cell].Recalc_Attributes();
+		if (Map[cell].Overlay != OVERLAY_NONE && OverlayTypes[Map[cell].Overlay] == Rule->WoodCrateImg) {
+			Crates().push_back({Pack(cell), money});
+			DebugString("VEINHOLE crate %d at %d,%d\n", money, cell.X, cell.Y);
+		}
+	}
+}
+
+
 static void Drop_Crate(VeinholeMonsterClass const * monster)
 {
 	int const money = Rules_For(Veinhole_Level(monster)).CrateMoney;
 	if (money <= 0 || Rule->WoodCrateImg == nullptr) {
+		return;
+	}
+	if (Map.In_Radar(monster->CellID)) {
+		Crate_Drops().push_back({Pack(monster->CellID), money});
+		Crate_Drop_Frames().push_back({Pack(monster->CellID), Frame + CRATE_DELAY});
 		return;
 	}
 	for (int ring = 2; ring <= 4; ring++) {
@@ -6129,6 +6222,8 @@ static void Serialize_Pairs(SaveStreamClass & stream, std::vector<std::pair<int,
 void Veinhole_Serialize(SaveStreamClass & stream)
 {
 	Serialize_Pairs(stream, Crates());
+	Serialize_Pairs(stream, Crate_Drops());
+	Serialize_Pairs(stream, Crate_Drop_Frames());
 	Serialize_Pairs(stream, Pits());
 	{
 		std::vector<std::pair<int, int>> levels;

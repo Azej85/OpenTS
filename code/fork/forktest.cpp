@@ -283,6 +283,19 @@ namespace
 					ok = monster->Take_Damage(damage, 0, Rule->C4Warhead, NULL, true) == RESULT_DESTROYED;
 				}
 			}
+		} else if (what == "veincells") {
+			// Logs the 7x7 cells round X,Y: overlay, its data and the ramp, one row of the map a line.
+			Cell const center((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()));
+			for (int y = -3; y <= 3; y++) {
+				std::string row;
+				for (int x = -3; x <= 3; x++) {
+					CellClass const & cellptr = Map[Cell(short(center.X + x), short(center.Y + y))];
+					char item[32];
+					std::snprintf(item, sizeof(item), " %d:%d/r%d", (int)cellptr.Overlay, (int)cellptr.OverlayData, (int)cellptr.Ramp);
+					row += item;
+				}
+				DebugString("FTEST f=%d veincells %d,%d y%+d:%s\n", frame, center.X, center.Y, y, row.c_str());
+			}
 		} else if (what == "firestorm") {
 			// Switches the firestorm defense of the player's house on or off without a generator.
 			ok = PlayerPtr != NULL;

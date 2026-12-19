@@ -114,7 +114,7 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect);
 // Number of soldiers the monster holds in its tentacles.
 int Veinhole_Grab_Count(VeinholeMonsterClass const * monster);
 
-// Buildings: veins of the second level and up entwine a building standing on them and in time switch it off.
+// Buildings: veins of every level entwine a building standing on them and in time switch it off.
 void Veinhole_Update_Buildings(void);
 int Veinhole_Entwine_Percent(BuildingClass const * building);
 
@@ -163,6 +163,8 @@ void Veinhole_Test_Entwine(int percent);
 void Veinhole_Test_Report(void);
 // Test hook: adds food to the monster at the cell and sets its strength to the percent given, if not negative.
 bool Veinhole_Test_Feed(Cell const & cell, int food, int percent);
+// Whether the cell lies in the pit of a dead monster or on its rim, whose veins stay for good.
+bool Veinhole_Dead_Pit_Vein(Cell const & cell);
 // Test hook: percent of the building's foundation cells under veins that entwine.
 int Veinhole_Test_Cover(BuildingClass const * building);
 // Test hook: grows veins ring by ring round the monster at the cell until that many cells carry them.

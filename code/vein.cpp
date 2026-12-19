@@ -179,6 +179,10 @@ VeinholeMonsterClass::~VeinholeMonsterClass(void)
 			}
 
 			CellClass * cellptr = &Map[cell];
+			// The pit of a dead monster keeps its veins after the monster is gone.
+			if (IsDead && Veinhole_Dead_Pit_Vein(cell)) {
+				continue;
+			}
 			if (cellptr->Overlay == OVERLAY_VEINS || (cellptr->Overlay != OVERLAY_NONE && OverlayTypes[cellptr->Overlay]->IsVeins)) {
 				Map.Radar_Background(cellptr->CellID);
 				Point2D point(TacticalRect.Top_Left());
@@ -622,7 +626,11 @@ void VeinholeMonsterClass::Shrink(void)
 	std::optional<CellNode> node = GrowthQueue.Extract_Min();
 
 	while (index < count && node) {
-		Reduce_Veins_At(&Map[Map[node->Element].CellID]);
+		Cell const shrink_cell = Map[node->Element].CellID;
+		// The pit the body lay in and its rim keep their veins for good.
+		if (abs(shrink_cell.X - CellID.X) > 2 || abs(shrink_cell.Y - CellID.Y) > 2) {
+			Reduce_Veins_At(&Map[shrink_cell]);
+		}
 		index++;
 		if (index < count) {
 			node = GrowthQueue.Extract_Min();
@@ -678,7 +686,7 @@ void VeinholeMonsterClass::Init_Vein_Growth_System(bool clear)
 	Map.Reset_Iterator();
 	iter = Map.Iterate();
 	while (iter != NULL) {
-		if (iter->Overlay == OVERLAY_VEINS && !GlobalGrowthState[Map_Cell_Index(iter->CellID)]) {
+		if (iter->Overlay == OVERLAY_VEINS && !GlobalGrowthState[Map_Cell_Index(iter->CellID)] && !Veinhole_Dead_Pit_Vein(iter->CellID)) {
 			iter->Overlay = OVERLAY_NONE;
 		}
 		iter->IsToGrowVeins = false;
