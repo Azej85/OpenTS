@@ -2578,21 +2578,8 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 				double const core = 1.0 - net / 0.13;
 				paint(x, y, int((214 + 41 * core) * shade), int((104 + 86 * core) * shade), int((20 + 50 * core) * shade));
 			} else if (kind == 1) {
-				// On concrete the flesh lies in smooth patches that spread as the building is taken, dark red and lit
-				// towards the strands; elsewhere the concrete shows between the strands, as the ground does.
-				double const fx = lx / 7.0;
-				double const fy = ly / 4.5;
-				int const gx = int(std::floor(fx));
-				int const gy = int(std::floor(fy));
-				double const tx = fx - gx;
-				double const ty = fy - gy;
-				double const top_row = Hash_Fraction(87, gx, gy, 0) * (1 - tx) + Hash_Fraction(87, gx + 1, gy, 0) * tx;
-				double const low_row = Hash_Fraction(87, gx, gy + 1, 0) * (1 - tx) + Hash_Fraction(87, gx + 1, gy + 1, 0) * tx;
-				double const patch = top_row * (1 - ty) + low_row * ty;
-				if (patch < 0.25 + 0.45 * share) {
-					double const glow = std::max(0.0, 1.0 - net / 0.45);
-					paint(x, y, int((105 + 70 * glow) * shade), int((28 + 30 * glow) * shade), int((12 + 10 * glow) * shade));
-				}
+				// On concrete only the orange strands show, with the concrete between them.
+				covered[size_t(y) * width + x] = 0;
 			} else if ((rise <= 4.0 || (late && p > 0.55)) && Hash_Fraction(75, lx / 2, ly / 2, 1) < 0.6) {
 				// The flesh of the veins fills the gaps between the strands.
 				double const dim = 0.7 * (0.35 + 0.3 * Hash_Fraction(76, lx, ly, 0));
