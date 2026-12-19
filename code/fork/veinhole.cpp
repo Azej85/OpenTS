@@ -5589,10 +5589,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 	TiberiumType const type = cell.Tiberium_Type_Here();
 	// A field being sucked shows its color in the veins under the crystals; the last level shows red all over.
 	bool const sucking = under && type != TIBERIUM_NONE && data != nullptr && Is_Sucking(owner, *data);
-	bool const red = !sucking && (Rules_For(Veinhole_Level(owner)).RedLook || hole != nullptr);
-	if (!sucking && !red) {
-		return;
-	}
+	bool red = !sucking && (Rules_For(Veinhole_Level(owner)).RedLook || hole != nullptr);
 	// A red-looking level glows red in strands out to its red reach, strongest near the body and fading at the edge.
 	VeinholeMonsterClass const * glow = nullptr;
 	for (int i = 0; i < VeinholeMonsterClass::VeinholeMonsters.Count() && !sucking; i++) {
@@ -5601,6 +5598,11 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			abs(monster->CellID.X - cell.CellID.X) <= int(Red_Reach(monster) * 1.6) + 1 && abs(monster->CellID.Y - cell.CellID.Y) <= int(Red_Reach(monster) * 1.6) + 1) {
 			glow = monster;
 		}
+	}
+	// Joined networks: a vein another monster owns still turns red round a red-looking one.
+	red = red || glow != nullptr;
+	if (!sucking && !red) {
+		return;
 	}
 	Point2D body;
 	if (glow != nullptr) {
@@ -5645,10 +5647,14 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 			int const mx = cell.CellID.X * 24 - cell.CellID.Y * 24 + dx;
 			int const my = cell.CellID.X * 12 + cell.CellID.Y * 12 + dy;
 			double zone = 0;
+			double core = 0;
 			if (glow != nullptr) {
 				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
 				zone = Glow_Zone(glow->CellID, gx, gy, Red_Reach(glow));
+				// Round the body the veins are red through and through, out past its 3x3 cells.
+				core = std::clamp((3.2 - std::sqrt(gx * gx + gy * gy)) / 0.7, 0.0, 1.0);
+				zone = std::max(zone, core * 0.8);
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && !Rules_For(Veinhole_Level(hole)).RedLook)) {
 				// A red haze over the bare ground of the zone, in fine dark red grains.
@@ -5668,12 +5674,12 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				continue;
 			}
 			double chance = Rules_For(Veinhole_Level(owner)).RedLook || sucking ? strength : 0.0;
-			chance = std::max(chance, strength + 0.45 * zone);
+			chance = std::max(chance, std::max(strength + 0.45 * zone, core));
 			if (hole != nullptr && !sucking) {
 				double const d = abs(x - mouth.X) / 72.0 + abs(y - mouth.Y) / 36.0;
 				chance = std::max(chance, std::min(1.0, 2.0 * (1.0 - d)));
 			}
-			if (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= chance || Hash_Fraction(6, mx, my, 0) >= 0.8) {
+			if (Hash_Fraction(sucking ? 4 : 5, mx >> 2, my >> 2, 0) >= chance || (Hash_Fraction(6, mx, my, 0) >= 0.8 && core < 0.6)) {
 				continue;
 			}
 			int const shade = (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue()) / 3;
