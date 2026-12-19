@@ -75,6 +75,7 @@
 #include "vox.h"
 #include "weapon.h"
 #include "fork/orbital_drop.h"
+#include "fork/veinhole.h"
 
 #include <algorithm>
 
@@ -721,6 +722,7 @@ void SuperClass::Place(Cell const & cell, bool player)
 					BulletClass * bullet = Create_Bullet(btype, &Map[start], NULL, wtype->Attack, wtype->WarheadPtr, wtype->MaxSpeed, 100000, false);
 
 					if (bullet) {
+						Veinhole_Mark_Super_Bullet(bullet);
 						TVelocity3D<double> velocity = TVelocity3D<double>(DIR_E, DIR_N, 100);
 						bullet->Unlimbo(closest, velocity);
 					}

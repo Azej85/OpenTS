@@ -6294,6 +6294,7 @@ int BuildingClass::Do_MISSION_MISSILE(void)
 					LEPTON range = weap->ProjectileRange;
 					BulletClass * bullet = Create_Bullet(bullet_type, targ, this, 200, warhead, max_speed, range, true);
 					if (bullet) {
+						Veinhole_Mark_Super_Bullet(bullet);
 						bullet->Limbo();
 						Coord launch = Move_Coord(Center_Coord(), DIR_N, 5 * CELL_LEPTON / 8);
 						/*
@@ -6334,7 +6335,7 @@ int BuildingClass::Do_MISSION_MISSILE(void)
 	}
 
 	if (LastSuperWeaponIndex != -1 && SuperWeaponTypes[LastSuperWeaponIndex]->Type == SUPER_CHEM_MISSILE) {
-		Fire_At(&Map[House->NukeDest], 0);
+		Veinhole_Mark_Super_Bullet(Fire_At(&Map[House->NukeDest], 0));
 		Assign_Mission(MISSION_GUARD);
 	}
 

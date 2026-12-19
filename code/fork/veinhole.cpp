@@ -80,7 +80,7 @@
 #include <vector>
 
 
-static constexpr int LEVEL_COUNT = 3;
+static constexpr int LEVEL_COUNT = 4;
 
 
 struct VeinholeLevelRules
@@ -103,6 +103,9 @@ struct VeinholeLevelRules
 	bool EatsOnlyRed = false;
 	// Frames between two bites of Tiberium; 0 takes the common rate.
 	int FeedRate = 0;
+	// Soldiers the tentacles hold at once and their reach in cells from the center; -1 takes the common value.
+	int TentacleCount = -1;
+	int TentacleRange = -1;
 
 	// Damage per strike its veins drain from units made of Tiberium; 0 leaves them alone.
 	int AbsorbDamage = 0;
@@ -534,6 +537,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].EatsOnlyRed = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeLevelTentacles"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeLevelTentacles")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].TentacleCount = values[i].empty() ? -1 : std::clamp(atoi(values[i].c_str()), 0, MAX_GRABS);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeLevelTentacleRange"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeLevelTentacleRange")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].TentacleRange = values[i].empty() ? -1 : std::clamp(atoi(values[i].c_str()), 0, 10);
+		}
+	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeLevelFeedRate"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeLevelFeedRate")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
@@ -700,6 +715,19 @@ void Veinhole_Read_Scenario(CCINIClass const & ini)
 		if (monster == nullptr) {
 			Place_Monster(cell);
 			monster = VeinholeMonsterClass::Get_Monster_At(cell);
+			// A monster placed on bare ground gets the ring of veins a map monster has, or its veins never start.
+			for (int dy = -2; monster != nullptr && dy <= 2; dy++) {
+				for (int dx = -2; dx <= 2; dx++) {
+					Cell const ring(short(cell.X + dx), short(cell.Y + dy));
+					if (std::max(abs(dx), abs(dy)) != 2 || !Map.In_Radar(ring)) {
+						continue;
+					}
+					CellClass & ringcell = Map[ring];
+					if (ringcell.Overlay == OVERLAY_NONE && ringcell.Cell_Building() == nullptr && ringcell.Cell_Terrain() == nullptr && ringcell.Can_Place_Veins()) {
+						ringcell.Place_Veins();
+					}
+				}
+			}
 		}
 		if (monster != nullptr) {
 			Veinhole_Set_Level(monster, values.size() > 2 ? atoi(values[2].c_str()) : 1);
@@ -1512,13 +1540,27 @@ static bool Is_Grabbed(InfantryClass const * soldier)
 }
 
 
+static int Tentacle_Range(VeinholeMonsterClass const * monster)
+{
+	int const range = Rules_For(Veinhole_Level(monster)).TentacleRange;
+	return(range >= 0 ? range : General.TentacleRange);
+}
+
+
+static int Tentacle_Count(VeinholeMonsterClass const * monster)
+{
+	int const count = Rules_For(Veinhole_Level(monster)).TentacleCount;
+	return(count >= 0 ? count : General.TentacleCount);
+}
+
+
 static bool Can_Grab(VeinholeMonsterClass const * monster, InfantryClass const * soldier)
 {
 	if (!Is_Ground_Target(soldier)) {
 		return(false);
 	}
 	Cell const cell = soldier->Get_Cell();
-	int const reach = General.TentacleRange;
+	int const reach = Tentacle_Range(monster);
 	return(abs(cell.X - monster->CellID.X) <= reach && abs(cell.Y - monster->CellID.Y) <= reach && !Is_Grabbed(soldier));
 }
 
@@ -1530,7 +1572,7 @@ static bool Can_Crush(VeinholeMonsterClass const * monster, UnitClass const * un
 		return(false);
 	}
 	Cell const cell = unit->Get_Cell();
-	int const reach = General.TentacleRange;
+	int const reach = Tentacle_Range(monster);
 	if (abs(cell.X - monster->CellID.X) > reach || abs(cell.Y - monster->CellID.Y) > reach) {
 		return(false);
 	}
@@ -1567,7 +1609,7 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 			free_crush = &crush;
 		}
 	}
-	if (busy >= General.TentacleCount) {
+	if (busy >= Tentacle_Count(monster)) {
 		return;
 	}
 	UnitClass * best_unit = nullptr;
@@ -6098,8 +6140,41 @@ static bool Is_Made_Of_Tiberium(ObjectClass const * object)
 }
 
 
+static std::unordered_set<void const *> & Super_Bullets(void)
+{
+	static std::unordered_set<void const *> bullets;
+	return(bullets);
+}
+
+
+static bool SuperBlast = false;
+
+
+void Veinhole_Mark_Super_Bullet(BulletClass const * bullet)
+{
+	if (bullet != nullptr) {
+		Super_Bullets().insert(bullet);
+	}
+}
+
+
+void Veinhole_Begin_Blast(BulletClass const * bullet)
+{
+	SuperBlast = Super_Bullets().erase(bullet) > 0;
+}
+
+
+void Veinhole_End_Blast(void)
+{
+	SuperBlast = false;
+}
+
+
 static bool Is_Super_Weapon_Hit(WarheadTypeClass const * warhead, TechnoClass const * source)
 {
+	if (SuperBlast) {
+		return(true);
+	}
 	if (source != nullptr && source->TClass != nullptr && source->TClass->IsHunterSeeker) {
 		return(true);
 	}
@@ -6116,12 +6191,8 @@ static bool Is_Super_Weapon_Hit(WarheadTypeClass const * warhead, TechnoClass co
 			return(true);
 		}
 	}
-	for (char const * launcher : {"MultiLauncher", "ChemLauncher"}) {
-		WeaponType const index = WeaponTypeClass::From_Name(launcher);
-		if (index != WEAPON_NONE && Weapons[index]->WarheadPtr == warhead) {
-			return(true);
-		}
-	}
+	// The missiles of the cluster and chemical super weapons share their warheads (HE, Gas) with ordinary weapons;
+	// they are known by the mark on the missile instead.
 	for (auto const & name : General.SuperWarheads) {
 		if (stricmp(name.c_str(), warhead->Name()) == 0) {
 			return(true);

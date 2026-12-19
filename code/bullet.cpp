@@ -90,6 +90,7 @@
 #include "voxdrsys.h"
 #include "warhead.h"
 #include "weapon.h"
+#include "fork/veinhole.h"
 
 #include <algorithm>
 #include <intrin.h>
@@ -1324,7 +1325,9 @@ void BulletClass::Detonate(Coord const & coord)
 	**	Non-aircraft targets apply damage to the ground.
 	*/
 	else {
+		Veinhole_Begin_Blast(this);
 		Explosion_Damage(coord, Strength, Payback, warhead, true);
+		Veinhole_End_Blast();
 		if (!IsActive) return;
 	}
 

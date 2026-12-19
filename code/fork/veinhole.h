@@ -15,6 +15,7 @@
 #include "tiberium.hh"
 
 class AbstractClass;
+class BulletClass;
 class AnimClass;
 class BuildingClass;
 class CellClass;
@@ -88,6 +89,11 @@ void Veinhole_Building_Placed(BuildingClass * building);
 // Sonic weapons hit anything made of Tiberium harder; an open mouth takes more; one ion storm bolt never fells a monster;
 // one super weapon strike kills a monster of any level.
 int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeClass const * warhead, TechnoClass const * source);
+// Marks a missile fired by a super weapon, so its blast alone counts as a super weapon strike on a monster.
+void Veinhole_Mark_Super_Bullet(BulletClass const * bullet);
+// Wraps the ground blast of a bullet; between the two calls a marked missile's blast is a super weapon strike.
+void Veinhole_Begin_Blast(BulletClass const * bullet);
+void Veinhole_End_Blast(void);
 // Returns the living monster whose 3x3 body covers the cell when a super weapon strikes it, otherwise nullptr.
 VeinholeMonsterClass * Veinhole_Super_Weapon_Target(Cell const & cell, WarheadTypeClass const * warhead, TechnoClass const * source);
 
