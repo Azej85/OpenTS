@@ -28,6 +28,7 @@
 #include "anim.h"
 #include "animtype.h"
 #include "house.h"
+#include "houstype.h"
 #include "infantry.h"
 #include "overlay.h"
 #include "unit.h"
@@ -137,6 +138,9 @@ struct VeinholeLevelRules
 
 	// Whether its veins turn the Tiberium they touch red.
 	bool MakesRed = false;
+
+	// Whether it lays eggs on red Tiberium over its veins.
+	bool LaysEggs = false;
 
 	// Whether its veins, vines and zone look red; otherwise they keep the orange of the lower levels.
 	bool RedLook = false;
@@ -267,6 +271,26 @@ struct VeinholeGeneral
 	int RedTime = 60;
 	int RedSpreadTime = 20;
 
+	// Eggs: the building that stands for one, the minutes of the laying level after which it may hold one, two
+	// and three eggs (-1 never), the cells kept free round other monsters and eggs, the most monsters and eggs on
+	// the map, the seconds a red field must last, the pause after an egg is lost, and the hatching clock: seconds
+	// in all, less for every red cell eaten, never under the least, and the seconds between two bites.
+	std::string EggTypeName = "VEINEGG";
+	int EggMinutes[3] = {0, 10, 20};
+	int EggSpacing = 7;
+	int EggMonsterLimit = 8;
+	int EggFieldSeconds = 60;
+	int EggPauseSeconds = 180;
+	int EggHatchSeconds = 600;
+	int EggCellSeconds = 20;
+	int EggLeastSeconds = 300;
+	int EggBiteSeconds = 3;
+	int EggReach = 3;
+	int EggCrateMoney = 500;
+	// Cells from the egg the red tentacles reach when they guard it, and seconds they stay after the last hit.
+	int EggGuardRange = 5;
+	int EggGuardSeconds = 20;
+
 	// Seconds a cut vein cell stays bare before its monster may grow it again, so a cut holds long enough for the
 	// veins beyond it to wither.
 	int CutScarTime = 30;
@@ -304,6 +328,8 @@ struct VeinholeStab
 {
 	TechnoClass * Victim = nullptr;
 	int Start = 0;
+	// The cell of the egg the tentacle rose to guard, or -1 when it rose by the head.
+	int Egg = -1;
 };
 
 // Frames of a grab: the tentacle reaches, wraps, lays the cocoon down, drags it and swallows it.
@@ -361,7 +387,37 @@ struct VeinholeData
 	// Frame the monster began to die and whether its death gas is out; not saved, so a load replays the death.
 	int DyingSince = -1;
 	bool DeathGasOut = false;
+
+	// Frame before which the monster lays no new egg after one was lost, and the cell of the lost one.
+	int EggPause = 0;
+	int LastEgg = -1;
+	// Middles of full 3x3 red fields over its veins and the frame each was first seen; not saved.
+	std::unordered_map<int, int> EggFields;
 };
+
+
+// An egg on red Tiberium: the building that takes the hits, its cell, the monster that laid it (none once that
+// one dies), and its hatching clock.
+struct VeinholeEgg
+{
+	BuildingClass * Object = nullptr;
+	int Center = 0;
+	VeinholeMonsterClass * Mother = nullptr;
+	int Born = 0;
+	int Left = 0;
+	int NextBite = 0;
+	int Eaten = 0;
+	// Strength at the last look and the frame it was last hit, which calls the red tentacles of its monster.
+	int Strength = -1;
+	int Alarm = -100000;
+};
+
+
+static std::vector<VeinholeEgg> & Eggs(void)
+{
+	static std::vector<VeinholeEgg> eggs;
+	return(eggs);
+}
 
 
 // Set by the test hook at full entwining: every building is held as if veins stood under it.
@@ -620,6 +676,18 @@ void Veinhole_Read_General(CCINIClass const & ini)
 			General.Levels[i].MouthTentacles = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
 		}
 	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeLaysEggs"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeLaysEggs")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].LaysEggs = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEggMinutes"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeEggMinutes")));
+		for (int i = 0; i < 3; i++) {
+			General.EggMinutes[i] = i < (int)values.size() && !values[i].empty() ? std::max(0, atoi(values[i].c_str())) : -1;
+		}
+	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeMakesRed"))) {
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeMakesRed")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
@@ -756,6 +824,21 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	}
 	General.RedTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedTime"), General.RedTime));
 	General.RedSpreadTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeRedSpreadTime"), General.RedSpreadTime));
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEggType"))) {
+		General.EggTypeName = ini.Get_String("General", FORK_INI_KEY("VeinholeEggType"));
+	}
+	General.EggSpacing = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggSpacing"), General.EggSpacing), 0, 50);
+	General.EggMonsterLimit = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggMonsterLimit"), General.EggMonsterLimit));
+	General.EggFieldSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggFieldSeconds"), General.EggFieldSeconds));
+	General.EggPauseSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggPauseSeconds"), General.EggPauseSeconds));
+	General.EggHatchSeconds = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggHatchSeconds"), General.EggHatchSeconds));
+	General.EggCellSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggCellSeconds"), General.EggCellSeconds));
+	General.EggLeastSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggLeastSeconds"), General.EggLeastSeconds));
+	General.EggBiteSeconds = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggBiteSeconds"), General.EggBiteSeconds));
+	General.EggReach = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggReach"), General.EggReach), 1, 6);
+	General.EggCrateMoney = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggCrateMoney"), General.EggCrateMoney));
+	General.EggGuardRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggGuardRange"), General.EggGuardRange), 0, 12);
+	General.EggGuardSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggGuardSeconds"), General.EggGuardSeconds));
 	General.CutScarTime = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeCutScarTime"), General.CutScarTime));
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
@@ -1833,17 +1916,45 @@ static void Start_Stab(VeinholeMonsterClass * monster)
 	int const reach = rules.RedTentacleRange * 256 + 128;
 	TechnoClass * best = nullptr;
 	int best_distance = 0;
+	int best_egg = -1;
+	// The same tentacles rise round an egg of this monster that was hit a short while ago.
+	std::vector<int> guarded;
+	for (VeinholeEgg const & egg : Eggs()) {
+		if (egg.Mother == monster && egg.Object != nullptr && Frame - egg.Alarm <= General.EggGuardSeconds * TICKS_PER_SECOND) {
+			guarded.push_back(egg.Center);
+		}
+	}
+	int const guard = General.EggGuardRange * 256 + 128;
 	auto consider = [&](TechnoClass * techno) {
 		if (techno->IsInLimbo || techno->Strength <= 0 || !Is_Ground_Target(techno) || techno->HeightAGL > 5
 			|| (techno->RTTI == RTTI_UNIT && Is_Wreck((UnitClass const *)techno))) {
 			return;
 		}
-		int const distance = Reach_Distance(monster, techno);
-		if (distance > reach || (best != nullptr && distance >= best_distance) || Is_Held(techno)) {
+		int distance = Reach_Distance(monster, techno);
+		int from = -1;
+		if (distance > reach) {
+			distance = 1 << 30;
+			Coord const at = techno->Center_Coord();
+			for (int center : guarded) {
+				Cell const cell = Unpack_Cell(center);
+				double const dx = at.X - (cell.X * 256 + 128);
+				double const dy = at.Y - (cell.Y * 256 + 128);
+				int const gap = (int)std::sqrt(dx * dx + dy * dy);
+				if (gap <= guard && gap < distance) {
+					distance = gap;
+					from = center;
+				}
+			}
+			if (from < 0) {
+				return;
+			}
+		}
+		if ((best != nullptr && distance >= best_distance) || Is_Held(techno)) {
 			return;
 		}
 		best = techno;
 		best_distance = distance;
+		best_egg = from;
 	};
 	for (int index = 0; index < Infantry.Count(); index++) {
 		consider(Infantry[index]);
@@ -1856,8 +1967,9 @@ static void Start_Stab(VeinholeMonsterClass * monster)
 	}
 	free_stab->Victim = best;
 	free_stab->Start = Frame;
+	free_stab->Egg = best_egg;
 	data.NextStab = Frame + General.TentacleRate;
-	DebugString("VEINHOLE f=%d %d,%d stabs %s at %d\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)best->TClass->IniName, best_distance);
+	DebugString("VEINHOLE f=%d %d,%d stabs %s at %d%s\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)best->TClass->IniName, best_distance, best_egg >= 0 ? " by the egg" : "");
 }
 
 
@@ -1886,6 +1998,11 @@ static void Run_Stabs(VeinholeMonsterClass * monster)
 		}
 		// A vehicle left as a wreck is no longer a target.
 		if (techno->IsInLimbo || techno->Strength <= 0 || (techno->RTTI == RTTI_UNIT && Is_Wreck((UnitClass const *)techno))) {
+			stab = VeinholeStab();
+			continue;
+		}
+		// A tentacle that rose to guard an egg sinks back once the egg is gone.
+		if (stab.Egg >= 0 && std::none_of(Eggs().begin(), Eggs().end(), [&stab](VeinholeEgg const & egg) { return(egg.Center == stab.Egg && egg.Object != nullptr); })) {
 			stab = VeinholeStab();
 			continue;
 		}
@@ -4594,6 +4711,9 @@ static void Feed_On_Store(BuildingClass * building, int full)
 }
 
 
+static void Update_Eggs(void);
+
+
 void Veinhole_Update_Buildings(void)
 {
 	Update_Crate_Drops();
@@ -4610,6 +4730,7 @@ void Veinhole_Update_Buildings(void)
 	Update_Crushed();
 	Update_Severed();
 	Update_Red_Tiberium();
+	Update_Eggs();
 	int const full = Entwine_Full();
 	Monsters().For_Each([](AbstractClass *, VeinholeData & data) {
 		data.Silos.clear();
@@ -4868,8 +4989,12 @@ BuildingClass const * Veinhole_Anim_Building(AnimClass const * anim)
 }
 
 
+static void Egg_Object_Gone(AbstractClass const * object);
+
+
 void Veinhole_Object_Destroyed(AbstractClass const * object)
 {
+	Egg_Object_Gone(object);
 	Entwined().Remove(object);
 	Monsters().For_Each([object](AbstractClass *, VeinholeData & data) {
 		for (VeinholeGrab & grab : data.Grabs) {
@@ -4969,6 +5094,262 @@ static void Update_Crate_Drops(void)
 			Crates().push_back({Pack(cell), money});
 			DebugString("VEINHOLE crate %d at %d,%d\n", money, cell.X, cell.Y);
 		}
+	}
+}
+
+
+//---------------------------------------------------------------------------------------------
+// Eggs
+//---------------------------------------------------------------------------------------------
+
+// Eggs belong to the passive Neutral house, or to the first passive house a map has.
+static HouseClass * Egg_House(void)
+{
+	HouseClass * passive = nullptr;
+	for (int index = 0; index < Houses.Count(); index++) {
+		HouseClass * house = Houses[index];
+		if (house == nullptr || !house->Class->IsMultiplayPassive) {
+			continue;
+		}
+		if (stricmp(house->Class->IniName, "Neutral") == 0) {
+			return(house);
+		}
+		if (passive == nullptr) {
+			passive = house;
+		}
+	}
+	return(passive);
+}
+
+
+static bool Is_Red_Cell(Cell const & cell)
+{
+	return(Map.In_Radar(cell) && Red_Tiberium() != TIBERIUM_NONE && Map[cell].Tiberium_Type_Here() == Red_Tiberium());
+}
+
+
+// A free middle of a full 3x3 field of red Tiberium over the monster's veins, far enough from other monsters and eggs.
+static bool Egg_Field_At(Cell const & center, VeinholeMonsterClass const * mother)
+{
+	auto const under = Under().find(Pack_Cell(center));
+	if (under == Under().end() || Under_Owner(under->second) != mother) {
+		return(false);
+	}
+	for (int dy = -1; dy <= 1; dy++) {
+		for (int dx = -1; dx <= 1; dx++) {
+			if (!Is_Red_Cell(Cell(short(center.X + dx), short(center.Y + dy)))) {
+				return(false);
+			}
+		}
+	}
+	CellClass const & cellptr = Map[center];
+	if (cellptr.Cell_Object() != nullptr || cellptr.Cell_Building() != nullptr || cellptr.Cell_Terrain() != nullptr) {
+		return(false);
+	}
+	int const spacing = General.EggSpacing * General.EggSpacing;
+	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
+		VeinholeMonsterClass const * monster = VeinholeMonsterClass::VeinholeMonsters[index];
+		int const dx = monster->CellID.X - center.X;
+		int const dy = monster->CellID.Y - center.Y;
+		if (!monster->IsDead && dx * dx + dy * dy < spacing) {
+			return(false);
+		}
+	}
+	for (VeinholeEgg const & egg : Eggs()) {
+		Cell const other = Unpack_Cell(egg.Center);
+		int const dx = other.X - center.X;
+		int const dy = other.Y - center.Y;
+		if (dx * dx + dy * dy < spacing) {
+			return(false);
+		}
+	}
+	return(true);
+}
+
+
+static bool Lay_Egg(VeinholeMonsterClass * mother, Cell const & cell)
+{
+	StructType const kind = BuildingTypeClass::From_Name(General.EggTypeName.c_str());
+	HouseClass * house = Egg_House();
+	if (kind == STRUCT_NONE || house == nullptr) {
+		return(false);
+	}
+	BuildingClass * object = (BuildingClass *)BuildingTypes[kind]->Create_One_Of(house);
+	if (object == nullptr) {
+		return(false);
+	}
+	// The egg takes the crystal of its own cell first.
+	CellClass & cellptr = Map[cell];
+	cellptr.Overlay = OVERLAY_NONE;
+	cellptr.OverlayData = 0;
+	cellptr.Recalc_Attributes();
+	Dirty_Cell(cell);
+	if (!object->Unlimbo(cell)) {
+		delete object;
+		return(false);
+	}
+	VeinholeEgg egg;
+	egg.Object = object;
+	egg.Center = Pack_Cell(cell);
+	egg.Mother = mother;
+	egg.Born = Frame;
+	egg.Left = General.EggHatchSeconds * TICKS_PER_SECOND;
+	egg.NextBite = Frame + General.EggBiteSeconds * TICKS_PER_SECOND;
+	Eggs().push_back(egg);
+	DebugString("VEINHOLE f=%d %d,%d lays an egg at %d,%d\n", Frame, mother->CellID.X, mother->CellID.Y, cell.X, cell.Y);
+	return(true);
+}
+
+
+static void Lay_Eggs(void)
+{
+	if (Red_Tiberium() == TIBERIUM_NONE) {
+		return;
+	}
+	int population = (int)Eggs().size();
+	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
+		population += !VeinholeMonsterClass::VeinholeMonsters[index]->IsDead;
+	}
+	for (int index = 0; index < VeinholeMonsterClass::VeinholeMonsters.Count(); index++) {
+		VeinholeMonsterClass * monster = VeinholeMonsterClass::VeinholeMonsters[index];
+		VeinholeData * data = Monsters().Find(monster);
+		if (data == nullptr) {
+			continue;
+		}
+		// Only a living monster of the laying level lays, never while a pulse keeps it closed.
+		if (monster->IsDead || Dying_Ticks(monster) >= 0 || Is_Closed(monster) || !Rules_For(data->Level).LaysEggs) {
+			data->EggFields.clear();
+			continue;
+		}
+		std::unordered_map<int, int> fields;
+		for (auto const & entry : Under()) {
+			if (Under_Owner(entry.second) != monster || !Egg_Field_At(Unpack_Cell(entry.first), monster)) {
+				continue;
+			}
+			auto const seen = data->EggFields.find(entry.first);
+			fields[entry.first] = seen != data->EggFields.end() ? seen->second : Frame;
+		}
+		data->EggFields.swap(fields);
+		int const age = Frame - data->LevelFrame;
+		int allowed = 0;
+		for (int minutes : General.EggMinutes) {
+			allowed += minutes >= 0 && age >= minutes * 60 * TICKS_PER_SECOND;
+		}
+		int laid = 0;
+		for (VeinholeEgg const & egg : Eggs()) {
+			laid += egg.Mother == monster;
+		}
+		if (laid >= allowed || Frame < data->EggPause || population >= General.EggMonsterLimit) {
+			continue;
+		}
+		// The field that lasted longest, and the place of a lost egg only when no other field is ready.
+		int best = -1;
+		int best_seen = 0;
+		bool best_last = true;
+		for (auto const & field : data->EggFields) {
+			if (Frame - field.second < General.EggFieldSeconds * TICKS_PER_SECOND) {
+				continue;
+			}
+			bool const last = field.first == data->LastEgg;
+			if (best < 0 || (best_last && !last) || (last == best_last && field.second < best_seen)) {
+				best = field.first;
+				best_seen = field.second;
+				best_last = last;
+			}
+		}
+		if (best >= 0 && Lay_Egg(monster, Unpack_Cell(best))) {
+			population++;
+			data->EggFields.clear();
+		}
+	}
+}
+
+
+// An egg sucks red crystals within reach one bite at a time; while it has red to suck its hatching clock runs,
+// and every cell eaten bare takes more off the clock, though never past the least time.
+static void Feed_Eggs(void)
+{
+	for (VeinholeEgg & egg : Eggs()) {
+		Cell const center = Unpack_Cell(egg.Center);
+		Cell fullest = center;
+		int most = -1;
+		int const reach = General.EggReach;
+		for (int dy = -reach; dy <= reach; dy++) {
+			for (int dx = -reach; dx <= reach; dx++) {
+				Cell const cell(short(center.X + dx), short(center.Y + dy));
+				if ((dx == 0 && dy == 0) || dx * dx + dy * dy > reach * reach + reach || !Is_Red_Cell(cell)) {
+					continue;
+				}
+				if (most < 0 || Map[cell].OverlayData < most) {
+					most = Map[cell].OverlayData;
+					fullest = cell;
+				}
+			}
+		}
+		if (most < 0) {
+			continue;
+		}
+		egg.Left -= ENTWINE_STEP;
+		if (Frame >= egg.NextBite) {
+			egg.NextBite = Frame + General.EggBiteSeconds * TICKS_PER_SECOND;
+			Map[fullest].Reduce_Tiberium(1);
+			Dirty_Cell(fullest);
+			if (Map[fullest].Tiberium_Type_Here() == TIBERIUM_NONE) {
+				egg.Eaten++;
+				egg.Left -= General.EggCellSeconds * TICKS_PER_SECOND;
+				DebugString("VEINHOLE f=%d egg %d,%d ate %d,%d, left %d\n", Frame, center.X, center.Y, fullest.X, fullest.Y, egg.Left);
+			}
+		}
+		egg.Left = std::max(egg.Left, General.EggLeastSeconds * TICKS_PER_SECOND - (Frame - egg.Born));
+		egg.Left = std::max(egg.Left, 0);
+	}
+}
+
+
+static void Update_Eggs(void)
+{
+	for (VeinholeEgg & egg : Eggs()) {
+		if (egg.Object != nullptr && egg.Object->IsInLimbo) {
+			egg.Object = nullptr;
+		}
+		if (egg.Object != nullptr) {
+			if (egg.Strength >= 0 && egg.Object->Strength < egg.Strength) {
+				egg.Alarm = Frame;
+			}
+			egg.Strength = egg.Object->Strength;
+		}
+	}
+	Lay_Eggs();
+	Feed_Eggs();
+}
+
+
+// A destroyed egg leaves a crate, and its monster waits before it lays the next one; a dead monster leaves its
+// eggs to hatch unguarded.
+static void Egg_Object_Gone(AbstractClass const * object)
+{
+	for (VeinholeEgg & egg : Eggs()) {
+		if (egg.Mother == object) {
+			egg.Mother = nullptr;
+		}
+	}
+	for (auto entry = Eggs().begin(); entry != Eggs().end(); ++entry) {
+		if (entry->Object != object) {
+			continue;
+		}
+		Cell const cell = Unpack_Cell(entry->Center);
+		if (General.EggCrateMoney > 0 && Rule->WoodCrateImg != nullptr) {
+			Crate_Drops().push_back({Pack(cell), General.EggCrateMoney});
+			Crate_Drop_Frames().push_back({Pack(cell), Frame + CRATE_DELAY});
+		}
+		if (entry->Mother != nullptr) {
+			VeinholeData & data = Monsters().Fetch(entry->Mother);
+			data.EggPause = Frame + General.EggPauseSeconds * TICKS_PER_SECOND;
+			data.LastEgg = entry->Center;
+		}
+		DebugString("VEINHOLE f=%d egg at %d,%d destroyed\n", Frame, cell.X, cell.Y);
+		Eggs().erase(entry);
+		return;
 	}
 }
 
@@ -5295,6 +5676,17 @@ public:
 		unsigned short * pixel = At(x, y);
 		if (pixel != nullptr) {
 			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(rgb);
+		}
+	}
+	void Blend(int x, int y, int red, int green, int blue, int alpha)
+	{
+		unsigned short * pixel = At(x, y);
+		if (pixel != nullptr) {
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(*pixel);
+			int const r = rgb.Get_Red() + (red - rgb.Get_Red()) * alpha / 255;
+			int const g = rgb.Get_Green() + (green - rgb.Get_Green()) * alpha / 255;
+			int const b = rgb.Get_Blue() + (blue - rgb.Get_Blue()) * alpha / 255;
+			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(RGBClass((unsigned char)r, (unsigned char)g, (unsigned char)b));
 		}
 	}
 	void Darken(int x, int y)
@@ -6231,12 +6623,145 @@ static void Draw_Soot(Rect const & cliprect)
 }
 
 
+// Artwork of an egg: frames of its pulse in RGBA, with the point of the ground under it.
+struct EggArt
+{
+	int Width = 0;
+	int Height = 0;
+	int Frames = 0;
+	int X = 0;
+	int Y = 0;
+	unsigned char const * Pixels = nullptr;
+};
+
+
+static EggArt const & Egg_Art(void)
+{
+	static EggArt art;
+	static bool loaded = false;
+	if (!loaded) {
+		loaded = true;
+		unsigned char const * data = (unsigned char const *)Load_Shape("VEINEGG.RGB");
+		if (data != nullptr && memcmp(data, "VEGG", 4) == 0) {
+			auto word = [data](int index) { return(int(data[4 + index * 2]) | (int(data[5 + index * 2]) << 8)); };
+			art.Width = word(0);
+			art.Height = word(1);
+			art.Frames = word(2);
+			art.X = word(3);
+			art.Y = word(4);
+			art.Pixels = data + 14;
+		}
+	}
+	return(art);
+}
+
+
+// Thin dark red veins from the egg to the red crystals round it, with drops flowing to the egg.
+static void Draw_Egg_Veins(TentacleCanvas & canvas, Cell const & center, Point2D const & base)
+{
+	std::vector<std::pair<double, Cell>> found;
+	for (int dy = -3; dy <= 3; dy++) {
+		for (int dx = -3; dx <= 3; dx++) {
+			int const distance = dx * dx + dy * dy;
+			Cell const cell(short(center.X + dx), short(center.Y + dy));
+			if (distance < 4 || distance > 10 || !Is_Red_Cell(cell)) {
+				continue;
+			}
+			found.push_back({std::atan2(double(dx + dy), double(dx - dy) * 2.0), cell});
+		}
+	}
+	std::vector<Cell> chosen;
+	for (int k = 0; k < 5 && !found.empty(); k++) {
+		double const wanted = -3.14159265 + k * 2 * 3.14159265 / 5 + 0.4;
+		auto best = found.begin();
+		double best_gap = 10;
+		for (auto entry = found.begin(); entry != found.end(); ++entry) {
+			double const gap = std::fabs(std::atan2(std::sin(entry->first - wanted), std::cos(entry->first - wanted)));
+			if (gap < best_gap) {
+				best_gap = gap;
+				best = entry;
+			}
+		}
+		chosen.push_back(best->second);
+		found.erase(best);
+	}
+	for (size_t j = 0; j < chosen.size(); j++) {
+		Point2D target;
+		Coord const coord = Coord_Whole(chosen[j]);
+		if (!TacticalMap->Coord_To_Pixel(Coord(coord.X, coord.Y, Map.Get_Height_GL(coord)), target)) {
+			continue;
+		}
+		unsigned int seed = (unsigned int)Pack_Cell(chosen[j]) * 2654435761u + 4;
+		double x = base.X;
+		double y = base.Y + 2;
+		for (int i = 0; i < 80 && std::hypot(target.X - x, target.Y - y) > 1.2; i++) {
+			seed = seed * 1103515245u + 12345u;
+			double const jitter = (double((seed >> 16) & 0x7FFF) / 32767.0 - 0.5) * 0.9;
+			double const angle = std::atan2(target.Y - y, target.X - x) + jitter;
+			x += std::cos(angle);
+			y += std::sin(angle);
+			int const px = (int)std::lround(x);
+			int const py = (int)std::lround(y);
+			canvas.Blend(px, py + 1, 60, 18, 6, 153);
+			if ((i + Frame / 2 + int(j) * 3) % 7 == 0) {
+				canvas.Put(px, py, RGBClass(255, 90, 70));
+			} else {
+				canvas.Put(px, py, RGBClass(170, 36, 22));
+			}
+		}
+		for (int dy = -1; dy <= 1; dy++) {
+			for (int dx = -1; dx <= 1; dx++) {
+				if (abs(dx) + abs(dy) <= 1) {
+					canvas.Blend(target.X + dx, target.Y + dy, 196, 80, 28, 128);
+				}
+			}
+		}
+	}
+}
+
+
+// Eggs pulse once in two seconds, four times as fast in the last ten seconds before they hatch.
+static void Draw_Eggs(Rect const & cliprect)
+{
+	EggArt const & art = Egg_Art();
+	if (Eggs().empty() || art.Pixels == nullptr || art.Frames <= 0) {
+		return;
+	}
+	TentacleCanvas canvas(cliprect);
+	for (VeinholeEgg const & egg : Eggs()) {
+		if (egg.Object == nullptr || egg.Object->IsInLimbo) {
+			continue;
+		}
+		Cell const cell = Unpack_Cell(egg.Center);
+		Coord const whole = Coord_Whole(cell);
+		Coord const coord(whole.X, whole.Y, Map.Get_Height_GL(whole));
+		Point2D base;
+		if (Map.Is_Fogged(coord) || !TacticalMap->Coord_To_Pixel(coord, base)) {
+			continue;
+		}
+		Draw_Egg_Veins(canvas, cell, base);
+		int const period = egg.Left <= 10 * TICKS_PER_SECOND ? TICKS_PER_SECOND / 2 : TICKS_PER_SECOND * 2;
+		int const frame = std::clamp((Frame % period) * art.Frames / period, 0, art.Frames - 1);
+		unsigned char const * pixels = art.Pixels + frame * art.Width * art.Height * 4;
+		for (int y = 0; y < art.Height; y++) {
+			for (int x = 0; x < art.Width; x++) {
+				unsigned char const * p = pixels + (y * art.Width + x) * 4;
+				if (p[3] != 0) {
+					canvas.Blend(base.X - art.X + x, base.Y - art.Y + y, p[0], p[1], p[2], p[3]);
+				}
+			}
+		}
+	}
+}
+
+
 void Veinhole_Draw_Soot(Rect const & cliprect)
 {
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
 	}
 	Draw_Soot(cliprect);
+	Draw_Eggs(cliprect);
 }
 
 
@@ -6437,11 +6962,24 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 				continue;
 			}
 			// The root sits on the edge of the 5x5 field round the head, on the side of the target.
-			double const dx = body.X - center.X;
-			double const dy = body.Y - center.Y;
-			double const edge = 1.0 / std::max(0.01, std::fabs(dx) / 120 + std::fabs(dy) / 60);
-			double const rootx = center.X + dx * std::min(1.0, edge);
-			double const rooty = center.Y + dy * std::min(1.0, edge);
+			// By an egg it rises at the edge of the 3x3 field round the egg instead.
+			Point2D origin = center;
+			double half_width = 120;
+			double half_height = 60;
+			if (stab.Egg >= 0) {
+				Coord const whole = Coord_Whole(Unpack_Cell(stab.Egg));
+				Point2D at;
+				if (TacticalMap->Coord_To_Pixel(Coord(whole.X, whole.Y, Map.Get_Height_GL(whole)), at)) {
+					origin = at;
+					half_width = 72;
+					half_height = 36;
+				}
+			}
+			double const dx = body.X - origin.X;
+			double const dy = body.Y - origin.Y;
+			double const edge = 1.0 / std::max(0.01, std::fabs(dx) / half_width + std::fabs(dy) / half_height);
+			double const rootx = origin.X + dx * std::min(1.0, edge);
+			double const rooty = origin.Y + dy * std::min(1.0, edge);
 			{
 				TentacleCanvas canvas(cliprect);
 				for (int my = -3; my <= 3; my++) {
@@ -6548,6 +7086,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		for (VeinholeStab & stab : data.Stabs) {
 			s.Serialize(stab.Victim);
 			s.Serialize(stab.Start);
+			s.Serialize(stab.Egg);
 		}
 		s.Serialize(data.NextGrab);
 		s.Serialize(data.NextStab);
@@ -6563,6 +7102,8 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.NextFeed);
 		s.Serialize(data.NextHeal);
 		s.Serialize(data.Scanned);
+		s.Serialize(data.EggPause);
+		s.Serialize(data.LastEgg);
 		int count = (int)data.FeedCells.size();
 		s.Serialize(count);
 		if (s.Is_Loading()) {
@@ -6575,6 +7116,22 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 			s.Serialize(index);
 		}
 	});
+	int eggs = (int)Eggs().size();
+	stream.Serialize(eggs);
+	if (stream.Is_Loading()) {
+		Eggs().assign(std::max(0, std::min(eggs, 64)), VeinholeEgg());
+	}
+	for (VeinholeEgg & egg : Eggs()) {
+		stream.Serialize(egg.Object);
+		stream.Serialize(egg.Center);
+		stream.Serialize(egg.Mother);
+		stream.Serialize(egg.Born);
+		stream.Serialize(egg.Left);
+		stream.Serialize(egg.NextBite);
+		stream.Serialize(egg.Eaten);
+		stream.Serialize(egg.Strength);
+		stream.Serialize(egg.Alarm);
+	}
 }
 
 
