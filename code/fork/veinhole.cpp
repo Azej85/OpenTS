@@ -410,7 +410,13 @@ struct VeinholeEgg
 	// Strength at the last look and the frame it was last hit, which calls the red tentacles of its monster.
 	int Strength = -1;
 	int Alarm = -100000;
+	// Frame the egg began to hatch, or -1.
+	int Hatch = -1;
 };
+
+
+// Frames the hatching takes, from the first crack to the new monster.
+static int const HATCH_FRAMES = 45;
 
 
 static std::vector<VeinholeEgg> & Eggs(void)
@@ -5306,8 +5312,101 @@ static void Feed_Eggs(void)
 }
 
 
+// No soldier or vehicle stands on the 3x3 field the new monster needs.
+static bool Egg_Field_Clear(Cell const & center)
+{
+	auto on_field = [&center](FootClass const * foot) {
+		if (foot->IsInLimbo) {
+			return(false);
+		}
+		Cell const cell = foot->Get_Cell();
+		return(abs(cell.X - center.X) <= 1 && abs(cell.Y - center.Y) <= 1);
+	};
+	for (int index = 0; index < Infantry.Count(); index++) {
+		if (on_field(Infantry[index])) {
+			return(false);
+		}
+	}
+	for (int index = 0; index < Units.Count(); index++) {
+		if (on_field(Units[index])) {
+			return(false);
+		}
+	}
+	return(true);
+}
+
+
+// The egg is gone and a new monster of the first level sits in a pit in its place, its veins growing from nothing.
+static void Hatch_Egg(VeinholeEgg & egg)
+{
+	Cell const cell = Unpack_Cell(egg.Center);
+	BuildingClass * object = egg.Object;
+	egg.Object = nullptr;
+	if (object != nullptr) {
+		object->Limbo();
+		delete object;
+	}
+	for (int dy = -1; dy <= 1; dy++) {
+		for (int dx = -1; dx <= 1; dx++) {
+			Cell const field(short(cell.X + dx), short(cell.Y + dy));
+			CellClass & cellptr = Map[field];
+			cellptr.Overlay = OVERLAY_NONE;
+			cellptr.OverlayData = 0;
+			Under().erase(Pack_Cell(field));
+			Red_Progress().erase(Pack_Cell(field));
+			cellptr.Recalc_Attributes();
+		}
+	}
+	ScenarioInit++;
+	Dig_Pit(cell);
+	Place_Monster(cell);
+	ScenarioInit--;
+	VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(cell);
+	if (monster == nullptr) {
+		DebugString("VEINHOLE f=%d egg at %d,%d found no room to hatch\n", Frame, cell.X, cell.Y);
+		return;
+	}
+	if (monster->GrowthState != nullptr) {
+		memset(monster->GrowthState, 0, Map_Cell_Count());
+	}
+	Veinhole_Set_Level(monster, 1);
+	monster->Strength = Veinhole_Type(monster)->MaxStrength;
+	int queued = 0;
+	for (int dy = -2; dy <= 2; dy++) {
+		for (int dx = -2; dx <= 2; dx++) {
+			Cell const ring(short(cell.X + dx), short(cell.Y + dy));
+			if (std::max(abs(dx), abs(dy)) == 2 && Map.In_Radar(ring)) {
+				queued += monster->Requeue_Growth_At(ring);
+			}
+		}
+	}
+	for (int dy = -3; dy <= 3; dy++) {
+		for (int dx = -3; dx <= 3; dx++) {
+			Dirty_Cell(Cell(short(cell.X + dx), short(cell.Y + dy)));
+		}
+	}
+	DebugString("VEINHOLE f=%d egg at %d,%d hatched a monster, %d veins queued\n", Frame, cell.X, cell.Y, queued);
+}
+
+
 static void Update_Eggs(void)
 {
+	for (size_t index = 0; index < Eggs().size();) {
+		VeinholeEgg & egg = Eggs()[index];
+		Cell const center = Unpack_Cell(egg.Center);
+		// A ripe egg waits until nothing stands on its field, then cracks.
+		if (egg.Object != nullptr && egg.Left <= 0 && egg.Hatch < 0 && Egg_Field_Clear(center)) {
+			egg.Hatch = Frame;
+			DebugString("VEINHOLE f=%d egg at %d,%d hatches, %d cells eaten\n", Frame, center.X, center.Y, egg.Eaten);
+		}
+		if (egg.Hatch >= 0 && Frame - egg.Hatch >= HATCH_FRAMES) {
+			VeinholeEgg hatched = egg;
+			Eggs().erase(Eggs().begin() + index);
+			Hatch_Egg(hatched);
+			continue;
+		}
+		index++;
+	}
 	for (VeinholeEgg & egg : Eggs()) {
 		if (egg.Object != nullptr && egg.Object->IsInLimbo) {
 			egg.Object = nullptr;
@@ -6635,6 +6734,33 @@ struct EggArt
 };
 
 
+static void Load_Egg_Art(char const * name, EggArt & art)
+{
+	unsigned char const * data = (unsigned char const *)Load_Shape(name);
+	if (data != nullptr && memcmp(data, "VEGG", 4) == 0) {
+		auto word = [data](int index) { return(int(data[4 + index * 2]) | (int(data[5 + index * 2]) << 8)); };
+		art.Width = word(0);
+		art.Height = word(1);
+		art.Frames = word(2);
+		art.X = word(3);
+		art.Y = word(4);
+		art.Pixels = data + 14;
+	}
+}
+
+
+static EggArt const & Hatch_Art(void)
+{
+	static EggArt art;
+	static bool loaded = false;
+	if (!loaded) {
+		loaded = true;
+		Load_Egg_Art("VEINHATCH.RGB", art);
+	}
+	return(art);
+}
+
+
 static EggArt const & Egg_Art(void)
 {
 	static EggArt art;
@@ -6739,15 +6865,23 @@ static void Draw_Eggs(Rect const & cliprect)
 		if (Map.Is_Fogged(coord) || !TacticalMap->Coord_To_Pixel(coord, base)) {
 			continue;
 		}
-		Draw_Egg_Veins(canvas, cell, base);
-		int const period = egg.Left <= 10 * TICKS_PER_SECOND ? TICKS_PER_SECOND / 2 : TICKS_PER_SECOND * 2;
-		int const frame = std::clamp((Frame % period) * art.Frames / period, 0, art.Frames - 1);
-		unsigned char const * pixels = art.Pixels + frame * art.Width * art.Height * 4;
-		for (int y = 0; y < art.Height; y++) {
-			for (int x = 0; x < art.Width; x++) {
-				unsigned char const * p = pixels + (y * art.Width + x) * 4;
+		EggArt const * drawn = &art;
+		int frame = 0;
+		if (egg.Hatch >= 0 && Hatch_Art().Pixels != nullptr && Hatch_Art().Frames > 0) {
+			// Hatching: the egg cracks from the top, the tentacles part and sink, the egg sinks into a pit.
+			drawn = &Hatch_Art();
+			frame = std::clamp((Frame - egg.Hatch) * drawn->Frames / HATCH_FRAMES, 0, drawn->Frames - 1);
+		} else {
+			Draw_Egg_Veins(canvas, cell, base);
+			int const period = egg.Left <= 10 * TICKS_PER_SECOND ? TICKS_PER_SECOND / 2 : TICKS_PER_SECOND * 2;
+			frame = std::clamp((Frame % period) * art.Frames / period, 0, art.Frames - 1);
+		}
+		unsigned char const * pixels = drawn->Pixels + frame * drawn->Width * drawn->Height * 4;
+		for (int y = 0; y < drawn->Height; y++) {
+			for (int x = 0; x < drawn->Width; x++) {
+				unsigned char const * p = pixels + (y * drawn->Width + x) * 4;
 				if (p[3] != 0) {
-					canvas.Blend(base.X - art.X + x, base.Y - art.Y + y, p[0], p[1], p[2], p[3]);
+					canvas.Blend(base.X - drawn->X + x, base.Y - drawn->Y + y, p[0], p[1], p[2], p[3]);
 				}
 			}
 		}
@@ -7131,6 +7265,7 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		stream.Serialize(egg.Eaten);
 		stream.Serialize(egg.Strength);
 		stream.Serialize(egg.Alarm);
+		stream.Serialize(egg.Hatch);
 	}
 }
 
