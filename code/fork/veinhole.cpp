@@ -5040,6 +5040,7 @@ BuildingClass const * Veinhole_Anim_Building(AnimClass const * anim)
 
 
 static void Egg_Object_Gone(AbstractClass const * object);
+static void Egg_Destroyed(std::vector<VeinholeEgg>::iterator entry);
 
 
 void Veinhole_Object_Destroyed(AbstractClass const * object)
@@ -5488,10 +5489,16 @@ static void Update_Eggs(void)
 		}
 		index++;
 	}
-	for (VeinholeEgg & egg : Eggs()) {
-		if (egg.Object != nullptr && egg.Object->IsInLimbo) {
-			egg.Object = nullptr;
+	// A destroyed egg leaves the map before it is deleted, so it is counted as destroyed as soon as it is gone.
+	for (auto entry = Eggs().begin(); entry != Eggs().end();) {
+		if (entry->Object == nullptr || entry->Object->IsInLimbo || entry->Object->Strength <= 0) {
+			Egg_Destroyed(entry);
+			entry = Eggs().begin();
+			continue;
 		}
+		++entry;
+	}
+	for (VeinholeEgg & egg : Eggs()) {
 		if (egg.Object != nullptr) {
 			if (egg.Strength >= 0 && egg.Object->Strength < egg.Strength) {
 				egg.Alarm = Frame;
@@ -5517,6 +5524,16 @@ static void Egg_Object_Gone(AbstractClass const * object)
 		if (entry->Object != object) {
 			continue;
 		}
+		Egg_Destroyed(entry);
+		return;
+	}
+}
+
+
+// A destroyed egg drops its crate, makes its mother wait and leaves the list.
+static void Egg_Destroyed(std::vector<VeinholeEgg>::iterator entry)
+{
+	{
 		Cell const cell = Unpack_Cell(entry->Center);
 		if (General.EggCrateMoney > 0 && Rule->WoodCrateImg != nullptr) {
 			Crate_Drops().push_back({Pack(cell), General.EggCrateMoney});
@@ -5529,7 +5546,6 @@ static void Egg_Object_Gone(AbstractClass const * object)
 		}
 		DebugString("VEINHOLE f=%d egg at %d,%d destroyed\n", Frame, cell.X, cell.Y);
 		Eggs().erase(entry);
-		return;
 	}
 }
 
