@@ -143,7 +143,7 @@ bool Veinhole_Any_Crushed(void);
 void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect, bool top);
 
 // Veins on cliffs: with Ext.VeinCliffs= set, veins below a cliff climb half its wall and veins above hang a
-// quarter down; the two never meet. Rock cells at the foot show the veins in front. Drawing only.
+// quarter down; the two never meet. The vines are drawn over the rock pixels already on screen. Drawing only.
 // Vein_Cliffs also lets veins grow right up to rock, which the original keeps one cell away.
 bool Veinhole_Vein_Cliffs(void);
 void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect);

@@ -164,7 +164,6 @@ struct VeinholeGeneral
 
 	// Veins climb the lower half of a cliff from below and hang over its edge from above when set.
 	bool VeinCliffs = false;
-	std::string VeinCliffImage = "VEINCLIF.SHP";
 
 	// A destroyed harvester spills its load as a patch of Tiberium when set.
 	bool HarvesterSpill = false;
@@ -597,7 +596,6 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.VeinSlopes = ini.Get_Bool("General", FORK_INI_KEY("VeinSlopes"), General.VeinSlopes);
 	General.VeinSlopeImage = ini.Get_String("General", FORK_INI_KEY("VeinSlopeImage"), General.VeinSlopeImage.c_str());
 	General.VeinCliffs = ini.Get_Bool("General", FORK_INI_KEY("VeinCliffs"), General.VeinCliffs);
-	General.VeinCliffImage = ini.Get_String("General", FORK_INI_KEY("VeinCliffImage"), General.VeinCliffImage.c_str());
 }
 
 
@@ -3262,17 +3260,9 @@ bool Veinhole_Any_Crushed(void)
 }
 
 
-// The cliff image holds four sides, five height steps from 2 to 6 levels and four varieties of each, then shadows.
-static int const VEIN_CLIFF_STEPS = 5;
-static int const VEIN_CLIFF_VARIETIES = 4;
-
-// After the wall frames: ground fills for a foot cell with a wall behind-left, behind-right or both, three each.
-static int const VEIN_CLIFF_FILL = 4 * VEIN_CLIFF_STEPS * VEIN_CLIFF_VARIETIES;
-
-
 bool Veinhole_Vein_Cliffs(void)
 {
-	return(General.VeinCliffs && Load_Shape(General.VeinCliffImage.c_str()) != nullptr);
+	return(General.VeinCliffs);
 }
 
 
@@ -3282,12 +3272,329 @@ static bool Solid_Veins(CellClass const & cell)
 }
 
 
+// Vein colors of the flat vein art from dark to bright; edges and the mass at the foot are darker tones of them.
+static unsigned char const CLIFF_VEIN[13][3] = {
+	{137, 24, 0}, {153, 40, 0}, {165, 56, 0}, {182, 72, 0}, {170, 85, 0}, {198, 97, 0}, {214, 121, 16},
+	{178, 141, 56}, {190, 145, 60}, {230, 149, 48}, {238, 174, 72}, {246, 182, 80}, {255, 194, 89}
+};
+static int const CLIFF_VEINS = 13;
+static int const CLIFF_BRIGHT = 6;
+static unsigned char const CLIFF_EDGE[6][3] = { {75, 13, 0}, {84, 22, 0}, {90, 30, 0}, {100, 39, 0}, {93, 46, 0}, {108, 53, 0} };
+static unsigned char const CLIFF_MASS[3][3] = { {47, 8, 0}, {61, 10, 0}, {75, 13, 0} };
+
+
+// The rock of a cliff is grey; ground, veins and Tiberium are not.
+static bool Cliff_Rock(int r, int g, int b)
+{
+	return(std::max(r, std::max(g, b)) - std::min(r, std::min(g, b)) < 40 && r - b < 30);
+}
+
+
+// A small seeded generator, so that every redraw grows the same vines.
+struct CliffRandom
+{
+	unsigned int State;
+	explicit CliffRandom(unsigned int seed) : State(seed * 2654435761u + 12345u) {}
+	double Next(void) { State = State * 1664525u + 1013904223u; return((State >> 8) / 16777216.0); }
+	double Range(double low, double high) { return(low + (high - low) * Next()); }
+	int Int(int low, int high) { return(low + int(Next() * (high - low + 1)) % (high - low + 1)); }
+};
+
+
+// Smooth noise along a wall, so thickness and waves change gently rather than every pixel.
+static double Cliff_Smooth(int x, int seed, double scale)
+{
+	double const a = x / scale;
+	int const k = int(std::floor(a));
+	double f = a - k;
+	double const v0 = Hash_Fraction(seed, k, 7, 0);
+	double const v1 = Hash_Fraction(seed, k + 1, 7, 0);
+	f = f * f * (3 - 2 * f);
+	return(v0 + (v1 - v0) * f);
+}
+
+
+// One stretch of cliff wall on screen, measured column by column from the rock pixels already drawn.
+class CliffWall
+{
+	public:
+		CliffWall(unsigned char * bits, int stride, Rect const & surface, Rect const & clip) : Bits(bits), Stride(stride), Surface(surface), Clip(clip) {}
+
+		// Measures the wall over the screen columns from x0 to x1, whose lower edge line runs at the given height.
+		void Measure(int x0, int x1, int ex0, int ey0, int ex1, int ey1)
+		{
+			First = x0;
+			Foot.assign(x1 - x0 + 1, -1);
+			Height.assign(x1 - x0 + 1, 0);
+			for (int x = x0; x <= x1; x++) {
+				int const edge = ex1 == ex0 ? ey0 : ey0 + (ey1 - ey0) * (x - ex0) / (ex1 - ex0);
+				// Foot: lowest rock with at least 5 rock pixels in the 6 above it, below that only pebbles.
+				int foot = -1;
+				for (int y = edge + 20; y > edge - 130 && foot < 0; y--) {
+					if (Rock(x, y)) {
+						int count = 0;
+						for (int k = 0; k < 6; k++) {
+							count += Rock(x, y - k) ? 1 : 0;
+						}
+						if (count >= 5) {
+							foot = y;
+						}
+					}
+				}
+				if (foot < 0) {
+					continue;
+				}
+				int top = foot;
+				int gap = 0;
+				for (int y = foot; y > foot - 130; y--) {
+					if (Rock(x, y)) {
+						top = y;
+						gap = 0;
+					} else if (++gap > 12) {
+						break;
+					}
+				}
+				if (foot - top > 20) {
+					Foot[x - x0] = foot;
+					Height[x - x0] = std::min(foot - top, 60);
+				}
+			}
+		}
+
+		bool Has(int x) const { return(x >= First && x < First + (int)Foot.size() && Foot[x - First] >= 0); }
+		int Foot_At(int x) const { return(Foot[x - First]); }
+		int Height_At(int x) const { return(Height[x - First]); }
+
+		bool Rock(int x, int y) const
+		{
+			if (!Inside(Surface, x, y)) {
+				return(false);
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(Original(x, y));
+			return(Cliff_Rock(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()));
+		}
+
+		// Sets a pixel in one of the vein colors, lit by the rock under it as the rock itself is lit.
+		void Paint(int x, int y, unsigned char const * color, double base, double gain)
+		{
+			if (!Inside(Clip, x, y) || !Inside(Surface, x, y)) {
+				return;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(Original(x, y));
+			double const light = (0.3 * rgb.Get_Red() + 0.59 * rgb.Get_Green() + 0.11 * rgb.Get_Blue()) / 255.0;
+			double const shade = base + gain * light;
+			Set(x, y, std::min(255, int(color[0] * shade)), std::min(255, int(color[1] * shade)), std::min(255, int(color[2] * shade)));
+		}
+
+		void Paint_Flat(int x, int y, unsigned char const * color)
+		{
+			if (Inside(Clip, x, y) && Inside(Surface, x, y)) {
+				Set(x, y, color[0], color[1], color[2]);
+			}
+		}
+
+		// Puts back every changed pixel with fewer than two changed neighbors, so no lone dots stay.
+		void Tidy(void)
+		{
+			for (int pass = 0; pass < 2; pass++) {
+				std::vector<std::pair<int, int>> lone;
+				for (auto const & entry : Changed) {
+					int const x = entry.first & 0xFFFF;
+					int const y = entry.first >> 16;
+					int neighbors = 0;
+					for (int dy = -1; dy <= 1; dy++) {
+						for (int dx = -1; dx <= 1; dx++) {
+							if ((dx != 0 || dy != 0) && Changed.count(Key(x + dx, y + dy)) != 0) {
+								neighbors++;
+							}
+						}
+					}
+					if (neighbors < 2) {
+						lone.push_back({x, y});
+					}
+				}
+				for (auto const & spot : lone) {
+					auto const found = Changed.find(Key(spot.first, spot.second));
+					Pixel(spot.first, spot.second) = found->second;
+					Changed.erase(found);
+				}
+			}
+		}
+
+	private:
+		static bool Inside(Rect const & rect, int x, int y) { return(x >= rect.X && y >= rect.Y && x < rect.X + rect.Width && y < rect.Y + rect.Height); }
+		static int Key(int x, int y) { return((x & 0xFFFF) | (y << 16)); }
+		unsigned short & Pixel(int x, int y) const { return(((unsigned short *)(Bits + y * Stride))[x]); }
+
+		// The rock is judged and lit by the pixels as they were before any vine was painted.
+		unsigned short Original(int x, int y) const
+		{
+			auto const found = Changed.find(Key(x, y));
+			return(found != Changed.end() ? found->second : Pixel(x, y));
+		}
+
+		void Set(int x, int y, int r, int g, int b)
+		{
+			unsigned short & pixel = Pixel(x, y);
+			Changed.emplace(Key(x, y), pixel);
+			pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(r, g, b);
+		}
+
+		unsigned char * Bits;
+		int Stride;
+		Rect Surface;
+		Rect Clip;
+		int First = 0;
+		std::vector<int> Foot;
+		std::vector<int> Height;
+		std::unordered_map<int, unsigned short> Changed;
+};
+
+
+// One vine from the foot up, with side branches; follows the makeup of the accepted mockup.
+static void Cliff_Vine(CliffWall & wall, CliffRandom & random, int x, int y0, double length, int depth, std::vector<std::vector<std::pair<int, int>>> & vines)
+{
+	std::vector<std::pair<int, int>> points;
+	double fx = x;
+	double turn = depth == 0 ? random.Range(-0.5, 0.5) : (random.Next() < 0.5 ? -1 : 1) * random.Range(0.7, 1.2);
+	int y = y0;
+	for (int i = 0; i < int(length); i++) {
+		turn = std::clamp(turn + random.Range(-0.4, 0.4), -1.3, 1.3);
+		fx += turn;
+		int const xi = int(std::lround(fx));
+		if (!wall.Has(xi) || y < wall.Foot_At(xi) - wall.Height_At(xi) / 2) {
+			break;
+		}
+		points.push_back({xi, y});
+		// A branch runs more sideways than up, so the vines make a net rather than upright strokes.
+		if (depth > 0 && std::abs(turn) > 0.8 && random.Next() < 0.5) {
+			continue;
+		}
+		y--;
+	}
+	int const count = (int)points.size();
+	vines.push_back(points);
+	if (depth < 2) {
+		for (int j = 2; j < count - 2; j += 3) {
+			if (random.Next() < 0.35) {
+				Cliff_Vine(wall, random, points[j].first + (random.Next() < 0.5 ? -1 : 1), points[j].second, (count - j) * random.Range(0.4, 0.8), depth + 1, vines);
+			}
+		}
+	}
+}
+
+
+// Veins from below climb up to half of the wall: a low dark mass at the foot, and vines over the rock only.
+static void Cliff_Climb(CliffWall & wall, int x0, int x1, unsigned int seed)
+{
+	for (int x = x0; x <= x1; x++) {
+		if (!wall.Has(x)) {
+			continue;
+		}
+		int const foot = wall.Foot_At(x);
+		double const v = Cliff_Smooth(x, 31, 8.0);
+		int const mass = int(wall.Height_At(x) * 0.5 * (0.05 + 0.08 * v));
+		for (int y = foot - mass; y <= foot; y++) {
+			if (wall.Rock(x, y)) {
+				wall.Paint(x, y, CLIFF_MASS[(x + y) % 3], 0.75, 0.5);
+			}
+		}
+	}
+	CliffRandom random(seed);
+	std::vector<std::vector<std::pair<int, int>>> vines;
+	for (int x = x0 + random.Int(0, 3); x <= x1; x += random.Int(4, 7)) {
+		if (wall.Has(x)) {
+			Cliff_Vine(wall, random, x, wall.Foot_At(x), wall.Height_At(x) * 0.5 * random.Range(0.7, 1.0), 0, vines);
+		}
+	}
+	for (auto const & points : vines) {
+		int const count = (int)points.size();
+		for (int i = 0; i < count; i++) {
+			int const x = points[i].first;
+			int const y = points[i].second;
+			if (!wall.Rock(x - 1, y) && !wall.Rock(x, y) && !wall.Rock(x + 1, y)) {
+				break;
+			}
+			double const t = double(i) / std::max(1, count);
+			unsigned char const * core = ((i + x) % 5 == 0 && t < 0.7) ? CLIFF_VEIN[CLIFF_VEINS - 1 - (x & 1)] : CLIFF_VEIN[std::clamp(int(CLIFF_VEINS * (0.6 - 0.2 * t)) + ((x + y) & 1), 0, CLIFF_VEINS - 1)];
+			int const width = t < 0.35 ? 2 : 1;
+			for (int dx = 0; dx < width; dx++) {
+				wall.Paint(x + dx, y, core, 0.8, 0.4);
+			}
+			if (t < 0.5 && wall.Rock(x + width, y)) {
+				wall.Paint_Flat(x + width, y, CLIFF_EDGE[(x + y) % 6]);
+			}
+		}
+	}
+}
+
+
+// Veins from above stop at the edge: a band along the top of the wall and short vines hanging a quarter down.
+static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed)
+{
+	for (int x = x0; x <= x1; x++) {
+		if (!wall.Has(x)) {
+			continue;
+		}
+		int const top = wall.Foot_At(x) - wall.Height_At(x);
+		int const band = int(3 + 3 * Cliff_Smooth(x, 41, 9.0));
+		int const mass = int(1 + 1.5 * Cliff_Smooth(x, 42, 9.0));
+		for (int y = top - mass; y < top + 2; y++) {
+			wall.Paint(x, y, CLIFF_MASS[y > top - band + 1 ? 1 : 0], 0.8, 0.4);
+		}
+		static int const shift[3] = { -1, -3, -5 };
+		static double const swing[3] = { 1.5, 2.0, 1.5 };
+		for (int n = 0; n < 3; n++) {
+			if (-shift[n] > band) {
+				continue;
+			}
+			int const y = int(std::lround(top + shift[n] + swing[n] * std::sin(x / (4.0 + n) + n * 2.1)));
+			unsigned char const * color = (x / 3 + n) % 4 == 0 ? CLIFF_VEIN[CLIFF_VEINS - 1 - n] : CLIFF_VEIN[CLIFF_VEINS / 2 + n];
+			wall.Paint(x, y, color, 0.8, 0.4);
+			if (n == 0) {
+				wall.Paint_Flat(x, y + 1, CLIFF_EDGE[n]);
+			}
+		}
+	}
+	CliffRandom random(seed);
+	for (int x = x0 + random.Int(0, 3); x <= x1; x += random.Int(3, 6)) {
+		if (!wall.Has(x)) {
+			continue;
+		}
+		int const top = wall.Foot_At(x) - wall.Height_At(x);
+		double const length = wall.Height_At(x) * 0.25 * random.Range(0.5, 1.0);
+		double fx = x;
+		double turn = random.Range(-0.3, 0.3);
+		for (int j = 0; j < int(length); j++) {
+			turn = std::clamp(turn + random.Range(-0.3, 0.3), -0.6, 0.6);
+			fx += turn;
+			int const xi = int(std::lround(fx));
+			if (!wall.Has(xi) || top + j > wall.Foot_At(xi) - wall.Height_At(xi) * 3 / 4) {
+				break;
+			}
+			int const y = top + j;
+			if (!wall.Rock(xi, y)) {
+				continue;
+			}
+			double const t = j / std::max(1.0, length);
+			unsigned char const * color = (j % 4 == 1 && t < 0.6) ? CLIFF_VEIN[CLIFF_VEINS - 1] : CLIFF_VEIN[std::max(0, int(CLIFF_VEINS * (0.6 - 0.2 * t)))];
+			int const width = t < 0.4 ? 2 : 1;
+			for (int dx = 0; dx < width; dx++) {
+				wall.Paint(xi + dx, y, color, 0.8, 0.4);
+			}
+			if (t < 0.5) {
+				wall.Paint_Flat(xi + width, y, CLIFF_EDGE[(xi + y) % 6]);
+			}
+		}
+	}
+}
+
+
 void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect)
 {
-	if (!Veinhole_Vein_Cliffs() || cell.IsFogged || LogicalSurface == nullptr) {
+	if (!Veinhole_Vein_Cliffs() || cell.IsFogged || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || TacticalMap == nullptr) {
 		return;
 	}
-	ShapeSet const * image = (ShapeSet const *)Load_Shape(General.VeinCliffImage.c_str());
 	bool const veins = Solid_Veins(cell);
 	// A cliff cell takes no veins, but shows the ones that reached it on the same level.
 	bool foot = false;
@@ -3300,47 +3607,100 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 	if (!veins && !foot) {
 		return;
 	}
-	int const yoffset = LEVEL_PIXEL_H_1 * cell.Height;
-	Point2D const point = Point2D(ISO_TILE_PIXEL_W / 2, ISO_TILE_PIXEL_H / 2 - 12 + TacticalRect.Y - yoffset) + xpoint - cliprect.Top_Left();
-	ConvertClass * drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
-	ShapeFlags_Type const flags = ShapeFlags_Type(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA);
-	int const variety = (cell.CellID.X * 3 + cell.CellID.Y * 5) % VEIN_CLIFF_VARIETIES;
 
-	// Sides 0 and 1 climb the wall behind a lower cell; 2 and 3 hang from the front edge of a higher one.
-	static Cell const behind[2] = { Cell(-1, 0), Cell(0, -1) };
-	static Cell const ahead[2] = { Cell(1, 0), Cell(0, 1) };
-
-	// A foot cell gets veins on the ground in front of the wall only, so the cliff art behind stays whole.
-	if (foot) {
-		int walls = 0;
-		for (int side = 0; side < 2; side++) {
-			Cell const other = cell.CellID + behind[side];
-			if (Map.In_Radar(other) && Map[other].Height - cell.Height >= 2 && (cell.Is_Tile_Cliff() || Map[other].Is_Tile_Cliff())) {
-				walls |= 1 << side;
-			}
-		}
-		if (walls != 0) {
-			int const fill = VEIN_CLIFF_FILL + (walls - 1) * 3 + (cell.CellID.X + cell.CellID.Y) % 3;
-			Draw_Shape(*LogicalSurface, *drawer, image, fill, point, cliprect, flags, 0, -2 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
-		}
-	}
-
+	// Sides 0 and 1 are the walls behind a lower cell; 2 and 3 the walls below the front edges of a higher one.
+	static Cell const other_cell[4] = { Cell(-1, 0), Cell(0, -1), Cell(1, 0), Cell(0, 1) };
+	int drops[4] = { 0, 0, 0, 0 };
+	bool any = false;
 	for (int side = 0; side < 4; side++) {
-		Cell const other = cell.CellID + (side < 2 ? behind[side] : ahead[side - 2]);
+		Cell const other = cell.CellID + other_cell[side];
 		if (!Map.In_Radar(other)) {
 			continue;
 		}
 		int const drop = side < 2 ? Map[other].Height - cell.Height : cell.Height - Map[other].Height;
 		// Only a real cliff has a wall to cover; a bare height step has none.
-		if (drop < 2 || (!cell.Is_Tile_Cliff() && !Map[other].Is_Tile_Cliff())) {
+		if (drop >= 2 && (cell.Is_Tile_Cliff() || Map[other].Is_Tile_Cliff())) {
+			drops[side] = drop;
+			any = true;
+		}
+	}
+	if (!any) {
+		return;
+	}
+
+	Point2D center;
+	if (!TacticalMap->Coord_To_Pixel(Coord(cell.CellID, Map.Get_Height_GL(Coord(cell.CellID, 0))), center)) {
+		return;
+	}
+	center += TacticalRect.Top_Left();
+
+	// A foot cell shows the ground veins of its neighbors, but only where no rock stands, as the mockup did.
+	if (foot) {
+		ShapeSet const * ground = (ShapeSet const *)OverlayTypes[OVERLAY_VEINS]->Get_Image_Data();
+		if (ground != nullptr) {
+			Rect const area = Intersect(Intersect(Rect(center.X - 26, center.Y - 14, 52, 28), cliprect), LogicalSurface->Get_Rect());
+			std::vector<std::pair<int, unsigned short>> rock;
+			unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+			if (bits != nullptr && area.Is_Valid()) {
+				int const stride = LogicalSurface->Stride();
+				for (int y = area.Y; y < area.Y + area.Height; y++) {
+					unsigned short * row = (unsigned short *)(bits + y * stride);
+					for (int x = area.X; x < area.X + area.Width; x++) {
+						RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
+						if (Cliff_Rock(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()) || std::abs(x - center.X) / 24.0 + std::abs(y - center.Y) / 12.0 > 1.0) {
+							rock.push_back({y * stride + x * 2, row[x]});
+						}
+					}
+				}
+			}
+			if (bits != nullptr) {
+				LogicalSurface->Unlock();
+			}
+			if (area.Is_Valid()) {
+				int const yoffset = LEVEL_PIXEL_H_1 * cell.Height;
+				// The shape position is relative to the clip area handed to Draw_Shape.
+				Point2D const point = Point2D(ISO_TILE_PIXEL_W / 2, ISO_TILE_PIXEL_H / 2 - 12 + TacticalRect.Y - yoffset) + xpoint - area.Top_Left();
+				Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, ground, OVERLAYDATA_FIRST_SOLID_VEIN + (cell.CellID.X + cell.CellID.Y) % 3, point, area, ShapeFlags_Type(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA), 0, -2 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
+				bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+				if (bits != nullptr) {
+					for (auto const & entry : rock) {
+						*(unsigned short *)(bits + entry.first) = entry.second;
+					}
+					LogicalSurface->Unlock();
+				}
+			}
+		}
+	}
+
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	CliffWall wall(bits, LogicalSurface->Stride(), LogicalSurface->Get_Rect(), cliprect);
+	for (int side = 0; side < 4; side++) {
+		if (drops[side] == 0) {
 			continue;
 		}
-		int const step = std::min(drop, 2 + VEIN_CLIFF_STEPS - 1) - 2;
-		int const frame = (side * VEIN_CLIFF_STEPS + step) * VEIN_CLIFF_VARIETIES + variety;
-		// Hanging vines lie on the wall of the lower cells, which is nearer than this cell; lift them over it.
-		int const lift = side < 2 ? 0 : drop * LEVEL_PIXEL_H_1 + ISO_TILE_PIXEL_H;
-		Draw_Shape(*LogicalSurface, *drawer, image, frame, point, cliprect, flags, 0, -2 - yoffset - lift, ZGRAD_90DEG, cell.TileBrightness);
+		// The edge line of the wall's foot, on screen at the level of the lower cell.
+		int const low = side < 2 ? 0 : drops[side] * LEVEL_PIXEL_H_1;
+		int ex0, ey0, ex1, ey1;
+		switch (side) {
+			case 0: ex0 = center.X - 24; ey0 = center.Y; ex1 = center.X; ey1 = center.Y - 12; break;
+			case 1: ex0 = center.X; ey0 = center.Y - 12; ex1 = center.X + 24; ey1 = center.Y; break;
+			case 2: ex0 = center.X; ey0 = center.Y + 12 + low; ex1 = center.X + 24; ey1 = center.Y + low; break;
+			default: ex0 = center.X - 24; ey0 = center.Y + low; ex1 = center.X; ey1 = center.Y + 12 + low; break;
+		}
+		// Measured a little wider than the cell, so vines from next to it may lean over the border.
+		wall.Measure(ex0 - 6, ex1 + 6, ex0, ey0, ex1, ey1);
+		unsigned int const seed = (unsigned int)(cell.CellID.X * 7919 + cell.CellID.Y * 104729 + side * 13);
+		if (side < 2) {
+			Cliff_Climb(wall, ex0, ex1, seed);
+		} else {
+			Cliff_Hang(wall, ex0, ex1, seed);
+		}
 	}
+	wall.Tidy();
+	LogicalSurface->Unlock();
 }
 
 
