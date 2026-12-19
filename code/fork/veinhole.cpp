@@ -3330,6 +3330,26 @@ static double Cliff_Smooth(int x, int seed, double scale)
 }
 
 
+// Is the screen pixel inside the cell covered by the top of a higher cell in front of it?
+static bool Cliff_Hidden(CellClass const & cell, Point2D const & center, int x, int y)
+{
+	for (int dy = 0; dy <= 5; dy++) {
+		for (int dx = 0; dx <= 5; dx++) {
+			Cell const front = cell.CellID + Cell(dx, dy);
+			if ((dx == 0 && dy == 0) || !Map.In_Radar(front) || Map[front].Height <= cell.Height) {
+				continue;
+			}
+			int const cx = center.X + (dx - dy) * 24;
+			int const cy = center.Y + (dx + dy) * 12 - (Map[front].Height - cell.Height) * LEVEL_PIXEL_H_1;
+			if (std::abs(x - cx) / 24.0 + std::abs(y - cy) / 12.0 <= 1.0) {
+				return(true);
+			}
+		}
+	}
+	return(false);
+}
+
+
 // One stretch of cliff wall on screen, measured column by column from the rock pixels already drawn.
 class CliffWall
 {
@@ -3390,6 +3410,9 @@ class CliffWall
 			}
 		}
 
+		// Pixels covered by higher ground in front of the cell are left alone.
+		void Set_Cell(CellClass const * cell, Point2D const & center) { Owner = cell; OwnerCenter = center; }
+
 		bool Has(int x) const { return(x >= First && x < First + (int)Foot.size() && Foot[x - First] >= 0); }
 		int Foot_At(int x) const { return(Foot[x - First]); }
 		int Height_At(int x) const { return(Height[x - First]); }
@@ -3409,7 +3432,7 @@ class CliffWall
 		// Sets a pixel in one of the vein colors, lit by the rock under it as the rock itself is lit.
 		void Paint(int x, int y, unsigned char const * color, double base, double gain)
 		{
-			if (!Inside(Clip, x, y) || !Inside(Surface, x, y)) {
+			if (!Inside(Clip, x, y) || !Inside(Surface, x, y) || Hidden(x, y)) {
 				return;
 			}
 			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(Original(x, y));
@@ -3420,7 +3443,7 @@ class CliffWall
 
 		void Paint_Flat(int x, int y, unsigned char const * color)
 		{
-			if (Inside(Clip, x, y) && Inside(Surface, x, y)) {
+			if (Inside(Clip, x, y) && Inside(Surface, x, y) && !Hidden(x, y)) {
 				Set(x, y, color[0], color[1], color[2]);
 			}
 		}
@@ -3454,6 +3477,7 @@ class CliffWall
 		}
 
 	private:
+		bool Hidden(int x, int y) const { return(Owner != nullptr && Cliff_Hidden(*Owner, OwnerCenter, x, y)); }
 		static bool Inside(Rect const & rect, int x, int y) { return(x >= rect.X && y >= rect.Y && x < rect.X + rect.Width && y < rect.Y + rect.Height); }
 		static int Key(int x, int y) { return((x & 0xFFFF) | (y << 16)); }
 		unsigned short & Pixel(int x, int y) const { return(((unsigned short *)(Bits + y * Stride))[x]); }
@@ -3478,6 +3502,8 @@ class CliffWall
 		Rect Clip;
 		int First = 0;
 		bool Dirt = false;
+		CellClass const * Owner = nullptr;
+		Point2D OwnerCenter;
 		std::vector<int> Foot;
 		std::vector<int> Height;
 		std::unordered_map<int, unsigned short> Changed;
@@ -3686,7 +3712,7 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 					unsigned short * row = (unsigned short *)(bits + y * stride);
 					for (int x = area.X; x < area.X + area.Width; x++) {
 						RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(row[x]);
-						if (Cliff_Rock(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()) || std::abs(x - center.X) / 24.0 + std::abs(y - center.Y) / 12.0 > 1.0) {
+						if (Cliff_Rock(rgb.Get_Red(), rgb.Get_Green(), rgb.Get_Blue()) || std::abs(x - center.X) / 24.0 + std::abs(y - center.Y) / 12.0 > 1.0 || Cliff_Hidden(cell, center, x, y)) {
 							rock.push_back({y * stride + x * 2, row[x]});
 						}
 					}
@@ -3716,6 +3742,7 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 		return;
 	}
 	CliffWall wall(bits, LogicalSurface->Stride(), LogicalSurface->Get_Rect(), cliprect);
+	wall.Set_Cell(&cell, center);
 	for (int side = 0; side < 4; side++) {
 		if (drops[side] == 0) {
 			continue;
