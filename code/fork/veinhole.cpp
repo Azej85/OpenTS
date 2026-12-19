@@ -290,6 +290,9 @@ struct VeinholeGeneral
 	// Cells from the egg the red tentacles reach when they guard it, and seconds they stay after the last hit.
 	int EggGuardRange = 5;
 	int EggGuardSeconds = 20;
+	// The building at the root of a red tentacle that can be shot, and the seconds a shot tentacle takes to grow back.
+	std::string StabBodyName = "VEINTENT";
+	int StabRegrowSeconds = 60;
 
 	// Seconds a cut vein cell stays bare before its monster may grow it again, so a cut holds long enough for the
 	// veins beyond it to wither.
@@ -330,6 +333,8 @@ struct VeinholeStab
 	int Start = 0;
 	// The cell of the egg the tentacle rose to guard, or -1 when it rose by the head.
 	int Egg = -1;
+	// The building at the root that takes the shots; when it is destroyed the tentacle is cut off.
+	BuildingClass * Body = nullptr;
 };
 
 // Frames of a grab: the tentacle reaches, wraps, lays the cocoon down, drags it and swallows it.
@@ -346,6 +351,8 @@ struct VeinholeData
 	VeinholeGrab Grabs[MAX_GRABS];
 	VeinholeCrush Crushes[MAX_GRABS];
 	VeinholeStab Stabs[MAX_GRABS];
+	// Frame each red tentacle that was shot off grows back.
+	int StabRegrow[MAX_GRABS] = {};
 	int NextGrab = 0;
 	int NextStab = 0;
 
@@ -462,9 +469,17 @@ static int Entwine_Full(void);
 static void Update_Crate_Drops(void);
 
 
+// The egg and the roots of the red tentacles stand for the monster itself; its veins never entwine them.
+static bool Is_Monster_Part(BuildingClass const * building)
+{
+	char const * name = building->Class->IniName;
+	return(stricmp(name, General.EggTypeName.c_str()) == 0 || stricmp(name, General.StabBodyName.c_str()) == 0);
+}
+
+
 void Veinhole_Building_Placed(BuildingClass * building)
 {
-	if (ScenarioInit || building == nullptr || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame) {
+	if (ScenarioInit || building == nullptr || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame || Is_Monster_Part(building)) {
 		return;
 	}
 	int total = 0;
@@ -845,6 +860,10 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.EggCrateMoney = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggCrateMoney"), General.EggCrateMoney));
 	General.EggGuardRange = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggGuardRange"), General.EggGuardRange), 0, 12);
 	General.EggGuardSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggGuardSeconds"), General.EggGuardSeconds));
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeTentacleBody"))) {
+		General.StabBodyName = ini.Get_String("General", FORK_INI_KEY("VeinholeTentacleBody"));
+	}
+	General.StabRegrowSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeTentacleRegrowSeconds"), General.StabRegrowSeconds));
 	General.CutScarTime = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeCutScarTime"), General.CutScarTime));
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
@@ -1902,6 +1921,23 @@ static bool Is_Held(TechnoClass const * techno)
 }
 
 
+static BuildingClass * Raise_Stab_Body(VeinholeMonsterClass const * monster, TechnoClass const * target, int egg);
+
+
+// Lets a red tentacle sink, taking away the building at its root.
+static void End_Stab(VeinholeStab & stab)
+{
+	BuildingClass * body = stab.Body;
+	stab = VeinholeStab();
+	if (body != nullptr) {
+		if (!body->IsInLimbo) {
+			body->Limbo();
+		}
+		delete body;
+	}
+}
+
+
 static void Start_Stab(VeinholeMonsterClass * monster)
 {
 	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(monster));
@@ -1911,7 +1947,7 @@ static void Start_Stab(VeinholeMonsterClass * monster)
 	}
 	VeinholeStab * free_stab = nullptr;
 	for (int index = 0; index < rules.RedTentacles && index < MAX_GRABS; index++) {
-		if (data.Stabs[index].Victim == nullptr) {
+		if (data.Stabs[index].Victim == nullptr && data.Stabs[index].Body == nullptr && Frame >= data.StabRegrow[index]) {
 			free_stab = &data.Stabs[index];
 			break;
 		}
@@ -1974,8 +2010,10 @@ static void Start_Stab(VeinholeMonsterClass * monster)
 	free_stab->Victim = best;
 	free_stab->Start = Frame;
 	free_stab->Egg = best_egg;
+	free_stab->Body = Raise_Stab_Body(monster, best, best_egg);
 	data.NextStab = Frame + General.TentacleRate;
-	DebugString("VEINHOLE f=%d %d,%d stabs %s at %d%s\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)best->TClass->IniName, best_distance, best_egg >= 0 ? " by the egg" : "");
+	DebugString("VEINHOLE f=%d %d,%d stabs %s at %d%s, tentacle %d%s\n", Frame, monster->CellID.X, monster->CellID.Y, (char const *)best->TClass->IniName, best_distance,
+		best_egg >= 0 ? " by the egg" : "", int(free_stab - data.Stabs), free_stab->Body != nullptr ? "" : " (no root)");
 }
 
 
@@ -2000,16 +2038,20 @@ static void Run_Stabs(VeinholeMonsterClass * monster)
 		VeinholeStab & stab = Monsters().Fetch(monster).Stabs[index];
 		TechnoClass * techno = stab.Victim;
 		if (techno == nullptr) {
+			// A tentacle whose prey left the game sinks here, outside the removal of that prey.
+			if (stab.Body != nullptr) {
+				End_Stab(stab);
+			}
 			continue;
 		}
 		// A vehicle left as a wreck is no longer a target.
 		if (techno->IsInLimbo || techno->Strength <= 0 || (techno->RTTI == RTTI_UNIT && Is_Wreck((UnitClass const *)techno))) {
-			stab = VeinholeStab();
+			End_Stab(stab);
 			continue;
 		}
 		// A tentacle that rose to guard an egg sinks back once the egg is gone.
 		if (stab.Egg >= 0 && std::none_of(Eggs().begin(), Eggs().end(), [&stab](VeinholeEgg const & egg) { return(egg.Center == stab.Egg && egg.Object != nullptr); })) {
-			stab = VeinholeStab();
+			End_Stab(stab);
 			continue;
 		}
 		// Pinned: it neither moves nor fires while the tentacle is in it.
@@ -2165,7 +2207,7 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 			crush = VeinholeCrush();
 		}
 		for (VeinholeStab & stab : Monsters().Fetch(monster).Stabs) {
-			stab = VeinholeStab();
+			End_Stab(stab);
 		}
 		Run_Grabs(monster);
 		return;
@@ -4743,7 +4785,7 @@ void Veinhole_Update_Buildings(void)
 	});
 	for (int index = 0; index < Buildings.Count(); index++) {
 		BuildingClass * building = Buildings[index];
-		if (building->IsInLimbo || building->Strength <= 0 || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame) {
+		if (building->IsInLimbo || building->Strength <= 0 || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame || Is_Monster_Part(building)) {
 			continue;
 		}
 		Feed_On_Store(building, full);
@@ -5013,9 +5055,15 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 				crush = VeinholeCrush();
 			}
 		}
-		for (VeinholeStab & stab : data.Stabs) {
-			if (stab.Victim == object) {
+		for (int index = 0; index < MAX_GRABS; index++) {
+			VeinholeStab & stab = data.Stabs[index];
+			if (stab.Body == object) {
+				// Shot off: the prey goes free and the tentacle grows back after a while.
 				stab = VeinholeStab();
+				data.StabRegrow[index] = Frame + General.StabRegrowSeconds * TICKS_PER_SECOND;
+				DebugString("VEINHOLE f=%d red tentacle %d shot off\n", Frame, index);
+			} else if (stab.Victim == object) {
+				stab.Victim = nullptr;
 			}
 		}
 	});
@@ -5125,6 +5173,37 @@ static HouseClass * Egg_House(void)
 		}
 	}
 	return(passive);
+}
+
+
+// The root of a red tentacle: on the edge of the 5x5 field round the head, or of the 3x3 field round a guarded egg,
+// on the side of the prey. A cell the building cannot stand on leaves the tentacle without one.
+static BuildingClass * Raise_Stab_Body(VeinholeMonsterClass const * monster, TechnoClass const * target, int egg)
+{
+	StructType const kind = BuildingTypeClass::From_Name(General.StabBodyName.c_str());
+	HouseClass * house = Egg_House();
+	if (kind == STRUCT_NONE || house == nullptr) {
+		return(nullptr);
+	}
+	Cell const origin = egg >= 0 ? Unpack_Cell(egg) : monster->CellID;
+	int const ring = egg >= 0 ? 1 : 2;
+	Cell const at = target->Get_Cell();
+	int const dx = at.X - origin.X;
+	int const dy = at.Y - origin.Y;
+	int const most = std::max(1, std::max(abs(dx), abs(dy)));
+	Cell const root(short(origin.X + (int)std::lround(double(dx) * ring / most)), short(origin.Y + (int)std::lround(double(dy) * ring / most)));
+	if (!Map.In_Radar(root) || Map[root].Cell_Building() != nullptr) {
+		return(nullptr);
+	}
+	BuildingClass * body = (BuildingClass *)BuildingTypes[kind]->Create_One_Of(house);
+	if (body == nullptr) {
+		return(nullptr);
+	}
+	if (!body->Unlimbo(root)) {
+		delete body;
+		return(nullptr);
+	}
+	return(body);
 }
 
 
@@ -5659,7 +5738,7 @@ void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 			crush = VeinholeCrush();
 		}
 		for (VeinholeStab & stab : data->Stabs) {
-			stab = VeinholeStab();
+			End_Stab(stab);
 		}
 	}
 	if (data == nullptr || !data->DeathGasOut) {
@@ -5694,9 +5773,15 @@ void Veinhole_Detach_All(AbstractClass const * target, bool)
 				crush = VeinholeCrush();
 			}
 		}
-		for (VeinholeStab & stab : data.Stabs) {
-			if (stab.Victim == target) {
+		for (int index = 0; index < MAX_GRABS; index++) {
+			VeinholeStab & stab = data.Stabs[index];
+			if (stab.Body == target) {
+				// Shot off: the prey goes free and the tentacle grows back after a while.
 				stab = VeinholeStab();
+				data.StabRegrow[index] = Frame + General.StabRegrowSeconds * TICKS_PER_SECOND;
+				DebugString("VEINHOLE f=%d red tentacle %d shot off\n", Frame, index);
+			} else if (stab.Victim == target) {
+				stab.Victim = nullptr;
 			}
 		}
 	});
@@ -7221,6 +7306,10 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 			s.Serialize(stab.Victim);
 			s.Serialize(stab.Start);
 			s.Serialize(stab.Egg);
+			s.Serialize(stab.Body);
+		}
+		for (int & regrow : data.StabRegrow) {
+			s.Serialize(regrow);
 		}
 		s.Serialize(data.NextGrab);
 		s.Serialize(data.NextStab);
