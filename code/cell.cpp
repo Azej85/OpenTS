@@ -5435,7 +5435,7 @@ bool CellClass::Can_Place_Veins(void)
 							return(false);
 						}
 					}
-					if (adjacent.Land == LAND_WATER || adjacent.Land == LAND_ROCK || adjacent.Land == LAND_ICE || adjacent.Land == LAND_BEACH) {
+					if (adjacent.Land == LAND_WATER || (adjacent.Land == LAND_ROCK && !Veinhole_Vein_Cliffs()) || adjacent.Land == LAND_ICE || adjacent.Land == LAND_BEACH) {
 						return(false);
 					}
 					if (adjacent.Overlay != OVERLAY_NONE && !OverlayTypes[adjacent.Overlay]->IsVeins &&

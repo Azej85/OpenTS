@@ -162,6 +162,10 @@ struct VeinholeGeneral
 	bool VeinSlopes = false;
 	std::string VeinSlopeImage = "VEINSLOP.SHP";
 
+	// Veins climb the lower half of a cliff from below and hang over its edge from above when set.
+	bool VeinCliffs = false;
+	std::string VeinCliffImage = "VEINCLIF.SHP";
+
 	// A destroyed harvester spills its load as a patch of Tiberium when set.
 	bool HarvesterSpill = false;
 
@@ -592,6 +596,8 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
 	General.VeinSlopes = ini.Get_Bool("General", FORK_INI_KEY("VeinSlopes"), General.VeinSlopes);
 	General.VeinSlopeImage = ini.Get_String("General", FORK_INI_KEY("VeinSlopeImage"), General.VeinSlopeImage.c_str());
+	General.VeinCliffs = ini.Get_Bool("General", FORK_INI_KEY("VeinCliffs"), General.VeinCliffs);
+	General.VeinCliffImage = ini.Get_String("General", FORK_INI_KEY("VeinCliffImage"), General.VeinCliffImage.c_str());
 }
 
 
@@ -3253,6 +3259,87 @@ void Veinhole_Sonic_Clear(Cell const & cell)
 bool Veinhole_Any_Crushed(void)
 {
 	return(!Crushed().empty());
+}
+
+
+// The cliff image holds four sides, five height steps from 2 to 6 levels and four varieties of each, then shadows.
+static int const VEIN_CLIFF_STEPS = 5;
+static int const VEIN_CLIFF_VARIETIES = 4;
+
+// After the wall frames: ground fills for a foot cell with a wall behind-left, behind-right or both, three each.
+static int const VEIN_CLIFF_FILL = 4 * VEIN_CLIFF_STEPS * VEIN_CLIFF_VARIETIES;
+
+
+bool Veinhole_Vein_Cliffs(void)
+{
+	return(General.VeinCliffs && Load_Shape(General.VeinCliffImage.c_str()) != nullptr);
+}
+
+
+static bool Solid_Veins(CellClass const & cell)
+{
+	return(cell.Overlay == OVERLAY_VEINS && cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN);
+}
+
+
+void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect)
+{
+	if (!Veinhole_Vein_Cliffs() || cell.IsFogged || LogicalSurface == nullptr) {
+		return;
+	}
+	ShapeSet const * image = (ShapeSet const *)Load_Shape(General.VeinCliffImage.c_str());
+	bool const veins = Solid_Veins(cell);
+	// A cliff cell takes no veins, but shows the ones that reached it on the same level.
+	bool foot = false;
+	if (!veins && cell.Land_Type() != LAND_WATER && cell.Ramp == RAMP_NONE) {
+		for (int dir = FACING_N; dir < FACING_COUNT && !foot; dir += FACING_90) {
+			CellClass const & adjacent = Map[Adjacent_Cell(cell.CellID, FacingType(dir))];
+			foot = Solid_Veins(adjacent) && adjacent.Height == cell.Height;
+		}
+	}
+	if (!veins && !foot) {
+		return;
+	}
+	int const yoffset = LEVEL_PIXEL_H_1 * cell.Height;
+	Point2D const point = Point2D(ISO_TILE_PIXEL_W / 2, ISO_TILE_PIXEL_H / 2 - 12 + TacticalRect.Y - yoffset) + xpoint - cliprect.Top_Left();
+	ConvertClass * drawer = ColorSchemes[PlayerPtr->Scheme]->Converter;
+	ShapeFlags_Type const flags = ShapeFlags_Type(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA);
+	int const variety = (cell.CellID.X * 3 + cell.CellID.Y * 5) % VEIN_CLIFF_VARIETIES;
+
+	// Sides 0 and 1 climb the wall behind a lower cell; 2 and 3 hang from the front edge of a higher one.
+	static Cell const behind[2] = { Cell(-1, 0), Cell(0, -1) };
+	static Cell const ahead[2] = { Cell(1, 0), Cell(0, 1) };
+
+	// A foot cell gets veins on the ground in front of the wall only, so the cliff art behind stays whole.
+	if (foot) {
+		int walls = 0;
+		for (int side = 0; side < 2; side++) {
+			Cell const other = cell.CellID + behind[side];
+			if (Map.In_Radar(other) && Map[other].Height - cell.Height >= 2) {
+				walls |= 1 << side;
+			}
+		}
+		if (walls != 0) {
+			int const fill = VEIN_CLIFF_FILL + (walls - 1) * 3 + (cell.CellID.X + cell.CellID.Y) % 3;
+			Draw_Shape(*LogicalSurface, *drawer, image, fill, point, cliprect, flags, 0, -2 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
+		}
+	}
+
+	for (int side = 0; side < 4; side++) {
+		Cell const other = cell.CellID + (side < 2 ? behind[side] : ahead[side - 2]);
+		if (!Map.In_Radar(other)) {
+			continue;
+		}
+		int const drop = side < 2 ? Map[other].Height - cell.Height : cell.Height - Map[other].Height;
+		if (drop < 2) {
+			continue;
+		}
+		int const step = std::min(drop, 2 + VEIN_CLIFF_STEPS - 1) - 2;
+		int const frame = (side * VEIN_CLIFF_STEPS + step) * VEIN_CLIFF_VARIETIES + variety;
+		// Hanging vines lie on the wall of the lower cells, which is nearer than this cell; lift them over it.
+		int const lift = side < 2 ? 0 : drop * LEVEL_PIXEL_H_1 + ISO_TILE_PIXEL_H;
+		Draw_Shape(*LogicalSurface, *drawer, image, frame, point, cliprect, flags, 0, -2 - yoffset - lift, ZGRAD_90DEG, cell.TileBrightness);
+	}
 }
 
 
