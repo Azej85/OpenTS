@@ -120,6 +120,12 @@ struct VeinholeLevelRules
 	// Whether its mouth thrusts out tentacles when it attacks, instead of raising the gas spout.
 	bool MouthTentacles = false;
 
+	// How many tentacles its mouth thrusts out, whether its grabbing tentacle comes from the middle of the mouth
+	// rather than its rim, and how much thicker than the usual its tentacles are.
+	int MouthTentacleCount = 3;
+	bool TentacleCenter = false;
+	double TentacleScale = 1.0;
+
 	// Whether its veins turn the Tiberium they touch red.
 	bool MakesRed = false;
 
@@ -498,6 +504,28 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeZoneRadius")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].ZoneRadius = std::clamp(atoi(values[i].c_str()), 1, 10);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeMouthTentacleCount"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeMouthTentacleCount")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			if (!values[i].empty()) {
+				General.Levels[i].MouthTentacleCount = std::clamp(atoi(values[i].c_str()), 0, 3);
+			}
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeTentacleCenter"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeTentacleCenter")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].TentacleCenter = !values[i].empty() && strchr("yYtT1", values[i][0]) != nullptr;
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeTentacleScale"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeTentacleScale")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			if (!values[i].empty()) {
+				General.Levels[i].TentacleScale = std::clamp(atof(values[i].c_str()), 0.5, 3.0);
+			}
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedReach"))) {
@@ -5058,11 +5086,15 @@ static std::vector<TubePoint> Tentacle_Points(double rx, double ry, double tx, d
 
 
 // Draws a tentacle from its root at the mouth to the tip on the ground.
-static void Draw_Tentacle(Rect const & cliprect, double rx, double ry, double tx, double ty, double tip = 1.2)
+static void Draw_Tentacle(Rect const & cliprect, double rx, double ry, double tx, double ty, double tip = 1.2, double thick = 1.0)
 {
 	TentacleCanvas canvas(cliprect);
 	double const reach = std::hypot(tx - rx, (ty - ry) * 2);
-	Draw_Tube(canvas, Tentacle_Points(rx, ry, tx, ty, std::min(9.0, reach / 5), tip), true, Frame * 0.15);
+	std::vector<TubePoint> points = Tentacle_Points(rx, ry, tx, ty, std::min(9.0, reach / 5) * std::sqrt(thick), tip);
+	for (TubePoint & point : points) {
+		point.Radius *= thick;
+	}
+	Draw_Tube(canvas, points, true, Frame * 0.15);
 }
 
 
@@ -5080,9 +5112,11 @@ static void Draw_Mouth_Tentacles(Rect const & cliprect, VeinholeMonsterClass con
 	double const mx = center.X - 3;
 	double const my = center.Y - 3;
 	double const phase = Frame * 0.15;
+	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(monster));
+	double const thick = rules.TentacleScale;
 	TentacleCanvas canvas(cliprect);
-	for (int k = 0; k < 3; k++) {
-		double const height = 30 * rise[frame - SPOUT_FIRST] * (0.8 + 0.1 * ((k + 2) % 3));
+	for (int k = 0; k < rules.MouthTentacleCount; k++) {
+		double const height = 30 * rise[frame - SPOUT_FIRST] * (0.8 + 0.1 * ((k + 2) % 3)) * std::sqrt(thick);
 		double const bx = mx + roots[k][0];
 		double const by = my + roots[k][1];
 		std::vector<TubePoint> points;
@@ -5090,7 +5124,7 @@ static void Draw_Mouth_Tentacles(Rect const & cliprect, VeinholeMonsterClass con
 			double const t = step / 24.0;
 			double const x = bx + 4 * std::sin(t * 2.2 + phase + k * 2.1) * t + roots[k][0] * 0.5 * t;
 			double const y = by - height * t;
-			points.push_back({x, y, y, 4.6 + (1.8 - 4.6) * t});
+			points.push_back({x, y, y, (4.6 + (1.8 - 4.6) * t) * thick});
 		}
 		Draw_Tube(canvas, points, false, phase * 3);
 	}
@@ -5503,6 +5537,13 @@ static double Red_Reach(VeinholeMonsterClass const * monster)
 }
 
 
+// Round the body of a red-looking level the veins are red through and through, out a little past its 3x3 cells.
+static double Red_Core(double gx, double gy)
+{
+	return(std::clamp((2.5 - std::sqrt(gx * gx + gy * gy)) / 0.6, 0.0, 1.0));
+}
+
+
 static double Glow_Zone(Cell const & monster, double gx, double gy, double reach)
 {
 	double zone = std::clamp((1.3 - std::sqrt(gx * gx + gy * gy)) / 0.7, 0.0, 1.0);
@@ -5652,8 +5693,7 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
 				zone = Glow_Zone(glow->CellID, gx, gy, Red_Reach(glow));
-				// Round the body the veins are red through and through, out past its 3x3 cells.
-				core = std::clamp((3.2 - std::sqrt(gx * gx + gy * gy)) / 0.7, 0.0, 1.0);
+				core = Red_Core(gx, gy);
 				zone = std::max(zone, core * 0.8);
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && !Rules_For(Veinhole_Level(hole)).RedLook)) {
@@ -5846,6 +5886,63 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 }
 
 
+// Reddens the ground the body's own artwork brings round it, as the cells round it are reddened, since the body is
+// drawn over them.
+static void Draw_Red_Plate(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & center)
+{
+	TentacleCanvas canvas(cliprect);
+	double const reach = Red_Reach(monster);
+	for (int dy = -37; dy <= 37; dy++) {
+		for (int dx = -73; dx <= 73; dx++) {
+			if (abs(dx) / 72.0 + abs(dy) / 36.0 > 1.0) {
+				continue;
+			}
+			// The artwork's ground and flesh are both centered on the mouth, about 16 pixels above the center.
+			double const ex = dx / 48.0;
+			double const ey = dy / 24.0;
+			if (ex * ex + ey * ey < 0.72 * 0.72) {
+				continue;
+			}
+			unsigned short * pixel = canvas.At(center.X + dx, center.Y - 16 + dy);
+			if (pixel == nullptr) {
+				continue;
+			}
+			RGBClass const rgb = DSurface::Deconstruct_Hicolor_Pixel(*pixel);
+			double const gx = dx / 48.0 + dy / 24.0;
+			double const gy = dy / 24.0 - dx / 48.0;
+			double const core = Red_Core(gx, gy);
+			// The haze fades out toward the edge of the 3x3 cells, so no straight border shows on bare ground.
+			double const edge = std::clamp((1.0 - abs(dx) / 72.0 - abs(dy) / 36.0) / 0.3, 0.0, 1.0);
+			double const zone = std::max(Glow_Zone(monster->CellID, gx, gy, reach), core * 0.8) * edge;
+			int const mx = monster->CellID.X * 24 - monster->CellID.Y * 24 + dx;
+			int const my = monster->CellID.X * 12 + monster->CellID.Y * 12 + dy;
+			int const r = rgb.Get_Red();
+			int const g = rgb.Get_Green();
+			int const b = rgb.Get_Blue();
+			if (!Is_Vein_Orange(rgb, false)) {
+				int const lit = (r + g + b) / 3;
+				if (zone <= 0 || lit < 28 || lit > 150 || std::max({r, g, b}) - std::min({r, g, b}) > 60) {
+					continue;
+				}
+				if (Hash_Fraction(7, mx, my, 0) < 0.5 * zone) {
+					*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(std::min(255, 70 + lit), lit / 3, lit / 4);
+				} else {
+					double const a = 0.45 * zone;
+					*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(int(r + (170 - r) * a), int(g * (1 - a)), int(b * (1 - a)));
+				}
+				continue;
+			}
+			double const chance = std::max(0.3 + 0.45 * zone, core);
+			if (Hash_Fraction(5, mx >> 2, my >> 2, 0) >= chance || (Hash_Fraction(6, mx, my, 0) >= 0.8 && core < 0.6)) {
+				continue;
+			}
+			int const color = std::clamp(16 + int(std::lround((1 - std::min(255.0, (r + g + b) / 3 * 1.7) / 255) * 15)), 16, 28);
+			*pixel = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(nullptr, color));
+		}
+	}
+}
+
+
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
 	Drawn_Terrain().clear();
@@ -5864,7 +5961,13 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 		if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), center)) {
 			continue;
 		}
+		if (Rules_For(Veinhole_Level(monster)).RedLook && !Is_Closed(monster) && Dying_Ticks(monster) < 0) {
+			Draw_Red_Plate(cliprect, monster, center);
+		}
 		Draw_Mouth_Tentacles(cliprect, monster, center);
+		// A level with one tentacle sends it from the middle of its mouth, the others from the rim toward the prey.
+		VeinholeLevelRules const & tentacles = Rules_For(Veinhole_Level(monster));
+		double const thick = tentacles.TentacleScale;
 		for (VeinholeGrab const & grab : data->Grabs) {
 			if (grab.Victim == nullptr) {
 				continue;
@@ -5880,10 +5983,10 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 			double const d = std::max(1.0, std::hypot(dx, dy));
 			dx /= d;
 			dy /= d;
-			double const rootx = center.X + dx * 26;
-			double const rooty = center.Y + dy * 13;
-			double const lipx = center.X + dx * 14;
-			double const lipy = center.Y + dy * 7;
+			double const rootx = tentacles.TentacleCenter ? center.X - 3.0 : center.X + dx * 26;
+			double const rooty = tentacles.TentacleCenter ? center.Y - 3.0 : center.Y + dy * 13;
+			double const lipx = tentacles.TentacleCenter ? rootx : center.X + dx * 14;
+			double const lipy = tentacles.TentacleCenter ? rooty : center.Y + dy * 7;
 			double const gx = dx;
 			double const gy = dy / 2;
 
@@ -5892,12 +5995,12 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 			(void)gy;
 			if (age < GRAB_REACH) {
 				double const t = Smooth(double(age) / GRAB_REACH);
-				Draw_Tentacle(cliprect, rootx, rooty, rootx + (fx - rootx) * t, rooty + (fy - rooty) * t);
+				Draw_Tentacle(cliprect, rootx, rooty, rootx + (fx - rootx) * t, rooty + (fy - rooty) * t, 1.2, thick);
 			} else if (age < GRAB_LAY) {
 				// The end coils round the soldier loop by loop, then holds it.
 				double const share = std::min(1.0, double(age - GRAB_REACH) / (GRAB_WRAP - GRAB_REACH));
-				Draw_Tentacle(cliprect, rootx, rooty, fx, fy, 2.0);
-				Draw_Knot(cliprect, fx, fy, share, 1.0, age);
+				Draw_Tentacle(cliprect, rootx, rooty, fx, fy, 2.0, thick);
+				Draw_Knot(cliprect, fx, fy, share, std::sqrt(thick), age);
 			} else {
 				double const t = Smooth(double(age - GRAB_LAY) / (GRAB_DRAG - GRAB_LAY));
 				double const bx = fx + (lipx - fx) * t;
@@ -5906,8 +6009,8 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 				if (age >= GRAB_DRAG) {
 					scale = 1 - std::clamp(double(age - GRAB_DRAG) / (GRAB_END - GRAB_DRAG), 0.0, 1.0);
 				}
-				Draw_Tentacle(cliprect, rootx, rooty, bx, by, 2.2);
-				Draw_Knot(cliprect, bx, by, 1.0, scale, age);
+				Draw_Tentacle(cliprect, rootx, rooty, bx, by, 2.2, thick);
+				Draw_Knot(cliprect, bx, by, 1.0, scale * std::sqrt(thick), age);
 			}
 		}
 		for (VeinholeCrush const & crush : data->Crushes) {
@@ -5923,12 +6026,12 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 			double const d = std::max(1.0, std::hypot(dx, dy));
 			dx /= d;
 			dy /= d;
-			double const rootx = center.X + dx * 26;
-			double const rooty = center.Y + dy * 13;
+			double const rootx = tentacles.TentacleCenter ? center.X - 3.0 : center.X + dx * 26;
+			double const rooty = tentacles.TentacleCenter ? center.Y - 3.0 : center.Y + dy * 13;
 			int const age = Frame - crush.Start;
 			if (age < GRAB_REACH) {
 				double const t = Smooth(double(age) / GRAB_REACH);
-				Draw_Tentacle(cliprect, rootx, rooty, rootx + (hull.X - rootx) * t, rooty + (hull.Y - rooty) * t);
+				Draw_Tentacle(cliprect, rootx, rooty, rootx + (hull.X - rootx) * t, rooty + (hull.Y - rooty) * t, 1.2, thick);
 				continue;
 			}
 			// Three coils round the hull, each pulled a little in turn as the tentacle squeezes.
@@ -5936,7 +6039,7 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 				double const phase = (age + coil * 5) * 0.35;
 				double const ox = std::sin(phase + coil * 2.1) * 9;
 				double const oy = (coil - 1) * 5 + std::cos(phase) * 2;
-				Draw_Tentacle(cliprect, rootx, rooty, hull.X + ox, hull.Y + oy);
+				Draw_Tentacle(cliprect, rootx, rooty, hull.X + ox, hull.Y + oy, 1.2, thick);
 			}
 		}
 	}
