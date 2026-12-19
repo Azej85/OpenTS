@@ -75,7 +75,7 @@ int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int orig
 // and an object its veins killed (which heals the owner).
 void Veinhole_AI(VeinholeMonsterClass * monster);
 void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell);
-void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength);
+void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength, int victim_cost = 0);
 // Veins of the first two levels drain units made of Tiberium; what they drain feeds the monster.
 void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage);
 // Units made of Tiberium are immune to veins in the original rules; a monster that absorbs them overrides that.

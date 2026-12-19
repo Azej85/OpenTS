@@ -1367,6 +1367,16 @@ static bool Is_Ground_Target(TechnoClass const * techno);
 
 
 // The body is no vein, so the veins never strike there; units of Tiberium standing on it are drained all the same.
+// A monster that no longer eats Tiberium grows on the worth of what it kills instead.
+static void Feed_On_Kill(VeinholeMonsterClass * monster, int cost)
+{
+	if (monster == nullptr || cost <= 0 || Rules_For(Veinhole_Level(monster)).EatsTiberium) {
+		return;
+	}
+	Monsters().Fetch(monster).Food += cost;
+}
+
+
 static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const & rules)
 {
 	for (int y = -1; y <= 1; y++) {
@@ -1381,8 +1391,11 @@ static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const 
 				if (techno != nullptr && Is_Ground_Target(techno) && Is_Prey(techno, true, rules)) {
 					int bite = Absorb_Bite(rules, techno, true);
 					if (bite > 0) {
+						int const cost = techno->TClass->Raw_Cost();
 						Veinhole_Drained(monster->CellID, techno, bite);
-						techno->Take_Damage(bite, 0, Rule->VeinholeWarhead);
+						if (techno->Take_Damage(bite, 0, Rule->VeinholeWarhead) == RESULT_DESTROYED) {
+							Feed_On_Kill(monster, cost);
+						}
 					}
 				}
 				object = next;
@@ -1693,15 +1706,19 @@ static void Start_Grab(VeinholeMonsterClass * monster)
 	}
 	InfantryClass * best = nullptr;
 	int best_distance = 0;
+	bool best_held = false;
 	for (int index = 0; index < Infantry.Count(); index++) {
 		InfantryClass * soldier = Infantry[index];
 		if (!Can_Grab(monster, soldier)) {
 			continue;
 		}
+		// A soldier the zone already holds still is taken before any free one.
+		bool const held = Veinhole_Speed_Percent(soldier) == 0;
 		int const distance = monster->Distance(soldier);
-		if (best == nullptr || distance < best_distance) {
+		if (best == nullptr || (held && !best_held) || (held == best_held && distance < best_distance)) {
 			best = soldier;
 			best_distance = distance;
+			best_held = held;
 		}
 	}
 	if (best_unit != nullptr && (best == nullptr || free_grab == nullptr || best_unit_distance < best_distance)) {
@@ -1777,6 +1794,7 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 		}
 		if (age >= GRAB_END) {
 			int const strength = soldier->Class->MaxStrength;
+			Feed_On_Kill(monster, soldier->Class->Raw_Cost());
 			grab = VeinholeGrab();
 			// Counts the swallowed soldier as lost, so scores and mission triggers see its death.
 			soldier->Record_The_Kill(nullptr);
@@ -1832,7 +1850,8 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 	}
 	if (Tentacle_Count(monster) > 0) {
 		Start_Grab(monster);
-	} else if (Rules_For(Veinhole_Level(monster)).HoldSeconds > 0) {
+	}
+	if (Rules_For(Veinhole_Level(monster)).HoldSeconds > 0) {
 		bool intruder = false;
 		For_Each_On_Zone_Veins(monster, [&intruder](TechnoClass *) {
 			intruder = true;
@@ -1929,7 +1948,9 @@ void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage)
 	}
 	// What the veins drain counts as Tiberium eaten, and the veins glow green on the way to the mouth.
 	VeinholeData & data = Monsters().Fetch(owner);
-	data.Food += damage;
+	if (Rules_For(data.Level).EatsTiberium) {
+		data.Food += damage;
+	}
 	data.Grown += damage;
 	data.FeedFrom = Pack_Cell(cell);
 	data.FeedType = TIBERIUM_RIPARIUS;
@@ -1940,7 +1961,7 @@ void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage)
 }
 
 
-void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength)
+void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength, int victim_cost)
 {
 	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
 	if (owner == nullptr || owner->IsDead || owner->Strength <= 0) {
@@ -1948,6 +1969,7 @@ void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength)
 	}
 	int const full = Veinhole_Type(owner)->MaxStrength;
 	owner->Strength = std::min(full, owner->Strength + victim_strength * General.KillHeal / 100);
+	Feed_On_Kill(owner, victim_cost);
 }
 
 
