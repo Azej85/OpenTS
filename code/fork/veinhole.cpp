@@ -135,6 +135,9 @@ struct VeinholeLevelRules
 	// Cells from the center the red strands of a red-looking level reach; 0 means as far as its zone.
 	double RedReach = 0;
 
+	// Cells from the center within which every vein of a red-looking level is red, fading over the last half cell.
+	double RedVeinReach = 0;
+
 	// Damage per strike in the zone around its body, with no floor: there units made of Tiberium are killed and eaten.
 	int ZoneDamage = 0;
 
@@ -532,6 +535,12 @@ void Veinhole_Read_General(CCINIClass const & ini)
 		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeRedReach")));
 		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
 			General.Levels[i].RedReach = values[i].empty() ? 0 : std::clamp(atof(values[i].c_str()), 0.0, 10.0);
+		}
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeRedVeinReach"))) {
+		std::vector<std::string> const values = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinholeRedVeinReach")));
+		for (int i = 0; i < LEVEL_COUNT && i < (int)values.size(); i++) {
+			General.Levels[i].RedVeinReach = values[i].empty() ? 0 : std::clamp(atof(values[i].c_str()), 0.0, 10.0);
 		}
 	}
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeZoneVehicleDamage"))) {
@@ -5537,10 +5546,14 @@ static double Red_Reach(VeinholeMonsterClass const * monster)
 }
 
 
-// No red circle round the body (the author's decision); only the red strands remain.
-static double Red_Core(double, double)
+// No red haze round the body (the author's decision); only its veins turn red, out to its red vein reach.
+static double Red_Core(VeinholeMonsterClass const * monster, double gx, double gy)
 {
-	return(0);
+	double const reach = Rules_For(Veinhole_Level(monster)).RedVeinReach;
+	if (reach <= 0) {
+		return(0);
+	}
+	return(std::clamp((reach - std::sqrt(gx * gx + gy * gy)) / 0.5, 0.0, 1.0));
 }
 
 
@@ -5726,11 +5739,10 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 				double const gx = (x - body.X) / 48.0 + (y - body.Y) / 24.0;
 				double const gy = (y - body.Y) / 24.0 - (x - body.X) / 48.0;
 				zone = Glow_Zone(glow->CellID, gx, gy, Red_Reach(glow));
-				core = Red_Core(gx, gy);
-				zone = std::max(zone, core * 0.8);
+				core = Red_Core(glow, gx, gy);
 			}
 			if (!Is_Vein_Orange(rgb, hole != nullptr && !sucking && !Rules_For(Veinhole_Level(hole)).RedLook)) {
-				Red_Ground(row[x], rgb, zone, core, glow != nullptr ? std::hypot((x - body.X) / 48.0, (y - body.Y + 16) / 24.0) : 9.0, mx, my);
+				Red_Ground(row[x], rgb, zone, 0, glow != nullptr ? std::hypot((x - body.X) / 48.0, (y - body.Y + 16) / 24.0) : 9.0, mx, my);
 				continue;
 			}
 			double chance = Rules_For(Veinhole_Level(owner)).RedLook || sucking ? strength : 0.0;
