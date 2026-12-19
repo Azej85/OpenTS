@@ -102,6 +102,7 @@
 #include "unit.h"
 #include "unittype.h"
 #include "vein.h"
+#include "fork/veinhole.h"
 #include "zbuffer.h"
 
 #include "overlay.hh"
@@ -9661,6 +9662,8 @@ void MapClass::Shutdown(void)
 /// <param name="cptr">Cell holding the destroyable cliff tile that came down.</param>
 void MapClass::Collapse_Cliff(CellClass * cptr)
 {
+	Cell const collapsed = cptr->CellID;
+
 	if (cptr->ITType == IsometricTileTypeClass::DestroyableCliffs + DESTROYABLE_CLIFFS_COUNT-2) {
 
 		Cell point = Cell(-(cptr->SubTile % 6), cptr->SubTile / -6) + cptr->CellID;
@@ -9901,6 +9904,9 @@ void MapClass::Collapse_Cliff(CellClass * cptr)
 			}
 		}
 	}
+
+	// The slope opens new ground next to veins that had stopped growing.
+	Veinhole_Cliff_Collapsed(collapsed);
 }
 
 

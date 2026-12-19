@@ -146,6 +146,8 @@ void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect 
 // quarter down; the two never meet. The vines are drawn over the rock pixels already on screen. Drawing only.
 // Vein_Cliffs also lets veins grow right up to rock, which the original keeps one cell away.
 bool Veinhole_Vein_Cliffs(void);
+// Lets the monsters grow onto the slope left by a collapsed destroyable cliff around the cell.
+void Veinhole_Cliff_Collapsed(Cell const & cell);
 void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect);
 bool Veinhole_Tree_Infested(Cell const & cell);
 // Test hook: sets the entwining of every building to the percent given.

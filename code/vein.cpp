@@ -688,6 +688,54 @@ void VeinholeMonsterClass::Init_Vein_Growth_System(bool clear)
 
 
 /// <summary>
+/// Lets every living monster grow again into ground near the cell that changed since its growth queue was built.
+/// Cells without veins there may be queued again, and each mature vein the monster owns there is queued to spread.
+/// </summary>
+void VeinholeMonsterClass::Reopen_Growth(Cell const & center, int radius)
+{
+	if (GlobalGrowthState == NULL) {
+		return;
+	}
+	for (int y = -radius; y <= radius; y++) {
+		for (int x = -radius; x <= radius; x++) {
+			Cell const cell = center + Cell(x, y);
+			int const index = Map_Cell_Index(cell);
+			if (!Map.In_Local_Radar(cell) || index < 0 || index >= Map_Cell_Count()) {
+				continue;
+			}
+			CellClass const & cellptr = Map[cell];
+			if (cellptr.Overlay != OVERLAY_VEINS) {
+				GlobalGrowthState[index] = false;
+				continue;
+			}
+			if (cellptr.OverlayData < OVERLAYDATA_FIRST_SOLID_VEIN) {
+				continue;
+			}
+			for (int i = 0; i < VeinholeMonsters.Count(); i++) {
+				VeinholeMonsterClass * monster = VeinholeMonsters[i];
+				if (!monster->IsDead && monster->GrowthState != NULL && monster->GrowthState[index] && monster->GrowthCount < Rule->MaxVeinholeGrowth) {
+					monster->GrowthQueue.Insert(CellNode(cell, float(Frame / 50)));
+					monster->GrowthCount++;
+				}
+			}
+		}
+	}
+
+	// The pits stay taken, or the veins around them would now grow over the monsters' bodies.
+	for (int i = 0; i < VeinholeMonsters.Count(); i++) {
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				int const index = Map_Cell_Index(VeinholeMonsters[i]->CellID + Cell(x, y));
+				if (index >= 0 && index < Map_Cell_Count()) {
+					GlobalGrowthState[index] = true;
+				}
+			}
+		}
+	}
+}
+
+
+/// <summary>
 /// Frees the vein growth records of every veinhole monster.
 /// </summary>
 void VeinholeMonsterClass::Deinit_Vein_Growth_System(void)

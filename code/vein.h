@@ -58,6 +58,7 @@ class VeinholeMonsterClass : public ObjectClass
 		void Build_Growth_Queue(void);
 		void Build_Shrinking_Queue(void);
 		static void Clear_Global_Data(void);
+		static void Reopen_Growth(Cell const & center, int radius);
 		void Clear_Growth(void);
 		void Destroy_Monster(void);
 		static void Remove_Dead(void);
