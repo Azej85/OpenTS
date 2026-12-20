@@ -263,6 +263,9 @@ struct VeinholeGeneral
 	int EntwineTime = 45;
 	// Seconds an entwined building works after an engineer of its side bypassed the veins inside it.
 	int BypassTime = 60;
+	// Word over the bar that counts down the bypass, and the bar's color: blue as the EMP bar, or green.
+	std::string BypassLabel = "POWER";
+	bool BypassGreen = true;
 
 	// Credits a refinery pays for one load unit of veins; 0 refuses vein harvesters.
 	int VeinPrice = 50;
@@ -280,6 +283,9 @@ struct VeinholeGeneral
 	// and three eggs (-1 never), the cells kept free round other monsters and eggs, the most monsters and eggs on
 	// the map, the seconds a red field must last, the pause after an egg is lost, and the hatching clock: seconds
 	// in all, less for every red cell eaten, never under the least, and the seconds between two bites.
+	// Highest level a monster grows to outside campaign missions; a placed monster keeps its level.
+	int SkirmishTopLevel = 3;
+
 	std::string EggTypeName = "VEINEGG";
 	int EggMinutes[3] = {0, 10, 20};
 	int EggSpacing = 7;
@@ -899,6 +905,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeEggType"))) {
 		General.EggTypeName = ini.Get_String("General", FORK_INI_KEY("VeinholeEggType"));
 	}
+	General.SkirmishTopLevel = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeSkirmishTopLevel"), General.SkirmishTopLevel), 1, LEVEL_COUNT);
 	General.EggSpacing = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggSpacing"), General.EggSpacing), 0, 50);
 	General.EggMonsterLimit = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggMonsterLimit"), General.EggMonsterLimit));
 	General.EggFieldSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggFieldSeconds"), General.EggFieldSeconds));
@@ -919,6 +926,12 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.EntwineShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineShare"), General.EntwineShare), 1, 100);
 	General.EntwineTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEntwineTime"), General.EntwineTime));
 	General.BypassTime = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeBypassTime"), General.BypassTime));
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeBypassLabel"))) {
+		General.BypassLabel = ini.Get_String("General", FORK_INI_KEY("VeinholeBypassLabel"));
+	}
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeBypassColor"))) {
+		General.BypassGreen = stricmp(ini.Get_String("General", FORK_INI_KEY("VeinholeBypassColor")).c_str(), "blue") != 0;
+	}
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
 	General.HarvesterSpill = ini.Get_Bool("General", FORK_INI_KEY("HarvesterSpill"), General.HarvesterSpill);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
@@ -1677,6 +1690,9 @@ static void Promote(VeinholeMonsterClass * monster, VeinholeData & data)
 {
 	VeinholeLevelRules const & rules = Rules_For(data.Level);
 	if (data.Level >= LEVEL_COUNT || rules.PromoteFood <= 0 || data.Food < rules.PromoteFood) {
+		return;
+	}
+	if (Session.Type != GAME_NORMAL && data.Level >= General.SkirmishTopLevel) {
 		return;
 	}
 	// The veins must cover enough land for a while on end; cutting them back starts the wait again.
@@ -2891,6 +2907,14 @@ static void Canvas_Mask(ShapeSet const * shapefile, int shapenum, std::vector<un
 }
 
 
+// Buildings drawn this frame with an engineer's bypass running, and the screen point over the top of each one.
+static std::map<BuildingClass const *, Point2D> & Bypass_Bars(void)
+{
+	static std::map<BuildingClass const *, Point2D> bars;
+	return(bars);
+}
+
+
 void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect, bool attached)
 {
 	int const percent = Veinhole_Entwine_Percent(building);
@@ -3157,23 +3181,8 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 				}
 			}
 		}
-		int const barwidth = 32;
-		int const barx = left + width / 2 - barwidth / 2;
-		int const bary = upper + std::max(0, top - 6);
-		int const filled = (barwidth - 2) * bypass / (General.BypassTime * TICKS_PER_SECOND) + 1;
-		for (int y = 0; y < 4; y++) {
-			for (int x = 0; x < barwidth; x++) {
-				int const sx = barx + x;
-				int const sy = bary + y;
-				if (sx < clip.X || sx >= clip.X + clip.Width || sy < clip.Y || sy >= clip.Y + clip.Height) {
-					continue;
-				}
-				bool const border = y == 0 || y == 3 || x == 0 || x == barwidth - 1;
-				unsigned short const color = border ? DSurface::Build_Hicolor_Pixel(10, 10, 10)
-					: x <= filled ? DSurface::Build_Hicolor_Pixel(240, 200, 60) : DSurface::Build_Hicolor_Pixel(60, 20, 10);
-				((unsigned short *)(bits + sy * stride))[sx] = color;
-			}
-		}
+		// Drawn later with the EMP bars, once the surface is free for text.
+		Bypass_Bars()[building] = Point2D(left + width / 2, upper + std::max(0, top - 6));
 	}
 	LogicalSurface->Unlock();
 }
@@ -7115,6 +7124,53 @@ void Veinhole_Draw_Soot(Rect const & cliprect)
 
 
 // A closed monster takes a bluish violet tint, and a bar above it shows how long it stays closed.
+// A bar with a word and the seconds left over it, centered on the given screen point: the EMP bar over a closed monster
+// and the bypass bar over a building an engineer keeps working. In the last ten seconds it turns orange and blinks.
+static void Draw_Timer_Bar(Rect const & cliprect, Point2D const & middle, int left, int total, char const * label, bool green)
+{
+	if (total <= 0 || left <= 0) {
+		return;
+	}
+	int const width = 90;
+	int const filled = width * std::min(left, total) / total;
+	Point2D const top(middle.X - width / 2 - cliprect.X, middle.Y - cliprect.Y);
+	bool const ending = left <= 10 * TICKS_PER_SECOND;
+	bool const lit = !ending || (Frame % 10) < 7;
+	for (int line = 0; line < 6; line++) {
+		LogicalSurface->Draw_Line(cliprect, top + Point2D(-1, line), top + Point2D(width, line), DSurface::Build_Hicolor_Pixel(28, 26, 40));
+	}
+	for (int line = 1; line < 5; line++) {
+		if (filled > 0 && lit) {
+			int const color = ending
+				? DSurface::Build_Hicolor_Pixel(255, line == 1 ? 200 : 150, line == 1 ? 120 : 60)
+				: green
+				? DSurface::Build_Hicolor_Pixel(line == 1 ? 170 : 110, 255, line == 1 ? 150 : 90)
+				: DSurface::Build_Hicolor_Pixel(line == 1 ? 190 : 150, line == 1 ? 180 : 140, 255);
+			LogicalSurface->Draw_Line(cliprect, top + Point2D(0, line), top + Point2D(filled - 1, line), color);
+		}
+	}
+	// Above the bar the word and the seconds left.
+	static ColorScheme * const blue = Fetch_Scheme_By_Name("LightBlue");
+	static ColorScheme * const light_green = Fetch_Scheme_By_Name("LightGreen") != nullptr ? Fetch_Scheme_By_Name("LightGreen") : Fetch_Scheme_By_Name("Green");
+	static ColorScheme * const orange = Fetch_Scheme_By_Name("LightOrange") != nullptr ? Fetch_Scheme_By_Name("LightOrange") : Fetch_Scheme_By_Name("Yellow");
+	static ColorScheme * const black = Fetch_Scheme_By_Name("Black");
+	ColorScheme * const scheme = ending ? orange : green ? light_green : blue;
+	if (scheme != nullptr) {
+		char text[40];
+		std::snprintf(text, sizeof(text), "%s %d s", label, (left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND);
+		Point2D const at = top + Point2D(width / 2, -12);
+		// A dark outline keeps the words readable over the orange veins.
+		if (black != nullptr) {
+			static Point2D const around[] = { Point2D(-1, 0), Point2D(1, 0), Point2D(0, -1), Point2D(0, 1), Point2D(1, 1) };
+			for (Point2D const & offset : around) {
+				Fancy_Text_Print(text, *LogicalSurface, cliprect, at + offset, black, TBLACK, TextPrintType(TPF_6PT_GRAD | TPF_CENTER | TPF_NOSHADOW));
+			}
+		}
+		Fancy_Text_Print(text, *LogicalSurface, cliprect, at, scheme, TBLACK, TextPrintType(TPF_6PT_GRAD | TPF_CENTER | TPF_NOSHADOW));
+	}
+}
+
+
 static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * monster, VeinholeData const & data)
 {
 	if (Frame >= data.ClosedUntil || data.ClosedFrames <= 0) {
@@ -7149,41 +7205,7 @@ static void Draw_Closed(Rect const & cliprect, VeinholeMonsterClass const * mons
 		}
 	}
 	int const left = std::max(0, data.ClosedUntil - Frame);
-	int const width = 90;
-	int const filled = width * left / data.ClosedFrames;
-	Point2D const top(center.X - width / 2 - cliprect.X, center.Y - 66 - cliprect.Y);
-	// In the last ten seconds the bar turns orange and blinks, so the player sees the monster is about to wake.
-	bool const ending = left <= 10 * TICKS_PER_SECOND;
-	bool const lit = !ending || (Frame % 10) < 7;
-	for (int line = 0; line < 6; line++) {
-		LogicalSurface->Draw_Line(cliprect, top + Point2D(-1, line), top + Point2D(width, line), DSurface::Build_Hicolor_Pixel(28, 26, 40));
-	}
-	for (int line = 1; line < 5; line++) {
-		if (filled > 0 && lit) {
-			int const color = ending
-				? DSurface::Build_Hicolor_Pixel(255, line == 1 ? 200 : 150, line == 1 ? 120 : 60)
-				: DSurface::Build_Hicolor_Pixel(line == 1 ? 190 : 150, line == 1 ? 180 : 140, 255);
-			LogicalSurface->Draw_Line(cliprect, top + Point2D(0, line), top + Point2D(filled - 1, line), color);
-		}
-	}
-	// Above the bar the word EMP and the seconds left.
-	static ColorScheme * const blue = Fetch_Scheme_By_Name("LightBlue");
-	static ColorScheme * const orange = Fetch_Scheme_By_Name("LightOrange") != nullptr ? Fetch_Scheme_By_Name("LightOrange") : Fetch_Scheme_By_Name("Yellow");
-	static ColorScheme * const black = Fetch_Scheme_By_Name("Black");
-	ColorScheme * const scheme = ending ? orange : blue;
-	if (scheme != nullptr) {
-		char text[16];
-		std::snprintf(text, sizeof(text), "EMP %d s", (left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND);
-		Point2D const at = top + Point2D(width / 2, -12);
-		// A dark outline keeps the words readable over the orange veins.
-		if (black != nullptr) {
-			static Point2D const around[] = { Point2D(-1, 0), Point2D(1, 0), Point2D(0, -1), Point2D(0, 1), Point2D(1, 1) };
-			for (Point2D const & offset : around) {
-				Fancy_Text_Print(text, *LogicalSurface, cliprect, at + offset, black, TBLACK, TextPrintType(TPF_6PT_GRAD | TPF_CENTER | TPF_NOSHADOW));
-			}
-		}
-		Fancy_Text_Print(text, *LogicalSurface, cliprect, at, scheme, TBLACK, TextPrintType(TPF_6PT_GRAD | TPF_CENTER | TPF_NOSHADOW));
-	}
+	Draw_Timer_Bar(cliprect, Point2D(center.X, center.Y - 66), left, data.ClosedFrames, "EMP", false);
 }
 
 
@@ -7372,6 +7394,12 @@ void Veinhole_Draw_Tentacles(Rect const & cliprect)
 			FleshRamp = Flesh;
 		}
 	}
+	// Bars over buildings an engineer keeps working, drawn over the buildings like the EMP bars.
+	for (auto const & bar : Bypass_Bars()) {
+		Draw_Timer_Bar(cliprect, bar.second - Point2D(0, 8), Veinhole_Bypass_Left(bar.first), General.BypassTime * TICKS_PER_SECOND,
+			General.BypassLabel.c_str(), General.BypassGreen);
+	}
+	Bypass_Bars().clear();
 }
 
 
