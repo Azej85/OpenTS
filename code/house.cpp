@@ -2994,6 +2994,12 @@ bool HouseClass::Place_Object(ProductionQueueType queue, Cell const & cell)
 
 					builder->Transmit_Message(RADIO_HELLO, tech);
 					if (tech->Unlimbo((Cell)cell)) {
+
+						// Starting the construction mission now keeps it from replaying the buildup once the first one ends.
+						if (tech->CurrentMission == MISSION_NONE && tech->MissionQueue == MISSION_CONSTRUCTION) {
+							tech->Commence();
+						}
+
 						if (tech->RTTI == RTTI_BUILDING) {
 							if (((BuildingClass *)tech)->Class->IsFirestormWall) {
 								Map.Place_Firestorm_Wall(cell, this, ((BuildingClass *)tech)->Class);
