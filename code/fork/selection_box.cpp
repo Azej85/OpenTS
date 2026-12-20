@@ -517,6 +517,14 @@ static Rect Shape_Rect(UnitTypeClass const * type, ShapeSet const * shapes)
 }
 
 
+// Frames worked out from a type's image, kept until the type is destroyed.
+static std::unordered_map<AbstractClass const *, Rect> & Frame_Cache(void)
+{
+	static std::unordered_map<AbstractClass const *, Rect> * cache = new std::unordered_map<AbstractClass const *, Rect>;
+	return(*cache);
+}
+
+
 // Returns the screen rectangle, relative to the draw point, the frame keeps for the vehicle type: the
 // same at every facing, so it does not change size as the vehicle turns.
 static Rect Frame_Rect(UnitClass const * unit, SelectionBoxTypeData const & data)
@@ -524,7 +532,7 @@ static Rect Frame_Rect(UnitClass const * unit, SelectionBoxTypeData const & data
 	if (data.FrameSize.X > 0 && data.FrameSize.Y > 0) {
 		return(Rect(data.FrameOffset.X - data.FrameSize.X / 2, data.FrameOffset.Y - data.FrameSize.Y / 2, data.FrameSize.X, data.FrameSize.Y));
 	}
-	static std::unordered_map<UnitTypeClass const *, Rect> * cache = new std::unordered_map<UnitTypeClass const *, Rect>;
+	std::unordered_map<AbstractClass const *, Rect> * cache = &Frame_Cache();
 	UnitTypeClass const * type = unit->Class;
 	auto found = cache->find(type);
 	if (found != cache->end()) {
@@ -605,6 +613,7 @@ void Selection_Box_Object_Destroyed(AbstractClass const * object)
 {
 	Types().Remove(object);
 	Classes().Remove(object);
+	Frame_Cache().erase(object);
 }
 
 

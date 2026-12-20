@@ -81,6 +81,10 @@ void Tunnel_Mouth_Read_Set(CCINIClass const & ini, char const * set_name, int fi
 			}
 		}
 		if (tile.Depth == 0 && tile.Opening.empty()) {
+			// The tile numbers belong to the theater being read, so what another theater left here goes.
+			if ((size_t)(first_tile + index) < MouthTiles.size()) {
+				MouthTiles[first_tile + index] = MouthTileStruct();
+			}
 			continue;
 		}
 		if (MouthTiles.size() <= (size_t)(first_tile + index)) {

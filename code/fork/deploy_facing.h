@@ -12,6 +12,8 @@
 
 #include "face.h"
 
+class AbstractClass;
+class SaveStreamClass;
 class BuildingTypeClass;
 class CCINIClass;
 class CRCEngine;
@@ -26,3 +28,7 @@ class CRCEngine;
 void Deploy_Facing_Read_Art(BuildingTypeClass const * type, CCINIClass const & art);
 void Deploy_Facing_Compute_CRC(BuildingTypeClass const * type, CRCEngine & crc);
 bool Deploy_Facing_Override(BuildingTypeClass const * type, Dir256 & facing);
+
+void Deploy_Facing_Object_Destroyed(AbstractClass const * object);
+void Deploy_Facing_Serialize(SaveStreamClass & stream);
+void Deploy_Facing_Post_Load(void);

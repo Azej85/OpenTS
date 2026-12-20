@@ -247,6 +247,8 @@ void Wreck_AI(UnitClass * unit)
 		}
 		return;
 	}
+	// A towed wreck does not age, so it has its whole lifetime left when it is unhitched.
+	data->Expires = Frame + WreckGeneral.Lifetime * TICKS_PER_MINUTE;
 	UnitClass * puller = Puller_Of(unit);
 	BuildingClass * bay = puller != nullptr ? Repair_Bay_Near(unit, puller) : nullptr;
 	if (bay == nullptr) {

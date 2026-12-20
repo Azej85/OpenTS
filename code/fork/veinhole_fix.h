@@ -14,6 +14,7 @@
 
 class CCINIClass;
 class CellClass;
+class SaveStreamClass;
 class ShapeSet;
 
 
@@ -25,6 +26,7 @@ class ShapeSet;
  */
 
 void Veinhole_Fix_Read_General(CCINIClass const & ini);
+void Veinhole_Fix_Serialize(SaveStreamClass & stream);
 bool Veinhole_Vein_Slopes(void);
 RampType Veinhole_Vein_Ramp_Limit(void);
 ShapeSet const * Veinhole_Vein_Slope_Shape(CellClass const & cell, int & frame);

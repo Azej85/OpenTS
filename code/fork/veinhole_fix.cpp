@@ -17,6 +17,8 @@
 #include "cell.h"
 #include "mixfile.h"
 #include "overlay.hh"
+#include "_rules.h"
+#include "savestream.h"
 #include <string>
 
 
@@ -28,10 +30,15 @@ static int const VEIN_SLOPE_FRAMES = OVERLAYDATA_FIRST_SOLID_VEIN + 3;
 
 
 /// <summary>
-/// Reads the Veinhole Fix keys of [General]. A key the INI omits keeps the value an earlier INI gave.
+/// Reads the Veinhole Fix keys of [General]. A key the INI omits keeps the value an earlier INI gave. Reading the
+/// rules file starts from the defaults, so a scenario's values do not carry over to the next scenario.
 /// </summary>
 void Veinhole_Fix_Read_General(CCINIClass const & ini)
 {
+	if (&ini == RuleINI) {
+		VeinSlopes = false;
+		VeinSlopeImage = "VEINSLOP.SHP";
+	}
 	VeinSlopes = ini.Get_Bool("General", FORK_INI_KEY("VeinSlopes"), VeinSlopes);
 	VeinSlopeImage = ini.Get_String("General", FORK_INI_KEY("VeinSlopeImage"), VeinSlopeImage.c_str());
 }
@@ -79,4 +86,11 @@ ShapeSet const * Veinhole_Vein_Slope_Shape(CellClass const & cell, int & frame)
 	}
 	frame = (cell.Ramp - 1) * VEIN_SLOPE_FRAMES + data;
 	return((ShapeSet const *)Slope_Image());
+}
+
+
+void Veinhole_Fix_Serialize(SaveStreamClass & stream)
+{
+	stream.Serialize(VeinSlopes);
+	stream.Serialize(VeinSlopeImage);
 }

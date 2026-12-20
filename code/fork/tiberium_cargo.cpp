@@ -53,8 +53,12 @@ struct CargoUnitData
 	// The refinery the vehicle is delivering to.
 	BuildingClass * Refinery = nullptr;
 
-	// Credits the trailer has paid so far at that refinery.
+	// Frames the vehicle has waited in the current step of the delivery.
 	int Paid = 0;
+
+	// For a trailer: credits its cargo has paid so far. It stays with the trailer, so a delivery that is
+	// interrupted and ordered again pays only what is left.
+	int Delivered = 0;
 };
 
 
@@ -491,12 +495,13 @@ int UnitClass::Do_MISSION_DELIVER(void)
 
 		case 4: {
 			int const cargo = Tiberium_Cargo(trailer->Class);
-			int const part = std::min(std::max(1, cargo / DELIVER_PAYMENTS), cargo - data->Paid);
+			CargoUnitData & load = Units_Data().Fetch(trailer);
+			int const part = std::min(std::max(1, cargo / DELIVER_PAYMENTS), cargo - load.Delivered);
 			if (part > 0) {
 				House->Refund_Money(part, INCOME_HARVESTED);
-				data->Paid += part;
+				load.Delivered += part;
 			}
-			if (data->Paid < cargo) {
+			if (load.Delivered < cargo) {
 				return(DELIVER_PAY_DELAY);
 			}
 			Empty_Trailer(this);
@@ -616,6 +621,7 @@ void Tiberium_Cargo_Serialize(SaveStreamClass & stream)
 	Units_Data().Serialize(stream, [](SaveStreamClass & s, CargoUnitData & data) {
 		s.Serialize(data.Refinery);
 		s.Serialize(data.Paid);
+		s.Serialize(data.Delivered);
 	});
 }
 

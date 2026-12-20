@@ -250,6 +250,10 @@ void VoxelDrawSystem::Prep_For_Object(VoxelLibrary * voxlib, int layer, int info
 {
 	VoxelLibrary::LayerInfoStruct const & layer_info = voxlib->Get_Layer_Info(layer, info);
 
+	// A model drawn with extra parts can hold more layers than the render list; the layers past its end are left out.
+	if (VoxelRenderDataCount >= int(sizeof(VoxelRenderData) / sizeof(VoxelRenderData[0]))) {
+		return;
+	}
 	VoxelRenderStruct & data = VoxelRenderData[VoxelRenderDataCount];
 
 	data.MinBounds = Vector3(10000, 10000, 10000);

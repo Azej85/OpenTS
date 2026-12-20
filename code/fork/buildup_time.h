@@ -10,9 +10,11 @@
 
 #pragma once
 
+class AbstractClass;
 class BuildingTypeClass;
 class CCINIClass;
 class CRCEngine;
+class SaveStreamClass;
 
 
 /*
@@ -25,3 +27,7 @@ class CRCEngine;
 void Buildup_Time_Read_Art(BuildingTypeClass const * type, CCINIClass const & art);
 void Buildup_Time_Compute_CRC(BuildingTypeClass const * type, CRCEngine & crc);
 double Buildup_Time(BuildingTypeClass const * type, double general);
+
+void Buildup_Time_Object_Destroyed(AbstractClass const * object);
+void Buildup_Time_Serialize(SaveStreamClass & stream);
+void Buildup_Time_Post_Load(void);

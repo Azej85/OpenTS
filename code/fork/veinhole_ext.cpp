@@ -2720,7 +2720,11 @@ TiberiumType Veinhole_Tiberium_Onto_Vein(CellClass & cell, TiberiumType type)
 	if (owner == nullptr) {
 		return(type);
 	}
-	// The vein sinks under the new crystals, which grow red from the monster's flesh at once.
+	// The vein sinks under the new crystals, which grow red from the monster's flesh at once. It is counted again
+	// when it comes back to the surface.
+	if (cell.Overlay == OVERLAY_VEINS && cell.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN && owner->VeinCount > 0) {
+		owner->VeinCount--;
+	}
 	cell.Overlay = OVERLAY_NONE;
 	cell.OverlayData = 0;
 	int const packed = Pack_Cell(cell.CellID);
@@ -3265,17 +3269,17 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 	// While an engineer's bypass lasts, a bar over the building shows the time left before the veins switch it off.
 	int const bypass = attached ? 0 : Veinhole_Bypass_Left(building);
 	if (bypass > 0) {
-		int top = height;
-		for (int y = 0; y < height && top == height; y++) {
+		int bar_top = height;
+		for (int y = 0; y < height && bar_top == height; y++) {
 			for (int x = 0; x < width; x++) {
 				if (at(x, y) == 2) {
-					top = y;
+					bar_top = y;
 					break;
 				}
 			}
 		}
 		// Drawn later with the EMP bars, once the surface is free for text.
-		Bypass_Bars()[building] = Point2D(left + width / 2, upper + std::max(0, top - 6));
+		Bypass_Bars()[building] = Point2D(left + width / 2, upper + std::max(0, bar_top - 6));
 	}
 	LogicalSurface->Unlock();
 }
@@ -5752,6 +5756,16 @@ static void Hatch_Egg(VeinholeEgg & egg)
 
 static void Update_Eggs(void)
 {
+	// A destroyed egg leaves the map before it is deleted, so it is counted as destroyed as soon as it is gone,
+	// and before it could hatch.
+	for (auto entry = Eggs().begin(); entry != Eggs().end();) {
+		if (entry->Object == nullptr || entry->Object->IsInLimbo || entry->Object->Strength <= 0) {
+			Egg_Destroyed(entry);
+			entry = Eggs().begin();
+			continue;
+		}
+		++entry;
+	}
 	for (size_t index = 0; index < Eggs().size();) {
 		VeinholeEgg & egg = Eggs()[index];
 		Cell const center = Unpack_Cell(egg.Center);
@@ -5767,15 +5781,6 @@ static void Update_Eggs(void)
 			continue;
 		}
 		index++;
-	}
-	// A destroyed egg leaves the map before it is deleted, so it is counted as destroyed as soon as it is gone.
-	for (auto entry = Eggs().begin(); entry != Eggs().end();) {
-		if (entry->Object == nullptr || entry->Object->IsInLimbo || entry->Object->Strength <= 0) {
-			Egg_Destroyed(entry);
-			entry = Eggs().begin();
-			continue;
-		}
-		++entry;
 	}
 	for (VeinholeEgg & egg : Eggs()) {
 		if (egg.Object != nullptr) {
@@ -6871,9 +6876,9 @@ static double Glow_Zone(Cell const & monster, double gx, double gy, double reach
 	for (GlowSegment const & segment : Glow_Strands(monster)) {
 		double const vx = segment.X2 - segment.X1;
 		double const vy = segment.Y2 - segment.Y1;
-		double const reach = std::max(segment.Width1, segment.Width2) * 2.2;
-		if (gx < std::min(segment.X1, segment.X2) - reach || gx > std::max(segment.X1, segment.X2) + reach ||
-			gy < std::min(segment.Y1, segment.Y2) - reach || gy > std::max(segment.Y1, segment.Y2) + reach) {
+		double const margin = std::max(segment.Width1, segment.Width2) * 2.2;
+		if (gx < std::min(segment.X1, segment.X2) - margin || gx > std::max(segment.X1, segment.X2) + margin ||
+			gy < std::min(segment.Y1, segment.Y2) - margin || gy > std::max(segment.Y1, segment.Y2) + margin) {
 			continue;
 		}
 		double const t = std::clamp(((gx - segment.X1) * vx + (gy - segment.Y1) * vy) / (vx * vx + vy * vy), 0.0, 1.0);
@@ -7616,8 +7621,133 @@ static void Serialize_Pairs(SaveStreamClass & stream, std::vector<std::pair<int,
 }
 
 
+// The settings are read from the rules only when a scenario starts, so a saved game carries them; the pointers
+// are found again after the load.
+static void Serialize_Settings(SaveStreamClass & stream)
+{
+	for (VeinholeLevelRules & level : General.Levels) {
+		stream.Serialize(level.TypeName);
+		stream.Serialize(level.Image);
+		stream.Serialize(level.MaxGrowth);
+		stream.Serialize(level.VeinDamage);
+		stream.Serialize(level.EatsTiberium);
+		stream.Serialize(level.EatsOnlyRed);
+		stream.Serialize(level.EatsToLimit);
+		stream.Serialize(level.RedTime);
+		stream.Serialize(level.FeedRate);
+		stream.Serialize(level.TentacleCount);
+		stream.Serialize(level.TentacleRange);
+		stream.Serialize(level.AbsorbDamage);
+		stream.Serialize(level.AbsorbEvery);
+		stream.Serialize(level.AbsorbFloor);
+		stream.Serialize(level.Provokes);
+		stream.Serialize(level.MouthTentacles);
+		stream.Serialize(level.MouthTentacleCount);
+		stream.Serialize(level.RedTentacles);
+		stream.Serialize(level.RedTentacleRange);
+		stream.Serialize(level.TentacleCenter);
+		stream.Serialize(level.TentacleScale);
+		stream.Serialize(level.MakesRed);
+		stream.Serialize(level.LaysEggs);
+		stream.Serialize(level.RedLook);
+		stream.Serialize(level.RedReach);
+		stream.Serialize(level.RedVeinReach);
+		stream.Serialize(level.ZoneDamage);
+		stream.Serialize(level.VeinSpeed);
+		stream.Serialize(level.HoldSeconds);
+		stream.Serialize(level.FreeSeconds);
+		stream.Serialize(level.PullSeconds);
+		stream.Serialize(level.ZoneRadius);
+		stream.Serialize(level.ZoneVehicleDamage);
+		stream.Serialize(level.ZoneVehicleSpeed);
+		stream.Serialize(level.PoreGas);
+		stream.Serialize(level.DeathGas);
+		stream.Serialize(level.DeathGasRadius);
+		stream.Serialize(level.PromoteFood);
+		stream.Serialize(level.PromoteMinutes);
+		stream.Serialize(level.PromoteVeins);
+		stream.Serialize(level.PromoteVeinsSeconds);
+		stream.Serialize(level.PromoteHealth);
+		stream.Serialize(level.EMPTime);
+		stream.Serialize(level.CrateMoney);
+	}
+	stream.Serialize(General.VeinsHurtOnlyHeavy);
+	stream.Serialize(General.Extension);
+	stream.Serialize(General.VeinsTouchTiberium);
+	stream.Serialize(General.VeinCliffs);
+	stream.Serialize(General.HarvesterSpill);
+	stream.Serialize(General.FeedRate);
+	stream.Serialize(General.FoodPerVein);
+	stream.Serialize(General.SiloBite);
+	stream.Serialize(General.FuelBite);
+	stream.Serialize(General.MaxShare);
+	stream.Serialize(General.SonicCrushTiberium);
+	stream.Serialize(General.OpenMouthDamage);
+	stream.Serialize(General.StormBoltShare);
+	stream.Serialize(General.SuperWeaponKills);
+	stream.Serialize(General.SuperWarheads);
+	stream.Serialize(General.SonicTiberiumDamage);
+	stream.Serialize(General.HealRate);
+	stream.Serialize(General.KillHeal);
+	stream.Serialize(General.TentacleRange);
+	stream.Serialize(General.TentacleRate);
+	stream.Serialize(General.TentacleCount);
+	stream.Serialize(General.CrushDamage);
+	stream.Serialize(General.EntwineShare);
+	stream.Serialize(General.EntwineTime);
+	stream.Serialize(General.BypassTime);
+	stream.Serialize(General.BypassLabel);
+	stream.Serialize(General.BypassGreen);
+	stream.Serialize(General.VeinPrice);
+	stream.Serialize(General.RedTiberiumName);
+	stream.Serialize(General.RedPathCost);
+	stream.Serialize(General.RedTiberium);
+	stream.Serialize(General.RedTime);
+	stream.Serialize(General.RedSpreadTime);
+	stream.Serialize(General.SkirmishTopLevel);
+	stream.Serialize(General.EggTypeName);
+	for (auto & item : General.EggMinutes) {
+		stream.Serialize(item);
+	}
+	stream.Serialize(General.EggSpacing);
+	stream.Serialize(General.EggMonsterLimit);
+	stream.Serialize(General.EggFieldSeconds);
+	stream.Serialize(General.EggPauseSeconds);
+	stream.Serialize(General.EggHatchSeconds);
+	stream.Serialize(General.EggCellSeconds);
+	stream.Serialize(General.EggLeastSeconds);
+	stream.Serialize(General.EggBiteSeconds);
+	stream.Serialize(General.EggReach);
+	stream.Serialize(General.EggCrateMoney);
+	stream.Serialize(General.EggGuardRange);
+	stream.Serialize(General.EggGuardSeconds);
+	stream.Serialize(General.StabBodyName);
+	stream.Serialize(General.StabRegrowSeconds);
+	stream.Serialize(General.CutScarTime);
+	std::vector<std::string> fuel_names;
+	std::vector<int> fuel_credits;
+	for (auto const & entry : Fuel_Types()) {
+		fuel_names.push_back(entry.first);
+		fuel_credits.push_back(entry.second);
+	}
+	stream.Serialize(fuel_names);
+	stream.Serialize(fuel_credits);
+	if (stream.Is_Loading()) {
+		Fuel_Types().clear();
+		for (std::size_t index = 0; index < fuel_names.size() && index < fuel_credits.size(); index++) {
+			Fuel_Types()[fuel_names[index]] = fuel_credits[index];
+		}
+		for (VeinholeLevelRules & level : General.Levels) {
+			level.Type = nullptr;
+			level.Shape = nullptr;
+		}
+	}
+}
+
+
 void Veinhole_Serialize(SaveStreamClass & stream)
 {
+	Serialize_Settings(stream);
 	Serialize_Pairs(stream, Crates());
 	Serialize_Pairs(stream, Crate_Drops());
 	Serialize_Pairs(stream, Crate_Drop_Frames());

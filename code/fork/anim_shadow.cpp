@@ -60,3 +60,23 @@ bool Anim_Draws_Shadow(AnimTypeClass const * type)
 	AnimShadowTypeData const * data = Types().Find(type);
 	return(data != nullptr && data->IsShadow);
 }
+
+
+void Anim_Shadow_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Anim_Shadow_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, AnimShadowTypeData & data) {
+		s.Serialize(data.IsShadow);
+	});
+}
+
+
+void Anim_Shadow_Post_Load(void)
+{
+	Types().Reindex();
+}

@@ -71,3 +71,26 @@ bool Deploy_Facing_Override(BuildingTypeClass const * type, Dir256 & facing)
 	facing = data->Facing;
 	return(true);
 }
+
+
+void Deploy_Facing_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Deploy_Facing_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, DeployFacingTypeData & data) {
+		int facing = (int)data.Facing;
+		s.Serialize(data.IsSet);
+		s.Serialize(facing);
+		data.Facing = Dir256(facing & 0xFF);
+	});
+}
+
+
+void Deploy_Facing_Post_Load(void)
+{
+	Types().Reindex();
+}

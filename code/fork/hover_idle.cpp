@@ -278,7 +278,7 @@ bool Hover_Idle_Enter_Idle_Mode(AircraftClass * aircraft)
 bool Hover_Idle_Skips_Guard_Reset(AircraftClass const * aircraft)
 {
 	HoverTypeData const * data = Hover_Data(aircraft);
-	return(data != nullptr && !Is_Grounded_Mode(aircraft, data) && !Storm_Coming() && aircraft->Team == nullptr
+	return(data != nullptr && !Is_Grounded_Mode(aircraft, data) && !Storm_Coming() && aircraft->Team == nullptr && !aircraft->IsALoaner
 		&& !aircraft->Cargo.Is_Something_Attached() && (!aircraft->Is_Weapon_Equipped() || aircraft->Ammo != 0));
 }
 
@@ -399,11 +399,12 @@ bool Hover_Idle_Click_Self(TechnoClass const * techno)
 /// </summary>
 bool Hover_Idle_Toggle(TechnoClass * techno)
 {
-	if (!Hover_Idle_Can_Toggle(techno)) {
+	bool mode = false;
+	if (!Hover_Idle_Mode(techno, mode)) {
 		return(false);
 	}
 	FootClass * foot = (FootClass *)techno;
-	bool const grounded = Is_Grounded_Mode(foot, Hover_Data(foot));
+	bool const grounded = mode;
 	if (grounded && Storm_Coming()) {
 		return(true);
 	}

@@ -11,6 +11,7 @@
 #pragma once
 
 class CCINIClass;
+class SaveStreamClass;
 class CellClass;
 
 
@@ -23,3 +24,4 @@ class CellClass;
 
 void Tunnel_Width_Read_General(CCINIClass const & ini);
 bool Tunnel_Width_Is_Link_Cell(CellClass const & cell);
+void Tunnel_Width_Serialize(SaveStreamClass & stream);

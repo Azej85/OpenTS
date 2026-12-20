@@ -61,3 +61,23 @@ bool Production_Hides_Active(BuildingTypeClass const * type)
 	ProductionAnimTypeData const * data = Types().Find(type);
 	return(data != nullptr && data->IsHidingActive);
 }
+
+
+void Production_Anim_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Production_Anim_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, ProductionAnimTypeData & data) {
+		s.Serialize(data.IsHidingActive);
+	});
+}
+
+
+void Production_Anim_Post_Load(void)
+{
+	Types().Reindex();
+}

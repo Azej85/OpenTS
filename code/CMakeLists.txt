@@ -126,6 +126,10 @@ set(OPENTS_COMPILE_OPTIONS
 
 target_compile_options(OpenTS PRIVATE ${OPENTS_COMPILE_OPTIONS})
 
+# In fork modules a variable that hides another one is an error (C4456 to C4459).
+file(GLOB OPENTS_FORK_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/fork/*.cpp)
+set_source_files_properties(${OPENTS_FORK_SOURCES} PROPERTIES COMPILE_OPTIONS "/we4456;/we4457;/we4458;/we4459")
+
 #
 # ---------------------------------------------------------
 # Subprojects

@@ -12,6 +12,8 @@
 
 #include <functional>
 
+class AbstractClass;
+class SaveStreamClass;
 class CCINIClass;
 class CellClass;
 class FootClass;
@@ -29,3 +31,7 @@ void Tunnel_Access_Read_Set(CCINIClass const & ini, char const * section, int fi
 void Tunnel_Access_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
 bool Tunnel_Access_Allows(CellClass const & cell, FootClass const * foot);
 void Tunnel_Access_Ban_Closed_Links(FootClass const * foot, std::function<void(int, int, int)> const & ban);
+
+void Tunnel_Access_Object_Destroyed(AbstractClass const * object);
+void Tunnel_Access_Serialize(SaveStreamClass & stream);
+void Tunnel_Access_Post_Load(void);

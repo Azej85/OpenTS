@@ -15,7 +15,14 @@
 #include "fork/prisoners.h"
 #include "fork/repair_bay.h"
 #include "fork/tiberium_cargo.h"
+#include "fork/anim_shadow.h"
+#include "fork/buildup_time.h"
+#include "fork/deploy_facing.h"
+#include "fork/production_anim.h"
 #include "fork/driver_kill.h"
+#include "fork/steered_turn.h"
+#include "fork/tunnel_access.h"
+#include "fork/tunnel_width.h"
 #include "fork/footprint.h"
 #include "fork/hint.h"
 #include "fork/hover_idle.h"
@@ -29,11 +36,12 @@
 #include "fork/wreck.h"
 #include "fork/trailer.h"
 #include "fork/veinhole_ext.h"
+#include "fork/veinhole_fix.h"
 #include "savestream.h"
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 31;
+static constexpr int FORK_SAVE_VERSION = 32;
 
 
 /// <summary>
@@ -57,6 +65,12 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Hover_Idle_Object_Destroyed(object);
 	Voxel_Depth_Object_Destroyed(object);
 	Veinhole_Object_Destroyed(object);
+	Steered_Turn_Object_Destroyed(object);
+	Tunnel_Access_Object_Destroyed(object);
+	Deploy_Facing_Object_Destroyed(object);
+	Anim_Shadow_Object_Destroyed(object);
+	Buildup_Time_Object_Destroyed(object);
+	Production_Anim_Object_Destroyed(object);
 }
 
 
@@ -102,6 +116,14 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Undeploy_Click_Serialize(stream);
 	Voxel_Depth_Serialize(stream);
 	Veinhole_Serialize(stream);
+	Steered_Turn_Serialize(stream);
+	Tunnel_Access_Serialize(stream);
+	Deploy_Facing_Serialize(stream);
+	Tunnel_Width_Serialize(stream);
+	Veinhole_Fix_Serialize(stream);
+	Anim_Shadow_Serialize(stream);
+	Buildup_Time_Serialize(stream);
+	Production_Anim_Serialize(stream);
 }
 
 
@@ -126,4 +148,10 @@ void Fork_Post_Load(void)
 	Hover_Idle_Post_Load();
 	Voxel_Depth_Post_Load();
 	Veinhole_Post_Load();
+	Steered_Turn_Post_Load();
+	Tunnel_Access_Post_Load();
+	Deploy_Facing_Post_Load();
+	Anim_Shadow_Post_Load();
+	Buildup_Time_Post_Load();
+	Production_Anim_Post_Load();
 }

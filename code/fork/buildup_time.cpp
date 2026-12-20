@@ -70,3 +70,24 @@ double Buildup_Time(BuildingTypeClass const * type, double general)
 	}
 	return(data->Minutes);
 }
+
+
+void Buildup_Time_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Buildup_Time_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, BuildupTimeTypeData & data) {
+		s.Serialize(data.IsSet);
+		s.Serialize(data.Minutes);
+	});
+}
+
+
+void Buildup_Time_Post_Load(void)
+{
+	Types().Reindex();
+}

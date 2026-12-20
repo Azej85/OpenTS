@@ -12,6 +12,8 @@
 
 #include "facing.hh"
 
+class AbstractClass;
+class SaveStreamClass;
 class CCINIClass;
 class Coord;
 class FootClass;
@@ -37,3 +39,7 @@ FacingType Steered_Turn_Facing(FootClass * object, FacingType wanted, Coord cons
 FacingType Steer_Arc_Facing(UnitClass * unit, FacingType wanted, Coord const & destination, int min_distance, int max_step);
 int Steer_Min_Distance(UnitTypeClass const * type);
 bool Walk_While_Turning(UnitClass const * unit);
+
+void Steered_Turn_Object_Destroyed(AbstractClass const * object);
+void Steered_Turn_Serialize(SaveStreamClass & stream);
+void Steered_Turn_Post_Load(void);

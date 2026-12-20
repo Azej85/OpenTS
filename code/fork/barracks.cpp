@@ -535,6 +535,9 @@ void Barracks_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.ConvertsInfantry);
 		s.Serialize(data.PrisonerCapacity);
 		s.Serialize(data.ConvertDefault);
+		s.Serialize(data.HasDock);
+		s.Serialize(data.DockX);
+		s.Serialize(data.DockY);
 	});
 	Convertibles().Serialize(stream, [](SaveStreamClass & s, ConvertibleTypeData & data) {
 		s.Serialize(data.ConvertsTo);

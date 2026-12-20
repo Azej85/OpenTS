@@ -13,6 +13,8 @@
 #include "fork/fork.h"
 #include "ccini.h"
 #include "cell.h"
+#include "_rules.h"
+#include "savestream.h"
 
 
 static bool AnyWidth = false;
@@ -21,10 +23,14 @@ static int const ORIGINAL_WIDTH = 3;
 
 
 /// <summary>
-/// Reads the tunnel width key of [General]. A key the INI omits keeps the value an earlier INI gave.
+/// Reads the tunnel width key of [General]. A key the INI omits keeps the value an earlier INI gave. Reading the
+/// rules file starts from off, so a scenario's value does not carry over to the next scenario.
 /// </summary>
 void Tunnel_Width_Read_General(CCINIClass const & ini)
 {
+	if (&ini == RuleINI) {
+		AnyWidth = false;
+	}
 	AnyWidth = ini.Get_Bool("General", FORK_INI_KEY("TunnelAnyWidth"), AnyWidth);
 }
 
@@ -52,4 +58,10 @@ bool Tunnel_Width_Is_Link_Cell(CellClass const & cell)
 		return(false);
 	}
 	return(Run_Length(cell, FACING_E, FACING_W) < ORIGINAL_WIDTH && Run_Length(cell, FACING_S, FACING_N) < ORIGINAL_WIDTH);
+}
+
+
+void Tunnel_Width_Serialize(SaveStreamClass & stream)
+{
+	stream.Serialize(AnyWidth);
 }

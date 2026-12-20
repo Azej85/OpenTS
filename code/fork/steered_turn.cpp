@@ -183,3 +183,28 @@ bool Walk_While_Turning(UnitClass const * unit)
 	SteeredTypeData const * data = Types().Find(unit->Class);
 	return(data != nullptr && data->WalkTurn >= 0 ? data->WalkTurn != 0 : WalkTurnGeneral);
 }
+
+
+void Steered_Turn_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Steered_Turn_Serialize(SaveStreamClass & stream)
+{
+	stream.Serialize(SteeredGeneral);
+	stream.Serialize(MinDistanceGeneral);
+	stream.Serialize(WalkTurnGeneral);
+	Types().Serialize(stream, [](SaveStreamClass & s, SteeredTypeData & data) {
+		s.Serialize(data.Enabled);
+		s.Serialize(data.MinDistance);
+		s.Serialize(data.WalkTurn);
+	});
+}
+
+
+void Steered_Turn_Post_Load(void)
+{
+	Types().Reindex();
+}

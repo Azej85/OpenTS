@@ -10,9 +10,11 @@
 
 #pragma once
 
+class AbstractClass;
 class BuildingTypeClass;
 class CCINIClass;
 class CRCEngine;
+class SaveStreamClass;
 
 
 /*
@@ -26,3 +28,7 @@ class CRCEngine;
 void Production_Anim_Read_Art(BuildingTypeClass const * type, CCINIClass const & art);
 void Production_Anim_Compute_CRC(BuildingTypeClass const * type, CRCEngine & crc);
 bool Production_Hides_Active(BuildingTypeClass const * type);
+
+void Production_Anim_Object_Destroyed(AbstractClass const * object);
+void Production_Anim_Serialize(SaveStreamClass & stream);
+void Production_Anim_Post_Load(void);

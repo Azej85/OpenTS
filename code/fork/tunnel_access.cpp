@@ -152,3 +152,23 @@ void Tunnel_Access_Ban_Closed_Links(FootClass const * foot, std::function<void(i
 		}
 	}
 }
+
+
+void Tunnel_Access_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+}
+
+
+void Tunnel_Access_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, TunnelAccessTypeData & data) {
+		s.Serialize(data.IsLight);
+	});
+}
+
+
+void Tunnel_Access_Post_Load(void)
+{
+	Types().Reindex();
+}

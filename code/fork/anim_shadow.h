@@ -10,9 +10,11 @@
 
 #pragma once
 
+class AbstractClass;
 class AnimTypeClass;
 class CCINIClass;
 class CRCEngine;
+class SaveStreamClass;
 
 
 /*
@@ -24,3 +26,7 @@ class CRCEngine;
 void Anim_Shadow_Read_INI(AnimTypeClass const * type, CCINIClass const & ini);
 void Anim_Shadow_Compute_CRC(AnimTypeClass const * type, CRCEngine & crc);
 bool Anim_Draws_Shadow(AnimTypeClass const * type);
+
+void Anim_Shadow_Object_Destroyed(AbstractClass const * object);
+void Anim_Shadow_Serialize(SaveStreamClass & stream);
+void Anim_Shadow_Post_Load(void);

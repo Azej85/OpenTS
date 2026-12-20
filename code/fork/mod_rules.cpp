@@ -30,7 +30,7 @@ void Mod_Rules_Apply(void)
 	std::string const & art_name = DeploymentConfig.ModArtFile;
 	if (!art_name.empty()) {
 		CCFileClass art_file(art_name.c_str());
-		if (!art_file.Is_Available() || ArtINI.Load(art_file, false) > 1) {
+		if (!art_file.Is_Available() || !ArtINI.Load(art_file, false)) {
 			DebugString("Mod art file %s could not be read\n", art_name.c_str());
 		}
 	}
@@ -41,7 +41,7 @@ void Mod_Rules_Apply(void)
 	}
 	CCFileClass file(name.c_str());
 	CCINIClass ini;
-	if (!file.Is_Available() || ini.Load(file, false) > 1) {
+	if (!file.Is_Available() || !ini.Load(file, false)) {
 		DebugString("Mod rules file %s could not be read\n", name.c_str());
 		return;
 	}
