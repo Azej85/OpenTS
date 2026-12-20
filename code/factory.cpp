@@ -64,7 +64,7 @@
 #include "tracker.h"
 #include "voc.h"
 #include "vox.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include "super.hh"
 

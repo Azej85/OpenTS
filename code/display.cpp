@@ -156,7 +156,7 @@
 
 #include "color.hh"
 #include "super.hh"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include <algorithm>
 #include <cstddef>

@@ -92,7 +92,8 @@
 #include "tiberium.h"
 #include "tracker.h"
 #include "fork/anim_shadow.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
+#include "fork/veinhole_fix.h"
 
 #include "bench.hh"
 

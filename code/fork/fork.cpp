@@ -28,7 +28,7 @@
 #include "fork/vehicle_capture.h"
 #include "fork/wreck.h"
 #include "fork/trailer.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "savestream.h"
 
 

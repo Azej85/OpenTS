@@ -211,7 +211,7 @@
 #include "unittype.h"
 #include "vanim.h"
 #include "vein.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "voc.h"
 #include "vox.h"
 #include "voxdrsys.h"

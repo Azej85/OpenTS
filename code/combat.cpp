@@ -72,7 +72,7 @@
 #include "vanim.h"
 #include "vein.h"
 #include "warhead.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include "mph.hh"
 

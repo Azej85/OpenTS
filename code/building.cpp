@@ -138,7 +138,7 @@
 #include "exitring.h"
 #include "factory.h"
 #include "fog.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "fork/undeploy_click.h"
 #include "fork/barracks.h"
 #include "fork/production_anim.h"

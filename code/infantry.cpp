@@ -145,7 +145,7 @@
 #include "vox.h"
 #include "warhead.h"
 #include "weapon.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include "bench.hh"
 #include "tube.hh"

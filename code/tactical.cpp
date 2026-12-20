@@ -14,7 +14,7 @@
 #include "always.h"
 
 #include "tactical.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include "_alpha.h"
 #include "_convert.h"

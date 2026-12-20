@@ -83,7 +83,7 @@
 #include "swizzle.h"
 #include "tactical.h"
 #include "fork/trigger_anim.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "tag.h"
 #include "tagtype.h"
 #include "team.h"

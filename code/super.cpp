@@ -75,7 +75,7 @@
 #include "vox.h"
 #include "weapon.h"
 #include "fork/orbital_drop.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include <algorithm>
 

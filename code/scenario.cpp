@@ -101,7 +101,7 @@
 #include "enviro.h"
 #include "fork/fork.h"
 #include "fork/mod_rules.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "getcpu.h"
 #include "globals.h"
 #include "goptions.h"

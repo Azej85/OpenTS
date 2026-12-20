@@ -30,7 +30,7 @@
 #include "unit.h"
 #include "unittype.h"
 #include "vector.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include "tube.hh"
 

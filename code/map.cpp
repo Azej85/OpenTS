@@ -102,7 +102,7 @@
 #include "unit.h"
 #include "unittype.h"
 #include "vein.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "zbuffer.h"
 
 #include "overlay.hh"

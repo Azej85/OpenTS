@@ -104,7 +104,7 @@
 #include "ddist.h"
 #include "fork/repair_bay.h"
 #include "fork/trailer.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "goptions.h"
 #include "house.h"
 #include "incdec.h"

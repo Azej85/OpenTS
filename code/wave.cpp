@@ -8,7 +8,7 @@
  ******************************************************************************/
 
 #include "always.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "vein.h"
 
 #include "wave.h"

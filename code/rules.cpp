@@ -110,7 +110,8 @@
 #include "fork/salvage_ai.h"
 #include "fork/selection_box.h"
 #include "fork/wreck.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
+#include "fork/veinhole_fix.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1206,6 +1207,7 @@ bool RulesClass::General(CCINIClass const & ini)
 
 	if (ini.Is_Present(GENERAL)) {
 		Wreck_Read_General(ini);
+		Veinhole_Fix_Read_General(ini);
 		Veinhole_Read_General(ini);
 		Immobile_Read_General(ini);
 		Steered_Turn_Read_General(ini);

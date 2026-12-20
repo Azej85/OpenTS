@@ -90,7 +90,7 @@
 #include "voxdrsys.h"
 #include "warhead.h"
 #include "weapon.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 
 #include <algorithm>
 #include <intrin.h>

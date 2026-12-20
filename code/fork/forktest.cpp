@@ -30,7 +30,7 @@
 #include "fork/trailer.h"
 #include "fork/undeploy_click.h"
 #include "fork/orbital_drop.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "globals.h"
 #include "house.h"
 #include "houstype.h"

@@ -22,7 +22,7 @@
 #include "ccrand.h"
 #include "cell.h"
 #include "detmath.h"
-#include "fork/veinhole.h"
+#include "fork/veinhole_ext.h"
 #include "draw.h"
 #include "globals.h"
 #include "house.h"
