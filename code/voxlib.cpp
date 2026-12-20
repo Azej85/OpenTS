@@ -13,6 +13,7 @@
 
 #include "voxdrsys.h"
 #include "wwfile.h"
+#include "fork/voxel_clip.h"
 
 #include <algorithm>
 
@@ -780,6 +781,9 @@ void VoxelLibrary::Render_Object(VoxelRenderStruct & voxel, Vector3 & center)
 	arg.StartOffset = layerinfo.StartOffset;
 	arg.EndOffset = layerinfo.EndOffset;
 	arg.DataOffset = layerinfo.DataOffset;
+	if (voxel.IsClipped) {
+		Voxel_Clip_Apply(voxel.ClipPlanes, voxel.ClipPlaneCount, arg);
+	}
 
 	Vector3 & corner_0 = voxel.BoxCorner[VoxelRenderOrientations[orientation].Corner0];
 	Vector3 & corner_x = voxel.BoxCorner[VoxelRenderOrientations[orientation].CornerX];

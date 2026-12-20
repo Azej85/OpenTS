@@ -134,6 +134,7 @@
 #include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/tunnel_mouth.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
 #include "fork/footprint.h"
@@ -2777,7 +2778,9 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 	int trailer_count = has_turret ? 0 : Drawn_Trailers(trailers, MAX_DRAWN_TRAILERS);
 	int key = 0;
 
-	Unit_Draw_Voxel_Shadow(xdrawpoint, xcliprect);
+	if (CurrentTube == TUBE_NONE && !Is_Trailer_In_Tunnel(this)) {
+		Unit_Draw_Voxel_Shadow(xdrawpoint, xcliprect);
+	}
 
 	Point2D here;
 	TacticalMap->Coord_To_Pixel(Render_Coord(), here);
@@ -3244,7 +3247,7 @@ void UnitClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 		/*
 		**	Actually perform the draw. Overlay an optional shimmer effect as necessary.
 		*/
-		if (CurrentTube == TUBE_NONE && !Is_Trailer_In_Tunnel(this)) {
+		if ((CurrentTube == TUBE_NONE && !Is_Trailer_In_Tunnel(this)) || Tunnel_Mouth_Cuts(this)) {
 			if (Class->IsVoxel) {
 				if (Class->Voxel.VoxLib != NULL) {
 					Unit_Draw_Voxel(adjusted_point, cliprect, brightness);

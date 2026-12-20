@@ -165,6 +165,8 @@
 #include "fog.h"
 #include "fork/undeploy_click.h"
 #include "fork/voxel_depth.h"
+#include "fork/voxel_clip.h"
+#include "fork/tunnel_mouth.h"
 #include "fork/hover_idle.h"
 #include "fork/footprint.h"
 #include "fork/orbital_drop.h"
@@ -6392,6 +6394,14 @@ void TechnoClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int k
 		key = -1;
 	}
 
+	Vector3 clip_normals[VOXEL_CLIP_PLANES_MAX];
+	float clip_offsets[VOXEL_CLIP_PLANES_MAX];
+	int clip_count = 0;
+	bool const clipped = RTTI == RTTI_UNIT && Tunnel_Mouth_Clip((FootClass const *)this, clip_normals, clip_offsets, clip_count);
+	if (clipped) {
+		key = -1;
+	}
+
 	ShapeFlags_Type flags = SHAPE_ZGRAD;
 	if (negflags == SHAPE_NORMAL) {
 		bool visible = false;
@@ -6456,7 +6466,11 @@ void TechnoClass::Draw_Voxel(VoxelDataStruct const & voxeldata, int frame, int k
 		}
 	}
 
+	if (clipped) {
+		Voxel_Clip_Set(VoxelCameraMatrix * Get_Isometric_View_Matrix(), clip_normals, clip_offsets, clip_count);
+	}
 	SurfaceRegion region = Techno_Render_Voxel_Object(voxeldata, matrix, point, cliprect, frame, flags, brightness, parts, part_count);
+	Voxel_Clip_Clear();
 	UnitCompositeDirtyRect = Union(UnitCompositeDirtyRect, Rect(region.Point.X + point.X, region.Point.Y + point.Y, region.Bounds.Width, region.Bounds.Height));
 
 	if (key == -1) return;
@@ -6495,6 +6509,11 @@ void TechnoClass::Techno_Draw_Voxel_Shadow(VoxelDataStruct const & voxeldata, in
 	if (layer_index < 0 || (unsigned)layer_index >= voxeldata.VoxLib->Get_Layer_Count()
 			|| voxeldata.MotLib == NULL || layer_index >= voxeldata.MotLib->Get_Layer_Count()) {
 		return;
+	}
+
+	// A shadow that a tunnel mouth cuts differs every frame, so it is neither taken from the cache nor kept in it.
+	if (RTTI == RTTI_UNIT && Tunnel_Mouth_Shades((FootClass const *)this)) {
+		key = -1;
 	}
 
 	if (key != -1) {
@@ -6635,6 +6654,9 @@ SurfaceRegion TechnoClass::Techno_Render_Voxel_Shadow(VoxelDataStruct const & vo
 	SurfaceRegion region = VoxelDrawSystem::Render();
 
 	if (!cached) {
+		if (RTTI == RTTI_UNIT) {
+			Tunnel_Mouth_Cut_Shadow((FootClass const *)this, VoxelDrawSystem::Get_Surface_Buffer(), VOXEL_BITMAP_WIDTH, region.Bounds, region.Point + point);
+		}
 		Rect r = VoxelDrawSystem::Get_Surface()->Get_Rect(); /// The result is unused.
 		Blit_Block(*LogicalSurface, *NormalDrawer, *VoxelDrawSystem::Get_Surface(), region.Bounds, region.Point + point, cliprect, NULL, NormalDrawer->Blitter_From_Flags(flags), Get_Z_Adjust());
 	}

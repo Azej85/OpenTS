@@ -105,7 +105,6 @@
 #include "fork/repair_bay.h"
 #include "fork/trailer.h"
 #include "fork/veinhole_ext.h"
-#include "fork/tunnel_depth.h"
 #include "goptions.h"
 #include "house.h"
 #include "incdec.h"
@@ -3329,7 +3328,6 @@ int FootClass::Get_Z_Adjust(void) const
 
 	adjust += BASECLASS::Get_Z_Adjust();
 	adjust += max_fudge;
-	adjust += Tunnel_Mouth_Z_Adjust(this);
 	return(adjust);
 }
 

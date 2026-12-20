@@ -16,6 +16,7 @@
 #include "stbuffer.h"
 #include "voxlib.h"
 #include "wwfile.h"
+#include "fork/voxel_clip.h"
 
 #include <algorithm>
 #include <iterator>
@@ -257,6 +258,8 @@ void VoxelDrawSystem::Prep_For_Object(VoxelLibrary * voxlib, int layer, int info
 	data.Layer = layer;
 	data.VoxLib = voxlib;
 	std::copy(std::begin(VoxelNormalTranslateTable), std::end(VoxelNormalTranslateTable), std::begin(data.NormalTable));
+	data.ClipPlaneCount = Voxel_Clip_Layer_Planes(transform, layer_info, data.ClipPlanes);
+	data.IsClipped = data.ClipPlaneCount > 0;
 
 	for (int i = 0; i < FACING_COUNT; i++) {
 		data.BoxCorner[i] = transform * layer_info.BoxCorner[i];

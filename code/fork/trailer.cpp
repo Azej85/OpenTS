@@ -22,7 +22,7 @@
 #include "fork/footprint.h"
 #include "fork/sidetable.h"
 #include "fork/steered_turn.h"
-#include "fork/tunnel_depth.h"
+#include "fork/tunnel_mouth.h"
 #include "fork/wreck.h"
 #include "globals.h"
 #include "house.h"
@@ -308,9 +308,14 @@ bool UnitClass::Draws_Trailers(void) const
 	if (!Has_Plain_Voxel_Body(this) || Is_Pulled_Trailer() || Is_Hidden_In_Factory()) {
 		return(false);
 	}
-	// At a tunnel mouth this vehicle is drawn deeper, which would hide the trailers still outside.
-	if (Tunnel_Mouth_Z_Adjust(this) != 0) {
+	// Each vehicle cut at a tunnel mouth needs its own cut, so none of the train is drawn together there.
+	if (CurrentTube != TUBE_NONE || Tunnel_Mouth_Cuts(this)) {
 		return(false);
+	}
+	for (UnitClass const * trailer = FollowingMe; trailer != NULL && trailer->Is_Pulled_Trailer(); trailer = trailer->FollowingMe) {
+		if (Is_Trailer_In_Tunnel(trailer) || Tunnel_Mouth_Cuts(trailer)) {
+			return(false);
+		}
 	}
 	if (Visual_Character() == VISUAL_HIDDEN || IsDumping) {
 		return(false);

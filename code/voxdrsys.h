@@ -82,6 +82,11 @@ struct VoxelRenderStruct {
 
 	// The shading table in force when the layer was prepared, so objects with different facings can share one render.
 	unsigned char NormalTable[VOXEL_PALETTE_SIZE];
+
+	// The cut of fork/voxel_clip, in voxel index space, applied when IsClipped is set.
+	bool IsClipped;
+	int ClipPlaneCount;
+	float ClipPlanes[16][4];			// VOXEL_CLIP_PLANES_MAX of fork/voxel_clip.h.
 };
 
 

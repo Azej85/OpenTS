@@ -50,6 +50,7 @@
 #include "zbuffer.h"
 
 #include "fork/tunnel_access.h"
+#include "fork/tunnel_mouth.h"
 
 #include <algorithm>
 #include <limits>
@@ -966,6 +967,7 @@ void IsometricTileTypeClass::Read_Control_File(TheaterType theater, bool from_cc
 
 		bool has_section = ini.Is_Present(set_name);
 		Tunnel_Access_Read_Set(ini, section, heapid, tiles_in_set);
+		Tunnel_Mouth_Read_Set(ini, set_name, heapid, tiles_in_set);
 
 		for (i = 0; i < tiles_in_set; i++) {
 			int tile_count = 0;
