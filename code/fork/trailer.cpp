@@ -22,6 +22,7 @@
 #include "fork/footprint.h"
 #include "fork/sidetable.h"
 #include "fork/steered_turn.h"
+#include "fork/tunnel_depth.h"
 #include "fork/wreck.h"
 #include "globals.h"
 #include "house.h"
@@ -305,6 +306,10 @@ static bool Has_Plain_Voxel_Body(UnitClass const * unit)
 bool UnitClass::Draws_Trailers(void) const
 {
 	if (!Has_Plain_Voxel_Body(this) || Is_Pulled_Trailer() || Is_Hidden_In_Factory()) {
+		return(false);
+	}
+	// At a tunnel mouth this vehicle is drawn deeper, which would hide the trailers still outside.
+	if (Tunnel_Mouth_Z_Adjust(this) != 0) {
 		return(false);
 	}
 	if (Visual_Character() == VISUAL_HIDDEN || IsDumping) {

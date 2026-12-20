@@ -69,6 +69,7 @@
 #include "fork/orbital_drop.h"
 #include "fork/wreck.h"
 #include "fork/tunnel_access.h"
+#include "fork/tunnel_depth.h"
 #include "globals.h"
 #include "inline.h"
 #include "mixfile.h"
@@ -408,6 +409,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		Wreck_Read_INI(this, ini);
 		Immobile_Read_INI(this, ini);
 		Tunnel_Access_Read_INI(this, ini);
+		Tunnel_Depth_Read_INI(this, ini);
 		Steered_Turn_Read_INI(this, ini);
 		Selection_Box_Read_INI(this, ini);
 	Footprint_Read_INI(this, ini);
