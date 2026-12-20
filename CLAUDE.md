@@ -6,6 +6,7 @@ repeat those rules in this file.
 
 @AGENTS.md
 @code/AGENTS.md
+@code/fork/AGENTS.md
 @manual/AGENTS.md
 
 ## Writing-rule hook
