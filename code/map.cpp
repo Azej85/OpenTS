@@ -107,6 +107,7 @@
 
 #include "overlay.hh"
 #include "ramp.hh"
+#include "fork/tunnel_width.h"
 
 #include <algorithm>
 #include <new>
@@ -3330,7 +3331,8 @@ void MapClass::Compute_Zone_Connections(void)
 			 */
 			if (cptr->Has_Tunnel()) {
 				if ((cptr->Adjacent_Cell(FACING_E).Has_Tunnel() && cptr->Adjacent_Cell(FACING_W).Has_Tunnel()) ||
-					(cptr->Adjacent_Cell(FACING_S).Has_Tunnel() && cptr->Adjacent_Cell(FACING_N).Has_Tunnel())) {
+					(cptr->Adjacent_Cell(FACING_S).Has_Tunnel() && cptr->Adjacent_Cell(FACING_N).Has_Tunnel()) ||
+					Tunnel_Width_Is_Link_Cell(*cptr)) {
 
 					Cell cell = cptr->Get_Tunnel()->Exit;
 					if (Map_Cell_Index(cptr->CellID) < Map_Cell_Index(cell)) {
@@ -10314,6 +10316,12 @@ void MapClass::Register_Zone_Connection_Entries(ZoneConnectionClass & connection
 		TubeClass * tube2 = enterptr2->Get_Tunnel();
 
 		if (tube1 == NULL || tube2 == NULL) {
+			// A tunnel narrower than three cells links each of its cells to that cell's own exit only.
+			if (Tunnel_Width_Is_Link_Cell(*cell1ptr)) {
+				int from_zone = CellSubzones[Get_Cell_Subzone_Index(from)].SubzoneID[index];
+				int to_zone = CellSubzones[Get_Cell_Subzone_Index(to)].SubzoneID[index];
+				Stage_Subzone_Link(staging, from_zone, to_zone, false);
+			}
 			return;
 		}
 
