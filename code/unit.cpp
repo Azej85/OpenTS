@@ -496,6 +496,9 @@ void UnitClass::AI(void)
 
 	if (CurrentTube >= TUBE_FIRST) {
 		Tunnel_AI();
+		if (IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
+			Drag_Trailers();
+		}
 		Update_Radar_Position();
 		return;
 	}
@@ -3241,7 +3244,7 @@ void UnitClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 		/*
 		**	Actually perform the draw. Overlay an optional shimmer effect as necessary.
 		*/
-		if (CurrentTube == TUBE_NONE) {
+		if (CurrentTube == TUBE_NONE && !Is_Trailer_In_Tunnel(this)) {
 			if (Class->IsVoxel) {
 				if (Class->Voxel.VoxLib != NULL) {
 					Unit_Draw_Voxel(adjusted_point, cliprect, brightness);

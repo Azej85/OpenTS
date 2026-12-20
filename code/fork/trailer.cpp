@@ -140,6 +140,19 @@ bool Is_Trailer(UnitClass const * unit)
 }
 
 
+/// <summary>
+/// Is this a pulled trailer running under a cliff, inside a tunnel? The game does not draw a vehicle in a
+/// tunnel, so such a trailer is not drawn either.
+/// </summary>
+bool Is_Trailer_In_Tunnel(UnitClass const * unit)
+{
+	if (unit == nullptr || !unit->Is_Pulled_Trailer() || unit->IsOnBridge || unit->IsInLimbo) {
+		return(false);
+	}
+	return(Map.Get_Height_GL(unit->PositionCoord) > unit->PositionCoord.Z + LEVEL_LEPTON_H);
+}
+
+
 bool Is_Trailer_Type(UnitTypeClass const * type)
 {
 	return(Type_Data(type).IsTrailer);
@@ -872,7 +885,7 @@ int UnitClass::Do_MISSION_HITCH(void)
 /// Pulls the trailers behind this vehicle like semitrailers on their couplings.
 /// Each trailer rests its kingpin on the hitch of the vehicle in front and swings in behind it
 /// as that vehicle drives, so it cuts corners and does not move while that vehicle turns in place.
-/// Call it only for the vehicle at the head of the line.
+/// Call it only for the vehicle at the head of the line, also while that vehicle travels through a tunnel.
 /// </summary>
 void UnitClass::Drag_Trailers(void)
 {
@@ -949,8 +962,11 @@ void UnitClass::Drag_Trailers(void)
 				} else {
 					spot = Move_Coord(hitch, trailer->PrimaryFacing.Current().Right_180(), trailer_data.Gap);
 				}
+				// Ground more than one level above the hitch within one coupling is the cliff over a tunnel,
+				// so a trailer there runs on at the hitch's height.
 				if (!lead->IsOnBridge) {
-					spot.Z = Map.Get_Height_GL(spot);
+					int const ground = Map.Get_Height_GL(spot);
+					spot.Z = ground > hitch.Z + LEVEL_LEPTON_H ? hitch.Z : ground;
 				}
 
 				if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
