@@ -291,7 +291,10 @@ void Footprint_AI(UnitClass * unit)
 	if (found != Held_By_Unit().end() && found->second == cells) {
 		for (Cell const & cell : cells) {
 			auto held = Held_Cells().find(Cell_Key(cell));
-			if (held != Held_Cells().end() && held->second.Owner == unit) {
+			if (held == Held_Cells().end()) {
+				// A cell another vehicle held when this one arrived is taken once that vehicle lets it go.
+				Held_Cells()[Cell_Key(cell)] = HeldCell{unit, moving};
+			} else if (held->second.Owner == unit) {
 				held->second.IsOwnerMoving = moving;
 			}
 		}

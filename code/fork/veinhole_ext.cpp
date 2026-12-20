@@ -1292,10 +1292,13 @@ bool Veinhole_May_Grow_Under(Cell const & cell)
 
 
 // Cells of the playable map where veins could lie, counted again now and then as the map is the same all game.
+// Frame of the last count of land cells; negative makes the next call count again.
+static int LandCounted = -1;
+
 static int Land_Cells(void)
 {
 	static int count = 0;
-	static int counted = -1;
+	int & counted = LandCounted;
 	if (counted < 0 || Frame < counted || Frame - counted > TICKS_PER_MINUTE) {
 		count = 0;
 		Map.Reset_Iterator();
@@ -7914,6 +7917,7 @@ void Veinhole_Clear_Scenario(void)
 	Crate_Drops().clear();
 	Crate_Drop_Frames().clear();
 	Super_Bullets().clear();
+	LandCounted = -1;
 	Store_Warned() = -100000;
 	TestHold = false;
 }
