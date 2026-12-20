@@ -142,6 +142,8 @@
 #include "ramp.hh"
 #include "tube.hh"
 
+#include "fork/tunnel_access.h"
+
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -5174,7 +5176,7 @@ bool CellClass::Is_Near_Tunnel_ES(void) const
 /// </summary>
 bool CellClass::Can_Enter_Tunnel(FootClass const * foot) const
 {
-	return(true);
+	return(Tunnel_Access_Allows(*this, foot));
 }
 
 

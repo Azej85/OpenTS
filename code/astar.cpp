@@ -31,6 +31,7 @@
 #include "unittype.h"
 #include "vector.h"
 #include "fork/veinhole_ext.h"
+#include "fork/tunnel_access.h"
 
 #include "tube.hh"
 
@@ -430,6 +431,9 @@ PathStruct * AStarClass::Find_Path_Regular(Cell const & from, Cell const & to, F
 			MoveType move = foot->Can_Enter_Cell(neighbor_cell, face, CurrentCellHeight, *working_from, UseLocomotorEnterCheck);
 			if (is_train && move < MOVE_NO) {
 				move = MOVE_OK;
+			}
+			if (face == TUNNEL && !(*working_from)->Can_Enter_Tunnel(foot)) {
+				move = MOVE_NO;
 			}
 
 			float movement_cost;
@@ -1765,6 +1769,7 @@ PathStruct * AStarClass::Find_Path(Cell const & from, Cell const & to, FootClass
 	for (i = 0; i < ARRAY_SIZE(HierBannedEdges); i++) {
 		HierBannedEdges[i].clear();
 	}
+	Tunnel_Access_Ban_Closed_Links(foot, [this](int subzone1, int subzone2, int level) { Ban_Subzone_Edge(subzone1, subzone2, level); });
 
 	Avoidance = avoidance;
 

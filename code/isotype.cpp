@@ -49,6 +49,8 @@
 #include "vector.h"
 #include "zbuffer.h"
 
+#include "fork/tunnel_access.h"
+
 #include <algorithm>
 #include <limits>
 #include <vector>
@@ -963,6 +965,7 @@ void IsometricTileTypeClass::Read_Control_File(TheaterType theater, bool from_cc
 		}
 
 		bool has_section = ini.Is_Present(set_name);
+		Tunnel_Access_Read_Set(ini, section, heapid, tiles_in_set);
 
 		for (i = 0; i < tiles_in_set; i++) {
 			int tile_count = 0;
