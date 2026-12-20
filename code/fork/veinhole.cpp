@@ -222,6 +222,9 @@ struct VeinholeGeneral
 	// Bails a monster sucks from the store of an entwined silo or refinery at every bite.
 	int SiloBite = 4;
 
+	// Credits a monster sucks from an entwined building with Ext.VeinholeFuel= (a spent fuel pool) at every bite.
+	int FuelBite = 100;
+
 	// Percent of the land of the map one monster's veins may cover at most, however much it eats; 0 sets no share.
 	int MaxShare = 25;
 
@@ -458,8 +461,9 @@ struct EntwineData
 
 static SideTable<EntwineData> & Entwined(void)
 {
-	static SideTable<EntwineData> table;
-	return(table);
+	// Kept for the whole run: objects destroyed while the program exits still remove themselves from it.
+	static SideTable<EntwineData> * table = new SideTable<EntwineData>;
+	return(*table);
 }
 
 
@@ -534,8 +538,52 @@ static VeinholeLevelRules const & Rules_For(int level)
 /// <summary>
 /// Reads the Ext.Veinhole keys of [General]. A key the INI omits keeps the value an earlier INI gave.
 /// </summary>
+// Building types that hold food other than Tiberium, by name: Ext.VeinholeFuel= gives the credits stored. A monster
+// whose veins entwine such a building sucks it like a silo; its corridor shows the radiation ramp.
+static std::map<std::string, int> & Fuel_Types(void)
+{
+	static std::map<std::string, int> table;
+	return(table);
+}
+
+
+// Credits left in one fuel building; -1 until the monster first bites it. Not saved.
+struct FuelData
+{
+	int Left = -1;
+};
+
+
+static SideTable<FuelData> & Fuel_Left(void)
+{
+	// Kept for the whole run: objects destroyed while the program exits still remove themselves from it.
+	static SideTable<FuelData> * table = new SideTable<FuelData>;
+	return(*table);
+}
+
+
+// The Silos entry of a fuel building carries this in place of a Tiberium type.
+static int const FUEL_FOOD = 1000;
+
+
+static void Read_Fuel_Types(CCINIClass const & ini)
+{
+	int const count = ini.Entry_Count("BuildingTypes");
+	for (int index = 0; index < count; index++) {
+		std::string const name = ini.Get_String("BuildingTypes", ini.Get_Entry("BuildingTypes", index));
+		if (!name.empty() && ini.Is_Present(name.c_str(), FORK_INI_KEY("VeinholeFuel"))) {
+			Fuel_Types()[name] = std::max(0, ini.Get_Int(name.c_str(), FORK_INI_KEY("VeinholeFuel"), 0));
+		}
+	}
+}
+
+
 void Veinhole_Read_General(CCINIClass const & ini)
 {
+	if (&ini == RuleINI) {
+		Fuel_Types().clear();
+	}
+	Read_Fuel_Types(ini);
 	if (&ini == RuleINI) {
 		General = VeinholeGeneral{};
 		General.Levels[LEVEL_COUNT - 1].MakesRed = true;
@@ -800,6 +848,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	General.FeedRate = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeFeedRate"), General.FeedRate));
 	General.FoodPerVein = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeFoodPerVein"), General.FoodPerVein));
 	General.SiloBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeSiloBite"), General.SiloBite));
+	General.FuelBite = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeFuelBite"), General.FuelBite));
 	General.MaxShare = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeMaxShare"), General.MaxShare), 0, 100);
 	General.SonicCrushTiberium = ini.Get_Bool("General", FORK_INI_KEY("SonicCrushTiberium"), General.SonicCrushTiberium);
 	General.OpenMouthDamage = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeOpenMouthDamage"), General.OpenMouthDamage), 0, 1000);
@@ -4710,6 +4759,53 @@ static void Dirty_Feeding(void)
 }
 
 
+// A monster whose veins entwine a fuel building (Ext.VeinholeFuel=) sucks its store the way it sucks a silo.
+static void Feed_On_Fuel(BuildingClass * building, int full)
+{
+	auto const type = Fuel_Types().find(std::string((char const *)building->Class->IniName));
+	if (type == Fuel_Types().end() || General.FuelBite <= 0) {
+		return;
+	}
+	EntwineData const * entwine = Entwined().Find(building);
+	if (entwine == nullptr || entwine->Progress < full) {
+		return;
+	}
+	FuelData & fuel = Fuel_Left().Fetch(building);
+	if (fuel.Left < 0) {
+		fuel.Left = type->second;
+	}
+	if (fuel.Left <= 0) {
+		return;
+	}
+	VeinholeMonsterClass * owner = nullptr;
+	Cell const origin = building->Get_Cell();
+	for (Cell const * list = building->Class->Occupy_List(); *list != REFRESH_EOL && owner == nullptr; list++) {
+		if (Is_Entwining_Vein(origin + *list)) {
+			owner = VeinholeMonsterClass::Get_Vein_Owner_At(origin + *list);
+		}
+	}
+	if (owner == nullptr || owner->IsDead || Is_Closed(owner)) {
+		return;
+	}
+	VeinholeData & data = Monsters().Fetch(owner);
+	bool const sucks = Rules_For(data.Level).EatsTiberium;
+	if (sucks) {
+		Coord const center = building->Center_Coord();
+		data.Silos.push_back({int(center.X * 16 / CELL_LEPTON_W), int(center.Y * 16 / CELL_LEPTON_H), FUEL_FOOD});
+	}
+	if (Frame % General.FeedRate >= ENTWINE_STEP) {
+		return;
+	}
+	int const value = std::min(General.FuelBite, fuel.Left);
+	fuel.Left -= value;
+	if (sucks) {
+		data.Food += value;
+	}
+	data.Grown += value;
+	DebugString("VEINHOLE %d,%d %s %d of the fuel of %s, %d left\n", owner->CellID.X, owner->CellID.Y, sucks ? "ate" : "rotted", value, (char const *)building->Class->IniName, fuel.Left);
+}
+
+
 // A monster whose veins hold a silo or refinery sucks the Tiberium stored in it, which feeds it as a field would.
 static void Feed_On_Store(BuildingClass * building, int full)
 {
@@ -4791,6 +4887,7 @@ void Veinhole_Update_Buildings(void)
 			continue;
 		}
 		Feed_On_Store(building, full);
+		Feed_On_Fuel(building, full);
 		int total = 0;
 		int covered = 0;
 		Cell const origin = building->Get_Cell();
@@ -5047,6 +5144,7 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 {
 	Egg_Object_Gone(object);
 	Entwined().Remove(object);
+	Fuel_Left().Remove(object);
 	Monsters().For_Each([object](AbstractClass *, VeinholeData & data) {
 		for (VeinholeGrab & grab : data.Grabs) {
 			if (grab.Victim == object) {
@@ -6175,18 +6273,26 @@ static bool Is_Vein_Orange(RGBClass const & rgb, bool mouth)
 
 
 // Pale ramp of a Tiberium's color for the fed veins, from light to dark, as in the approved mock-up.
-static RGBClass Feed_Ramp(ColorScheme const * scheme, int index)
+static int Ramp_Family(ColorScheme const * scheme)
 {
 	if (scheme == nullptr) {
 		scheme = Fetch_Scheme_By_Name("DarkRed", NUM_INTENSITY_LEVELS);
 	}
-	static int const ramps[3][2][3] = {
+	char const * name = scheme != nullptr && scheme->Name != nullptr ? scheme->Name : "Red";
+	return(strstr(name, "Blue") != nullptr ? 1 : (strstr(name, "Red") != nullptr || strstr(name, "Burgandy") != nullptr) ? 2 : 0);
+}
+
+
+// Ramp of one family: 0 green, 1 blue, 2 red Tiberium, 3 radiation of a fuel store.
+static RGBClass Feed_Ramp_Of(int family, int index)
+{
+	static int const ramps[4][2][3] = {
 		{{190, 255, 150}, {6, 40, 6}},
 		{{170, 225, 255}, {4, 18, 60}},
 		{{255, 70, 50}, {45, 0, 0}},
+		{{245, 255, 120}, {40, 46, 2}},
 	};
-	char const * name = scheme->Name != nullptr ? scheme->Name : "";
-	int const family = strstr(name, "Blue") != nullptr ? 1 : (strstr(name, "Red") != nullptr || strstr(name, "Burgandy") != nullptr) ? 2 : 0;
+	family = std::clamp(family, 0, 3);
 	int const step = std::clamp(index - 16, 0, 15);
 	int rgb[3];
 	for (int k = 0; k < 3; k++) {
@@ -6196,12 +6302,18 @@ static RGBClass Feed_Ramp(ColorScheme const * scheme, int index)
 }
 
 
+static RGBClass Feed_Ramp(ColorScheme const * scheme, int index)
+{
+	return(Feed_Ramp_Of(Ramp_Family(scheme), index));
+}
+
+
 // Recolors the veins along the way from the field a monster eats to its mouth. Only the existing veins change
 // color, in chosen pieces that are denser along the middle of the way, using the pale ramp of the Tiberium's color
 // with the brightness of the vein kept. A brighter wave flows from the field to the mouth.
 static void Draw_Corridor(Rect const & cliprect, VeinholeMonsterClass const * monster, Point2D const & field, int type, double strength, double width)
 {
-	ColorScheme const * scheme = ColorSchemes[Tiberiums[type]->Color];
+	int const family = type == FUEL_FOOD ? 3 : Ramp_Family(ColorSchemes[Tiberiums[type]->Color]);
 	Point2D mouth;
 	if (!TacticalMap->Coord_To_Pixel(monster->Center_Coord(), mouth)) {
 		return;
@@ -6261,12 +6373,12 @@ static void Draw_Corridor(Rect const & cliprect, VeinholeMonsterClass const * mo
 					// The game draws the veins darker than the art palette, so the shade is lifted to match the crystals.
 					int index = 16 + int(std::lround((1 - std::min(255.0, shade * 1.6) / 255) * 15));
 					index = std::clamp(index - (bright ? 2 : 0), 16, 29);
-					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(scheme, index));
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp_Of(family, index));
 				}
 			} else if (rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() < 200 && rgb.Get_Red() + rgb.Get_Green() + rgb.Get_Blue() > 0) {
 				// A faint glow under the veins: rare dark sparks of the Tiberium's color.
 				if (Hash_Fraction(3, hx, hy, Frame / 8) < 0.05 * middle) {
-					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp(scheme, bright ? 26 : 28));
+					row[x] = (unsigned short)DSurface::Build_Hicolor_Pixel(Feed_Ramp_Of(family, bright ? 26 : 28));
 				}
 			}
 		}
@@ -6293,7 +6405,7 @@ static void Draw_Feeding(Rect const & cliprect, VeinholeMonsterClass const * mon
 	for (std::array<int, 3> const & field : all) {
 		Cell const cell(short(field[0] / 16), short(field[1] / 16));
 		Point2D pixel;
-		if (field[2] < 0 || field[2] >= Tiberiums.Count() || !TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), pixel)) {
+		if ((field[2] != FUEL_FOOD && (field[2] < 0 || field[2] >= Tiberiums.Count())) || !TacticalMap->Coord_To_Pixel(Coord(cell, Map.Get_Height_GL(Coord(cell, 0))), pixel)) {
 			continue;
 		}
 		// The middle may fall between cells, so the pixel is moved by the fraction left over.
