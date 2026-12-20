@@ -5515,6 +5515,7 @@ int BuildingClass::Do_MISSION_DECONSTRUCTION(void)
 					*/
 					House->Refund_Money(Refund_Amount(), INCOME_SOLD_BUILDING);
 					//House->Stole(-Refund_Amount());
+					Barracks_Release_All(this);
 					Limbo();
 
 					StorageClass *storage = &Storage;

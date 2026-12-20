@@ -725,6 +725,15 @@ bool Choose_Site(DropFlight & flight, Cell const & cell, int speed)
 }
 
 
+// Gives the new form the health ratio, experience and group number of the form it replaces.
+void Carry_Over(TechnoClass * to, TechnoClass const * from)
+{
+	to->Strength = std::max(1, (int)(from->HealthRatio * to->TClass->MaxStrength));
+	to->Veterancy.Set_Experience(from->Veterancy.Get_Experience());
+	to->Group = from->Group;
+}
+
+
 // Turns a landed carrier into the standing vehicle its flight names, with any passengers still aboard, and deletes
 // the carrier. Returns false, changing nothing, when the vehicle cannot be made or placed.
 bool Become_Standing(AircraftClass * aircraft, DropFlight const & flight)
@@ -745,6 +754,7 @@ bool Become_Standing(AircraftClass * aircraft, DropFlight const & flight)
 		unit->Delete_Me();
 		return(false);
 	}
+	Carry_Over(unit, aircraft);
 	FootClass * passenger = nullptr;
 	while ((passenger = aircraft->Cargo.Detach_Object()) != nullptr) {
 		unit->Cargo.Attach(passenger);
@@ -1361,8 +1371,12 @@ bool Orbital_Drop_AI(AircraftClass * aircraft)
 			}
 			Raise_Dust(aircraft, *flight);
 			if (flight->Timer >= GROUND_FRAMES) {
-				if (flight->Stay >= 0 && (flight->From != FROM_TRANSFER || flight->Arrived) && Become_Standing(aircraft, *flight)) {
-					return(true);
+				if (flight->Stay >= 0 && (flight->From != FROM_TRANSFER || flight->Arrived)) {
+					if (Become_Standing(aircraft, *flight)) {
+						return(true);
+					}
+					// A carrier that cannot stand yet waits on the ground with its passengers and tries again.
+					break;
 				}
 				flight->Phase = PHASE_RISE;
 				flight->Timer = 0;
@@ -1667,6 +1681,7 @@ bool Take_Off(UnitClass * unit, StandTypeData const & stand, Cell const & dest)
 	aircraft->Assign_Destination(nullptr);
 	aircraft->Assign_Mission(MISSION_GUARD);
 	aircraft->Commence();
+	Carry_Over(aircraft, unit);
 	FootClass * passenger = nullptr;
 	while ((passenger = unit->Cargo.Detach_Object()) != nullptr) {
 		aircraft->Cargo.Attach(passenger);

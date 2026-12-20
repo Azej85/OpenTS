@@ -352,7 +352,7 @@ void Repair_Pads_AI(BuildingClass * bay)
 	for (int pad = 0; pad < data->PadCount; pad++) {
 		UnitClass * unit = Pad_Unit(bay, *data, pad);
 		bool const damaged = unit != NULL && unit->Strength < (int)unit->Class->MaxStrength;
-		if (unit == NULL || !damaged || bay->House->Available_Money() >= unit->Class->Repair_Cost()) {
+		if (unit == NULL || !damaged || unit->House->Available_Money() >= unit->Class->Repair_Cost()) {
 			state.NoCash[pad] = false;
 		}
 		bool const busy = damaged && bay->IsOn && !state.NoCash[pad];

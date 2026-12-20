@@ -596,9 +596,12 @@ namespace
 				}
 			} else if (ok && what == "sell") {
 				BuildingClass * building = dynamic_cast<BuildingClass *>(first);
-				ok = building != NULL;
-				if (ok) {
+				FootClass * foot = dynamic_cast<FootClass *>(first);
+				ok = building != NULL || foot != NULL;
+				if (building != NULL) {
 					building->Sell_Back();
+				} else if (foot != NULL) {
+					foot->Sell_Back();
 				}
 			} else if (ok && what == "repair") {
 				BuildingClass * building = dynamic_cast<BuildingClass *>(first);
@@ -627,6 +630,10 @@ namespace
 /// </summary>
 void Fork_Test_Frame(int frame)
 {
+	// Test orders never run in a game with other players.
+	if (Session.Type != GAME_NORMAL && Session.Type != GAME_SKIRMISH) {
+		return;
+	}
 	if (LoadedFor != Scen->ScenarioName) {
 		Load_Orders();
 	}

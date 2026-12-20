@@ -5538,6 +5538,25 @@ static bool Egg_Field_At(Cell const & center, VeinholeMonsterClass const * mothe
 }
 
 
+// Clears what grows on a cell the egg takes: the overlay, a vein waiting under crystals and red growth. A solid
+// vein leaves its monster's count.
+static void Clear_Egg_Cell(Cell const & cell)
+{
+	CellClass & cellptr = Map[cell];
+	if (cellptr.Overlay == OVERLAY_VEINS && cellptr.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+		VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
+		if (owner != nullptr && owner->VeinCount > 0) {
+			owner->VeinCount--;
+		}
+	}
+	cellptr.Overlay = OVERLAY_NONE;
+	cellptr.OverlayData = 0;
+	Under().erase(Pack_Cell(cell));
+	Red_Progress().erase(Pack_Cell(cell));
+	cellptr.Recalc_Attributes();
+}
+
+
 static bool Lay_Egg(VeinholeMonsterClass * mother, Cell const & cell)
 {
 	StructType const kind = BuildingTypeClass::From_Name(General.EggTypeName.c_str());
@@ -5550,10 +5569,7 @@ static bool Lay_Egg(VeinholeMonsterClass * mother, Cell const & cell)
 		return(false);
 	}
 	// The egg takes the crystal of its own cell first.
-	CellClass & cellptr = Map[cell];
-	cellptr.Overlay = OVERLAY_NONE;
-	cellptr.OverlayData = 0;
-	cellptr.Recalc_Attributes();
+	Clear_Egg_Cell(cell);
 	Dirty_Cell(cell);
 	if (!object->Unlimbo(cell)) {
 		delete object;
@@ -5714,12 +5730,9 @@ static void Hatch_Egg(VeinholeEgg & egg)
 	for (int dy = -1; dy <= 1; dy++) {
 		for (int dx = -1; dx <= 1; dx++) {
 			Cell const field(short(cell.X + dx), short(cell.Y + dy));
-			CellClass & cellptr = Map[field];
-			cellptr.Overlay = OVERLAY_NONE;
-			cellptr.OverlayData = 0;
-			Under().erase(Pack_Cell(field));
-			Red_Progress().erase(Pack_Cell(field));
-			cellptr.Recalc_Attributes();
+			if (Map.In_Radar(field)) {
+				Clear_Egg_Cell(field);
+			}
 		}
 	}
 	ScenarioInit++;
@@ -5774,7 +5787,8 @@ static void Update_Eggs(void)
 			egg.Hatch = Frame;
 			DebugString("VEINHOLE f=%d egg at %d,%d hatches, %d cells eaten\n", Frame, center.X, center.Y, egg.Eaten);
 		}
-		if (egg.Hatch >= 0 && Frame - egg.Hatch >= HATCH_FRAMES) {
+		// Something that walked onto the field while the egg cracked holds the monster back until it leaves.
+		if (egg.Hatch >= 0 && Frame - egg.Hatch >= HATCH_FRAMES && Egg_Field_Clear(center)) {
 			VeinholeEgg hatched = egg;
 			Eggs().erase(Eggs().begin() + index);
 			Hatch_Egg(hatched);

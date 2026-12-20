@@ -496,6 +496,7 @@ void UnitClass::AI(void)
 	}
 
 	if (CurrentTube >= TUBE_FIRST) {
+		Footprint_Release_Area(this);
 		Tunnel_AI();
 		if (IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
 			Drag_Trailers();
@@ -537,6 +538,7 @@ void UnitClass::AI(void)
 		PositionCoord = PositionCoord - Coord(0, 0, 5);
 
 		if (HeightAGL < -400) {
+			Trailer_Leave_Line(this);
 			Delete_Me();
 			return;
 		}
@@ -564,6 +566,7 @@ void UnitClass::AI(void)
 
 		if (HeightAGL < -400) {
 			Record_The_Kill(NULL);
+			Trailer_Leave_Line(this);
 			Delete_Me();
 			return;
 		}
@@ -759,6 +762,7 @@ bool UnitClass::Edge_Of_World_AI(void)
 	if (Mission == MISSION_GUARD && !Map.In_Radar(Get_Coord()) && IsLocked) {
 		if (Team != NULL) Team->IsLeaveMap = true;
 		Stun();
+		Trailer_Leave_Line(this);
 		Delete_Me();
 		return(true);
 	}
@@ -2222,6 +2226,7 @@ bool UnitClass::Try_To_Deploy(void)
 						Tag = NULL;
 					}
 
+					Trailer_Leave_Line(this);
 					Delete_Me();
 					return(true);
 				} else {
@@ -6391,6 +6396,7 @@ void UnitClass::Scatter(Coord const & threat, bool forced, bool nokidding)
 bool UnitClass::Limbo(void)
 {
 	if (BASECLASS::Limbo()) {
+		Footprint_Release_Area(this);
 		if (Flagged != HOUSE_NONE) {
 			Houses[Flagged]->Flag_Attach(Get_Cell());
 			Flagged = HOUSE_NONE;
@@ -6607,7 +6613,8 @@ void UnitClass::Compute_CRC(CRCEngine & crc) const
 void UnitClass::Detach(AbstractClass const * target, bool all)
 {
 	BASECLASS::Detach(target, all);
-	if (FollowingMe == target) {
+	// A trailer that only cloaks stays coupled.
+	if (FollowingMe == target && (all || !Is_Trailer(FollowingMe))) {
 		FollowingMe = NULL;
 	}
 	if (QueuedDock == target) {

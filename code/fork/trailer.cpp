@@ -286,6 +286,47 @@ static UnitClass * Puller_Of(UnitClass const * unit)
 }
 
 
+/// <summary>
+/// Takes a vehicle that is about to be removed without being destroyed (sold, sunk, deployed, gone off the map)
+/// out of its line. The first trailer it pulled stands free and can be coupled again; a trailer that was still
+/// waiting to appear is removed with it. A train that pulls no trailer keeps the engine's own handling.
+/// </summary>
+void Trailer_Leave_Line(UnitClass * unit)
+{
+	if (unit->IsFollowing) {
+		UnitClass * const puller = Puller_Of(unit);
+		if (puller != NULL && (Is_Trailer(unit) || Is_Trailer(puller))) {
+			puller->FollowingMe = NULL;
+			unit->IsFollowing = false;
+		}
+	}
+	UnitClass * trailer = unit->FollowingMe;
+	if (trailer == NULL || !Is_Trailer(trailer)) {
+		return;
+	}
+	unit->FollowingMe = NULL;
+	if (!trailer->IsInLimbo) {
+		trailer->IsFollowing = false;
+		Clear_Trailer_Gap(trailer);
+	}
+	for (int guard = 0; trailer != NULL && guard < Units.Count(); guard++) {
+		UnitClass * const next = trailer->FollowingMe != trailer ? trailer->FollowingMe : NULL;
+		if (!Is_Trailer(trailer)) {
+			break;
+		}
+		if (trailer->IsInLimbo) {
+			trailer->IsFollowing = false;
+			trailer->FollowingMe = NULL;
+			trailer->Delete_Me();
+		} else {
+			trailer->Path[0] = FACING_NONE;
+			trailer->Assign_Destination(NULL);
+		}
+		trailer = next;
+	}
+}
+
+
 static bool Has_Plain_Voxel_Body(UnitClass const * unit)
 {
 	UnitTypeClass const * type = unit->Class;

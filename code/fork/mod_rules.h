@@ -18,4 +18,5 @@
  * types the mod rules add can take their imagery from it.
  */
 
+void Mod_Art_Apply(void);
 void Mod_Rules_Apply(void);

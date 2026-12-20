@@ -590,7 +590,17 @@ int Prisoners_Held(UnitClass const * unit)
 void Prisoners_Object_Destroyed(AbstractClass const * object)
 {
 	Types().Remove(object);
+
+	// Prisoners still held when their vehicle leaves the game leave it too, so none stays hidden and counted.
+	PrisonerState const * found = States().Find(object);
+	if (found == nullptr) {
+		return;
+	}
+	PrisonerState const state = *found;
 	States().Remove(object);
+	for (int index = 0; index < state.Count; index++) {
+		delete state.Prisoners[index];
+	}
 }
 
 

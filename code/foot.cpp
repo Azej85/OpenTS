@@ -103,6 +103,7 @@
 #include "convert.h"
 #include "ddist.h"
 #include "fork/repair_bay.h"
+#include "fork/prisoners.h"
 #include "fork/trailer.h"
 #include "fork/veinhole_ext.h"
 #include "goptions.h"
@@ -2822,6 +2823,10 @@ void FootClass::Sell_Back()
 		Sound_Effect(Rule->SellSound);
 	}
 	House->Refund_Money(Refund_Amount(), INCOME_SOLD_UNIT);
+	if (RTTI == RTTI_UNIT) {
+		Trailer_Leave_Line((UnitClass *)this);
+		Prisoners_Release((UnitClass *)this, nullptr);
+	}
 	Stun();
 	Limbo();
 	Delete_Me();

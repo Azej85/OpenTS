@@ -168,7 +168,7 @@ static HouseClass * Wreck_House(void)
 /// </summary>
 void Leave_Wreck(UnitClass const * unit, WarheadTypeClass const * warhead)
 {
-	if (unit == nullptr || unit->Class->IsTrain || Is_Trailer_Type(unit->Class) || Is_Wreck(unit) || unit->IsInLimbo) {
+	if (unit == nullptr || unit->Class->IsTrain || unit->Class->IsNonVehicle || Is_Trailer_Type(unit->Class) || Is_Wreck(unit) || unit->IsInLimbo) {
 		return;
 	}
 	if (warhead != nullptr && warhead == Rule->FirestormWarhead) {
@@ -193,6 +193,7 @@ void Leave_Wreck(UnitClass const * unit, WarheadTypeClass const * warhead)
 	wreck->Strength = std::max(1, (int)unit->Class->MaxStrength * WreckGeneral.Strength / 100);
 	Wrecks().Fetch(wreck).Expires = Frame + WreckGeneral.Lifetime * TICKS_PER_MINUTE;
 
+	wreck->IsOnBridge = unit->IsOnBridge;
 	ScenarioInit++;
 	bool const placed = wreck->Unlimbo(unit->PositionCoord, unit->PrimaryFacing.Current().As_Dir256());
 	ScenarioInit--;
@@ -244,6 +245,13 @@ void Wreck_AI(UnitClass * unit)
 	if (!unit->IsFollowing) {
 		if (Frame >= data->Expires) {
 			unit->Delete_Me();
+			return;
+		}
+		// Removing the destroyed vehicle can clear the cell the wreck stands on, so the wreck marks it again.
+		CellClass const & cell = Map[unit->Get_Coord()];
+		if (!(unit->IsOnBridge ? cell.BridgeFlag.Occupy.Vehicle : cell.Flag.Occupy.Vehicle)) {
+			unit->Mark(MARK_UP);
+			unit->Mark(MARK_DOWN);
 		}
 		return;
 	}

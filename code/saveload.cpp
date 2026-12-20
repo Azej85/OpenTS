@@ -77,6 +77,7 @@
 #include "factory.h"
 #include "fog.h"
 #include "fork/fork.h"
+#include "fork/mod_rules.h"
 #include "gamedirs.h"
 #include "globals.h"
 #include "goptions.h"
@@ -778,6 +779,7 @@ static bool Get_All(SaveStreamClass & stream, bool save_net)
 			ArtINI.Load(artfs, false);
 		}
 	}
+	Mod_Art_Apply();
 
 	Rule->Load(stream);
 

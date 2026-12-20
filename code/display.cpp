@@ -3666,10 +3666,6 @@ char const * DisplayClass::Help_Text(int id)
 		return(Fetch_String(TXT_SHADOW));
 	}
 
-	if (char const * hint = Hint_Text(object)) {
-		return(hint);
-	}
-
 	TechnoClass * techno = Dynamic_Cast<TechnoClass *>(object);
 	if (techno != NULL && !techno->IsOwnedByPlayer) {
 		if (techno->Cloak == CLOAKED && !techno->Is_Sensed_By_Player()) {
@@ -3678,6 +3674,10 @@ char const * DisplayClass::Help_Text(int id)
 		if (techno->TClass->IsInvisible) {
 			return(NULL);
 		}
+	}
+
+	if (char const * hint = Hint_Text(object)) {
+		return(hint);
 	}
 
 	/*

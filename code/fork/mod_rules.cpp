@@ -22,10 +22,10 @@
 
 
 /// <summary>
-/// Lays the mod art file over the art, then the mod rules file over the rules. A named file that is missing or
-/// unreadable is reported in the debug log and leaves the art or the rules unchanged.
+/// Lays the mod art file over the art. A named file that is missing or unreadable is reported in the debug log
+/// and leaves the art unchanged.
 /// </summary>
-void Mod_Rules_Apply(void)
+void Mod_Art_Apply(void)
 {
 	std::string const & art_name = DeploymentConfig.ModArtFile;
 	if (!art_name.empty()) {
@@ -34,7 +34,16 @@ void Mod_Rules_Apply(void)
 			DebugString("Mod art file %s could not be read\n", art_name.c_str());
 		}
 	}
+}
 
+
+/// <summary>
+/// Lays the mod art file over the art, then the mod rules file over the rules. A named rules file that is missing
+/// or unreadable is reported in the debug log and leaves the rules unchanged.
+/// </summary>
+void Mod_Rules_Apply(void)
+{
+	Mod_Art_Apply();
 	std::string const & name = DeploymentConfig.ModRulesFile;
 	if (name.empty()) {
 		return;

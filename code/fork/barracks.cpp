@@ -489,7 +489,20 @@ void Barracks_Object_Destroyed(AbstractClass const * object)
 {
 	Types().Remove(object);
 	Convertibles().Remove(object);
+
+	// Soldiers still held when the barracks leaves the game leave it too, so none stays hidden and counted.
+	BarracksState const * found = States().Find(object);
+	if (found == nullptr) {
+		return;
+	}
+	BarracksState const state = *found;
 	States().Remove(object);
+	for (int index = 0; index < state.PrisonerCount; index++) {
+		delete state.Prisoners[index];
+	}
+	for (int index = 0; index < state.WaitingCount; index++) {
+		delete state.Waiting[index];
+	}
 }
 
 
