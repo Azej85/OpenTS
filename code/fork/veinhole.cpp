@@ -547,7 +547,7 @@ static std::map<std::string, int> & Fuel_Types(void)
 }
 
 
-// Credits left in one fuel building; -1 until the monster first bites it. Not saved.
+// Credits left in one fuel building; -1 until the monster first bites it. Saved with the game.
 struct FuelData
 {
 	int Left = -1;
@@ -7510,6 +7510,9 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		stream.Serialize(egg.Alarm);
 		stream.Serialize(egg.Hatch);
 	}
+	Fuel_Left().Serialize(stream, [](SaveStreamClass & s, FuelData & data) {
+		s.Serialize(data.Left);
+	});
 }
 
 
@@ -7517,6 +7520,7 @@ void Veinhole_Post_Load(void)
 {
 	Entwined().Reindex();
 	Monsters().Reindex();
+	Fuel_Left().Reindex();
 	for (VeinholeLevelRules & level : General.Levels) {
 		TerrainType const type = level.TypeName.empty() ? TERRAIN_NONE : TerrainTypeClass::From_Name(level.TypeName.c_str());
 		level.Type = type != TERRAIN_NONE ? TerrainTypes[type] : nullptr;
