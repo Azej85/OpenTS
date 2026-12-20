@@ -50,6 +50,9 @@ class VeinholeMonsterClass;
  */
 
 void Veinhole_Read_General(CCINIClass const & ini);
+// [General] Ext.VeinholeExtension=yes turns the whole extension on; while it is off, every entry point below
+// leaves the original game unchanged. Default: off.
+bool Veinhole_Extension(void);
 void Veinhole_Read_Scenario(CCINIClass const & ini);
 void Veinhole_Init_Theater(TheaterType theater);
 

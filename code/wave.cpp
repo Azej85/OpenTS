@@ -315,7 +315,7 @@ void WaveClass::Sonic_Damage(Coord const & coord)
 		bool isbridge = (cptr->IsUnderBridge && StartCoord.Z >= LEVEL_LEPTON_H * (cptr->Height + BRIDGE_CELL_HEIGHT));
 
 		// The monster is no occupier of its cell, so the wave would pass through it unharmed.
-		VeinholeMonsterClass * monster = VeinholeMonsterClass::Get_Monster_At(cptr->CellID);
+		VeinholeMonsterClass * monster = Veinhole_Extension() ? VeinholeMonsterClass::Get_Monster_At(cptr->CellID) : NULL;
 		ObjectClass * obj = cptr->Cell_Occupier(isbridge);
 		while (obj != NULL) {
 			if (obj == monster) {

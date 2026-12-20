@@ -202,6 +202,7 @@ struct VeinholeGeneral
 	bool VeinsHurtOnlyHeavy = false;
 
 	// Veins may grow on cells next to Tiberium when set; the original keeps one bare cell between them.
+	bool Extension = false;
 	bool VeinsTouchTiberium = false;
 
 	// Veins grow on outer and inner slope corners and draw every slope from this image when set.
@@ -490,6 +491,9 @@ static bool Is_Monster_Part(BuildingClass const * building)
 
 void Veinhole_Building_Placed(BuildingClass * building)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (ScenarioInit || building == nullptr || building->Class->IsWall || building->Class->IsFirestormWall || building->Class->IsInvisibleInGame || Is_Monster_Part(building)) {
 		return;
 	}
@@ -931,6 +935,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	if (ini.Is_Present("General", FORK_INI_KEY("VeinholeBypassColor"))) {
 		General.BypassGreen = stricmp(ini.Get_String("General", FORK_INI_KEY("VeinholeBypassColor")).c_str(), "blue") != 0;
 	}
+	General.Extension = ini.Get_Bool("General", FORK_INI_KEY("VeinholeExtension"), General.Extension);
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
 	General.HarvesterSpill = ini.Get_Bool("General", FORK_INI_KEY("HarvesterSpill"), General.HarvesterSpill);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
@@ -969,6 +974,9 @@ static void const * DustShape = nullptr;
 
 void Veinhole_Init_Theater(TheaterType theater)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	char const * suffix = TheaterClass::As_Reference(theater).Suffix.c_str();
 	char name[64];
 	std::snprintf(name, sizeof(name), "VEINCRSH.%s", suffix);
@@ -1041,6 +1049,9 @@ static void Place_Monster(Cell const & cell)
 /// </summary>
 void Veinhole_Read_Scenario(CCINIClass const & ini)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	static char const * const SECTION = "Ext.Veinholes";
 	int const count = ini.Entry_Count(SECTION);
 	for (int index = 0; index < count; index++) {
@@ -1080,8 +1091,17 @@ void Veinhole_Read_Scenario(CCINIClass const & ini)
 }
 
 
+bool Veinhole_Extension(void)
+{
+	return(General.Extension);
+}
+
+
 int Veinhole_Level(VeinholeMonsterClass const * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(1);
+	}
 	VeinholeData const * data = Monsters().Find(monster);
 	return(data != nullptr ? data->Level : 1);
 }
@@ -1089,6 +1109,9 @@ int Veinhole_Level(VeinholeMonsterClass const * monster)
 
 void Veinhole_Set_Level(VeinholeMonsterClass * monster, int level)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	level = std::clamp(level, 1, LEVEL_COUNT);
 	int const old_max = Veinhole_Type(monster)->MaxStrength;
 	VeinholeData & data = Monsters().Fetch(monster);
@@ -1105,6 +1128,9 @@ void Veinhole_Set_Level(VeinholeMonsterClass * monster, int level)
 
 ObjectTypeClass const * Veinhole_Type(VeinholeMonsterClass const * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(Rule->VeinholeTypeClass);
+	}
 	TerrainTypeClass const * type = Rules_For(Veinhole_Level(monster)).Type;
 	return(type != nullptr ? type : Rule->VeinholeTypeClass);
 }
@@ -1112,6 +1138,9 @@ ObjectTypeClass const * Veinhole_Type(VeinholeMonsterClass const * monster)
 
 void const * Veinhole_Shape(VeinholeMonsterClass const * monster, void const * original)
 {
+	if (!Veinhole_Extension()) {
+		return(original);
+	}
 	void const * shape = Rules_For(Veinhole_Level(monster)).Shape;
 	return(shape != nullptr ? shape : original);
 }
@@ -1138,12 +1167,18 @@ static int Dying_Ticks(VeinholeMonsterClass const * monster)
 
 bool Veinhole_Death_Finished(VeinholeMonsterClass const * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(true);
+	}
 	return(Dying_Ticks(monster) < 0 || Dying_Ticks(monster) >= DEATH_END);
 }
 
 
 int Veinhole_Body_Frame(VeinholeMonsterClass const * monster, int frame)
 {
+	if (!Veinhole_Extension()) {
+		return(frame);
+	}
 	int const dying = Dying_Ticks(monster);
 	if (dying >= 0) {
 		static int const swell[] = {0, 7, 8};
@@ -1171,6 +1206,9 @@ static bool Is_Closed(VeinholeMonsterClass const * monster)
 
 bool Veinhole_Veins_Touch_Tiberium(void)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(General.VeinsTouchTiberium);
 }
 
@@ -1229,6 +1267,9 @@ static VeinholeMonsterClass * Under_Owner(int packed_owner)
 
 bool Veinhole_Vein_Under(CellClass const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (!Under().empty() && Under().count(Pack_Cell(cell.CellID)) != 0) {
 		return(true);
 	}
@@ -1239,6 +1280,9 @@ bool Veinhole_Vein_Under(CellClass const & cell)
 
 bool Veinhole_May_Grow_Under(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (!General.VeinsTouchTiberium || !Map.In_Local_Radar(cell)) {
 		return(false);
 	}
@@ -1287,6 +1331,9 @@ static int Vein_Limit(VeinholeMonsterClass const * monster)
 
 bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(monster->GrowthCount <= Rule->MaxVeinholeGrowth - 40 && monster->VeinCount <= Rule->MaxVeinholeGrowth - 100);
+	}
 	if (Is_Closed(monster)) {
 		return(false);
 	}
@@ -1301,6 +1348,9 @@ bool Veinhole_May_Grow(VeinholeMonsterClass const * monster)
 
 int Veinhole_Queue_Limit(VeinholeMonsterClass const * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(Rule->MaxVeinholeGrowth);
+	}
 	int const limit = Vein_Limit(monster);
 	// The queue also holds cells that never mature, so it needs room beyond the vein limit itself.
 	return(limit <= 0 ? Rule->MaxVeinholeGrowth : std::min(limit * 2, Rule->MaxVeinholeGrowth));
@@ -1379,6 +1429,9 @@ static int Absorb_Bite(VeinholeLevelRules const & rules, TechnoClass const * vic
 
 bool Veinhole_Provokes_At(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(true);
+	}
 	VeinholeMonsterClass const * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
 	if (owner == nullptr) {
 		owner = VeinholeMonsterClass::Get_Monster_At(cell);
@@ -1389,6 +1442,9 @@ bool Veinhole_Provokes_At(Cell const & cell)
 
 int Veinhole_Vein_Damage(Cell const & cell, TechnoClass const * victim, int original)
 {
+	if (!Veinhole_Extension()) {
+		return(original);
+	}
 	VeinholeMonsterClass const * closed_owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
 	if (closed_owner != nullptr && Is_Closed(closed_owner)) {
 		return(0);
@@ -1453,6 +1509,9 @@ static void Note_Tiberium_Near(VeinholeData & data, Cell const & center)
 
 bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (!General.VeinsTouchTiberium || monster == nullptr || monster->IsDead || !Map.In_Local_Radar(cell)) {
 		return(false);
 	}
@@ -1483,6 +1542,9 @@ bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell)
 
 void Veinhole_Vein_Matured(VeinholeMonsterClass * monster, Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	// With veins under Tiberium the monster feeds on the cells its veins have grown under.
 	if (General.VeinsTouchTiberium) {
 		return;
@@ -1763,6 +1825,9 @@ static void For_Each_On_Zone_Veins(VeinholeMonsterClass const * monster, Action 
 
 bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (Is_Closed(monster)) {
 		return(true);
 	}
@@ -1790,6 +1855,9 @@ bool Veinhole_Puff_Gas(VeinholeMonsterClass * monster)
 
 void Veinhole_Death_Gas(VeinholeMonsterClass * monster)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	VeinholeLevelRules const & rules = Rules_For(Veinhole_Level(monster));
 	int const span = rules.DeathGasRadius * 2 + 1;
 	for (int index = 0; index < rules.DeathGas; index++) {
@@ -2221,6 +2289,9 @@ static void Run_Grabs(VeinholeMonsterClass * monster)
 
 void Veinhole_AI(VeinholeMonsterClass * monster)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (monster->DesiredState == VeinholeMonsterClass::DYING || monster->CurrentState == VeinholeMonsterClass::DYING) {
 		VeinholeData * data = Monsters().Find(monster);
 		if (data != nullptr) {
@@ -2293,6 +2364,9 @@ void Veinhole_AI(VeinholeMonsterClass * monster)
 
 bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	bool in_zone = false;
 	VeinholeMonsterClass const * owner = Hunter_At(cell, in_zone);
 	if (owner == nullptr) {
@@ -2311,6 +2385,9 @@ bool Veinhole_Absorbs(Cell const & cell, TechnoClass const * victim)
 
 int Veinhole_Speed_Percent(FootClass const * foot)
 {
+	if (!Veinhole_Extension()) {
+		return(100);
+	}
 	if (foot == nullptr || foot->HeightAGL > 5) {
 		return(100);
 	}
@@ -2346,6 +2423,9 @@ int Veinhole_Speed_Percent(FootClass const * foot)
 
 void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (damage <= 0) {
 		return;
 	}
@@ -2371,6 +2451,9 @@ void Veinhole_Drained(Cell const & cell, TechnoClass const * victim, int damage)
 
 void Veinhole_Killed_On_Veins(Cell const & cell, int victim_strength, int victim_cost)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	VeinholeMonsterClass * owner = VeinholeMonsterClass::Get_Vein_Owner_At(cell);
 	if (owner == nullptr || owner->IsDead || owner->Strength <= 0) {
 		return;
@@ -2403,6 +2486,9 @@ static bool Is_Entwining_Vein(Cell const & cell)
 
 void Veinhole_Cut_Veins(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	auto const under = Under().find(Pack_Cell(cell));
 	if (under != Under().end()) {
 		VeinholeMonsterClass * owner = Under_Owner(under->second);
@@ -2431,6 +2517,9 @@ void Veinhole_Cut_Veins(Cell const & cell)
 
 bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass const * from)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(General.VeinPrice > 0 && building->Class->IsRefinery && !building->Class->IsWeeder && from != nullptr
 		&& from->RTTI == RTTI_UNIT && ((UnitClass const *)from)->Class->IsToVeinHarvest);
 }
@@ -2438,6 +2527,9 @@ bool Veinhole_Refinery_Buys_Veins(BuildingClass const * building, TechnoClass co
 
 bool Veinhole_Sell_Veins(BuildingClass const * building, HouseClass * house, int amount)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (building == nullptr || !building->Class->IsRefinery || building->Class->IsWeeder || General.VeinPrice <= 0) {
 		return(false);
 	}
@@ -2612,12 +2704,18 @@ static VeinholeMonsterClass * Red_Vein_Owner(CellClass const & cell)
 
 bool Veinhole_Takes_Tiberium(CellClass const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(Red_Vein_Owner(cell) != nullptr);
 }
 
 
 TiberiumType Veinhole_Tiberium_Onto_Vein(CellClass & cell, TiberiumType type)
 {
+	if (!Veinhole_Extension()) {
+		return(type);
+	}
 	VeinholeMonsterClass * owner = Red_Vein_Owner(cell);
 	if (owner == nullptr) {
 		return(type);
@@ -2638,18 +2736,27 @@ TiberiumType Veinhole_Tiberium_Onto_Vein(CellClass & cell, TiberiumType type)
 
 bool Veinhole_Poisons_All(TiberiumType type)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(type != TIBERIUM_NONE && type == Red_Tiberium());
 }
 
 
 bool Veinhole_Shuns_Tiberium(CellClass const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(Veinhole_Poisons_All(cell.Tiberium_Type_Here()));
 }
 
 
 float Veinhole_Path_Penalty(CellClass const & cell, FootClass const * foot)
 {
+	if (!Veinhole_Extension()) {
+		return(0);
+	}
 	if (foot == nullptr || foot->What_Am_I() != RTTI_INFANTRY || Red_Tiberium() == TIBERIUM_NONE) {
 		return(0);
 	}
@@ -2669,12 +2776,18 @@ float Veinhole_Path_Penalty(CellClass const & cell, FootClass const * foot)
 
 bool Veinhole_Path_Blocks_Shortcut(CellClass const & cell, FootClass const * foot)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(foot != nullptr && foot->What_Am_I() == RTTI_INFANTRY && Veinhole_Shuns_Tiberium(cell));
 }
 
 
 bool Veinhole_Red_Between(Cell const & from, Cell const & to, FootClass const * foot)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (foot == nullptr || foot->What_Am_I() != RTTI_INFANTRY || Red_Tiberium() == TIBERIUM_NONE) {
 		return(false);
 	}
@@ -2700,6 +2813,9 @@ bool Veinhole_Red_Between(Cell const & from, Cell const & to, FootClass const * 
 
 bool Veinhole_Tree_Spreads_Red(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (Red_Tiberium() == TIBERIUM_NONE) {
 		return(false);
 	}
@@ -2761,12 +2877,18 @@ static std::vector<DrawnTerrain> & Drawn_Terrain(void)
 
 bool Veinhole_Tree_Infested(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(Red_Tiberium() != TIBERIUM_NONE && Touches_Red_Vein(cell));
 }
 
 
 Rect Veinhole_Tree_Begin(Point2D const & drawpoint, int width, int height, Rect const & cliprect, std::vector<unsigned short> & before)
 {
+	if (!Veinhole_Extension()) {
+		return(Rect());
+	}
 	before.clear();
 	if (VeinholeMonsterClass::VeinholeMonsters.Count() == 0 || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return(Rect(0, 0, 0, 0));
@@ -2885,6 +3007,9 @@ static std::map<BuildingClass const *, Point2D> & Bypass_Bars(void)
 
 void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * body, int bodyframe, ShapeSet const * bib, int bibframe, Point2D const & drawpoint, Rect const & cliprect, bool attached)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	int const percent = Veinhole_Entwine_Percent(building);
 	if (percent <= 0 || body == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
@@ -3160,6 +3285,9 @@ void Veinhole_Building_Entwine(BuildingClass const * building, ShapeSet const * 
 // itself just drew are touched.
 void Veinhole_Tree_End(Rect const & area, std::vector<unsigned short> const & before, Cell const & cell, bool infested)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (!area.Is_Valid() || before.size() != size_t(area.Width) * area.Height) {
 		return;
 	}
@@ -3350,6 +3478,9 @@ static void Update_Firestorm(void)
 
 void Veinhole_EMP(VeinholeMonsterClass * monster, int duration)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (monster == nullptr || monster->IsDead) {
 		return;
 	}
@@ -3572,6 +3703,9 @@ static std::unordered_map<int, int> & Scars(void)
 
 void Veinhole_Vein_Reduced(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (Severed().count(Pack_Cell(cell)) != 0) {
 		return;
 	}
@@ -3692,6 +3826,9 @@ static void Cell_Map_Pixel(Cell const & cell, double & x, double & y)
 
 void Veinhole_Sonic_Scar(void const * wave, Coord const & start, Coord const & end)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	ScarData * scar = nullptr;
 	for (ScarData & each : SonicScars()) {
 		if (each.Wave == wave && each.Start.X == start.X && each.Start.Y == start.Y && Frame - each.Frame <= 2) {
@@ -3796,18 +3933,27 @@ static void Restore_Kept_Pixels(void)
 
 bool Veinhole_Scar_Cut_Begin(CellClass const & cell, Rect const & cliprect)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(Keep_Scar_Pixels(cell, cliprect, true));
 }
 
 
 void Veinhole_Scar_Cut_End(void)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	Restore_Kept_Pixels();
 }
 
 
 void Veinhole_Sonic_Clear(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	CellClass & cellptr = Map[cell];
 	// A wave shatters only the cells of its straight scar, so the cleared ground runs along the shot.
 	bool scarred = false;
@@ -3852,18 +3998,27 @@ void Veinhole_Sonic_Clear(Cell const & cell)
 
 bool Veinhole_Any_Crushed(void)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(!Crushed().empty());
 }
 
 
 bool Veinhole_Vein_Cliffs(void)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	return(General.VeinCliffs);
 }
 
 
 void Veinhole_Cliff_Collapsed(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	// The original game never regrows next to veins that matured before the cliff fell.
 	VeinholeMonsterClass::Reopen_Growth(cell, 7);
 }
@@ -4283,6 +4438,9 @@ static void Cliff_Hang(CliffWall & wall, int x0, int x1, unsigned int seed, bool
 
 void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (!Veinhole_Vein_Cliffs() || cell.IsFogged || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2 || TacticalMap == nullptr) {
 		return;
 	}
@@ -4433,6 +4591,9 @@ void Veinhole_Draw_Cliff_Veins(CellClass const & cell, Point2D const & xpoint, R
 
 void Veinhole_Draw_Crushed(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect, bool top)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	auto const found = Crushed().find(Pack_Cell(cell.CellID));
 	if (found == Crushed().end() || cell.IsFogged || cell.Cell_Building() != nullptr || LogicalSurface == nullptr) {
 		return;
@@ -4656,6 +4817,9 @@ static void Update_Severed(void)
 
 void Veinhole_Vein_Grew(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (Severed().empty()) {
 		return;
 	}
@@ -4671,6 +4835,9 @@ void Veinhole_Vein_Grew(Cell const & cell)
 
 bool Veinhole_May_Grow_At(VeinholeMonsterClass const * monster, Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(true);
+	}
 	if (Severed().empty() && Pending_Cuts().empty() && Scars().empty()) {
 		return(true);
 	}
@@ -4839,6 +5006,9 @@ static void Update_Eggs(void);
 
 void Veinhole_Update_Buildings(void)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	Update_Crate_Drops();
 	if (TacticalMap != nullptr) {
 		Dirty_Feeding();
@@ -4999,6 +5169,9 @@ void Veinhole_Test_Report(void)
 
 int Veinhole_Entwine_Percent(BuildingClass const * building)
 {
+	if (!Veinhole_Extension()) {
+		return(0);
+	}
 	EntwineData const * data = Entwined().Find(building);
 	return(data == nullptr ? 0 : data->Progress * 100 / Entwine_Full());
 }
@@ -5006,6 +5179,9 @@ int Veinhole_Entwine_Percent(BuildingClass const * building)
 
 bool Veinhole_Building_Held(BuildingClass const * building)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	EntwineData const * data = Entwined().Find(building);
 	return(data != nullptr && data->Progress >= Entwine_Full());
 }
@@ -5013,6 +5189,9 @@ bool Veinhole_Building_Held(BuildingClass const * building)
 
 bool Veinhole_Building_Disabled(BuildingClass const * building)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	EntwineData const * data = Entwined().Find(building);
 	return(data != nullptr && data->Progress >= Entwine_Full() && data->Bypass == 0);
 }
@@ -5020,6 +5199,9 @@ bool Veinhole_Building_Disabled(BuildingClass const * building)
 
 int Veinhole_Bypass_Left(BuildingClass const * building)
 {
+	if (!Veinhole_Extension()) {
+		return(0);
+	}
 	EntwineData const * data = Entwined().Find(building);
 	return(data == nullptr ? 0 : data->Bypass);
 }
@@ -5027,6 +5209,9 @@ int Veinhole_Bypass_Left(BuildingClass const * building)
 
 bool Veinhole_Factory_Held(HouseClass const * house, TechnoTypeClass const * type)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (type == nullptr) {
 		return(false);
 	}
@@ -5047,6 +5232,9 @@ bool Veinhole_Factory_Held(HouseClass const * house, TechnoTypeClass const * typ
 
 bool Veinhole_Engineer_Bypass(BuildingClass * building)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (!Veinhole_Building_Disabled(building)) {
 		return(false);
 	}
@@ -5094,12 +5282,18 @@ bool Veinhole_Engineer_Bypass(BuildingClass * building)
 
 int Veinhole_Building_Light(BuildingClass const * building)
 {
+	if (!Veinhole_Extension()) {
+		return(0);
+	}
 	return(-Veinhole_Entwine_Percent(building) * 4);
 }
 
 
 BuildingClass const * Veinhole_Anim_Building(AnimClass const * anim)
 {
+	if (!Veinhole_Extension()) {
+		return(nullptr);
+	}
 	BuildingClass const * found = nullptr;
 	Entwined().For_Each([anim, &found](AbstractClass * object, EntwineData & data) {
 		BuildingClass const * building = (BuildingClass const *)object;
@@ -5182,6 +5376,9 @@ static std::vector<std::pair<int, int>> & Crates(void)
 
 bool Veinhole_Dead_Pit_Vein(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	for (auto const & pit : Pits()) {
 		Cell const center = Unpack_Cell(pit.first);
 		if (abs(cell.X - center.X) <= 2 && abs(cell.Y - center.Y) <= 2) {
@@ -5674,6 +5871,9 @@ static void Drop_Crate(VeinholeMonsterClass const * monster)
 
 int Veinhole_Crate_Money(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(0);
+	}
 	for (auto entry = Crates().begin(); entry != Crates().end(); ++entry) {
 		if (entry->first == Pack(cell)) {
 			int const money = entry->second;
@@ -5687,6 +5887,9 @@ int Veinhole_Crate_Money(Cell const & cell)
 
 void Veinhole_Harvester_Spill(UnitClass const * unit)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (!General.HarvesterSpill || unit == nullptr || !unit->Class->IsToHarvest || unit->IsInLimbo) {
 		return;
 	}
@@ -5807,6 +6010,9 @@ static void Hand_Over_Veins(VeinholeMonsterClass * dead)
 
 void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	// The cells of the body keep living veins, also where the crater ground stops veins from growing.
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
@@ -5849,6 +6055,9 @@ void Veinhole_Monster_Died(VeinholeMonsterClass * monster)
 
 int Veinhole_Grab_Count(VeinholeMonsterClass const * monster)
 {
+	if (!Veinhole_Extension()) {
+		return(0);
+	}
 	VeinholeData const * data = Monsters().Find(monster);
 	int count = 0;
 	for (int index = 0; data != nullptr && index < MAX_GRABS; index++) {
@@ -6229,6 +6438,9 @@ static unsigned Hash(unsigned value)
 
 ColorScheme * Veinhole_Tiberium_Scheme(CellClass const & cell, ColorScheme * original)
 {
+	if (!Veinhole_Extension()) {
+		return(original);
+	}
 	(void)cell;
 	return(original);
 }
@@ -6826,6 +7038,9 @@ static void Tint_Vein(CellClass const & cell, Rect const & cliprect)
 
 void Veinhole_Tint_Vein(CellClass const & cell, Rect const & cliprect)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (Drawn_Terrain().empty() || TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		Tint_Vein(cell, cliprect);
 		return;
@@ -7090,6 +7305,9 @@ static void Draw_Eggs(Rect const & cliprect)
 
 void Veinhole_Draw_Soot(Rect const & cliprect)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
 	}
@@ -7225,6 +7443,9 @@ static void Draw_Red_Plate_Veins(Rect const & cliprect, VeinholeMonsterClass con
 
 void Veinhole_Draw_Tentacles(Rect const & cliprect)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	Drawn_Terrain().clear();
 	if (TacticalMap == nullptr || LogicalSurface == nullptr) {
 		return;
@@ -7570,6 +7791,9 @@ void Veinhole_Post_Load(void)
 // then darkens to blood red and at last glows the red of the new Tiberium.
 void Veinhole_Tint_Turning(CellClass const & cell, Rect const & cliprect)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (Red_Progress().empty() || TacticalMap == nullptr || LogicalSurface == nullptr || LogicalSurface->Bytes_Per_Pixel() != 2) {
 		return;
 	}
@@ -7706,6 +7930,9 @@ static bool SuperBlast = false;
 
 void Veinhole_Mark_Super_Bullet(BulletClass const * bullet)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	if (bullet != nullptr) {
 		Super_Bullets().insert(bullet);
 	}
@@ -7714,12 +7941,18 @@ void Veinhole_Mark_Super_Bullet(BulletClass const * bullet)
 
 void Veinhole_Begin_Blast(BulletClass const * bullet)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	SuperBlast = Super_Bullets().erase(bullet) > 0;
 }
 
 
 void Veinhole_End_Blast(void)
 {
+	if (!Veinhole_Extension()) {
+		return;
+	}
 	SuperBlast = false;
 }
 
@@ -7758,6 +7991,9 @@ static bool Is_Super_Weapon_Hit(WarheadTypeClass const * warhead, TechnoClass co
 
 VeinholeMonsterClass * Veinhole_Super_Weapon_Target(Cell const & cell, WarheadTypeClass const * warhead, TechnoClass const * source)
 {
+	if (!Veinhole_Extension()) {
+		return(nullptr);
+	}
 	if (!General.SuperWeaponKills || !Is_Super_Weapon_Hit(warhead, source)) {
 		return(nullptr);
 	}
@@ -7773,6 +8009,9 @@ VeinholeMonsterClass * Veinhole_Super_Weapon_Target(Cell const & cell, WarheadTy
 
 int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeClass const * warhead, TechnoClass const * source)
 {
+	if (!Veinhole_Extension()) {
+		return(damage);
+	}
 	if (target == nullptr || damage < 0) {
 		return(damage);
 	}
@@ -7802,6 +8041,9 @@ int Veinhole_Damage_Bonus(ObjectClass const * target, int damage, WarheadTypeCla
 
 bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	if (techno == NULL || techno->Get_Class_Weapon_Data(0)->Weapon == NULL || !techno->Get_Class_Weapon_Data(0)->Weapon->IsSonic) {
 		return(false);
 	}
@@ -7814,6 +8056,9 @@ bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell)
 /// </summary>
 bool Veinhole_Cut_Cursor(Cell const & cell)
 {
+	if (!Veinhole_Extension()) {
+		return(false);
+	}
 	for (int index = 0; index < CurrentObject.Count(); index++) {
 		ObjectClass const * object = CurrentObject[index];
 		if (object != NULL && object->Is_Techno() && Veinhole_Can_Cut_Veins((TechnoClass const *)object, cell)) {

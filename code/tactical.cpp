@@ -2159,7 +2159,7 @@ void Tactical::Draw_Overlays(Rect const & area)
 		for (ix = xcount; ix > 0; ix--) {
 			if (Map.In_Radar(cell)) {
 				CellClass * cellptr = &Map[cell];
-				if (cellptr->Overlay == OVERLAY_VEINHOLE || cellptr->Overlay == OVERLAY_VEINHOLE_DUMMY || (cellptr->Overlay != OVERLAY_NONE && Veinhole_Vein_Under(*cellptr))) {
+				if ((Veinhole_Extension() && (cellptr->Overlay == OVERLAY_VEINHOLE || cellptr->Overlay == OVERLAY_VEINHOLE_DUMMY)) || (cellptr->Overlay != OVERLAY_NONE && Veinhole_Vein_Under(*cellptr))) {
 					Point2D pixel;
 					Coord_To_Pixel(Coord_Whole(cell), pixel);
 					pixel.X += ISO_TILE_PIXEL_W / -2;

@@ -2287,7 +2287,7 @@ void CellClass::Draw_Overlay_Shadow(Point2D const & xpoint, Rect const & cliprec
 /// </summary>
 void CellClass::Draw_Under_Veins(Point2D const & xpoint, Rect const & cliprect)
 {
-	bool const monster = Overlay == OVERLAY_VEINHOLE || Overlay == OVERLAY_VEINHOLE_DUMMY;
+	bool const monster = Veinhole_Extension() && (Overlay == OVERLAY_VEINHOLE || Overlay == OVERLAY_VEINHOLE_DUMMY);
 	if (Ramp != RAMP_NONE || IsBridgeDeck || (!monster && !Veinhole_Vein_Under(*this))) {
 		return;
 	}
@@ -5411,7 +5411,7 @@ int CellClass::Get_Vein_Frame(void) const
 		if (adjacent.Overlay != OVERLAY_NONE && (adjacent.Ramp <= RAMP_NONE || OverlayTypes[adjacent.Overlay]->IsVeins)) {
 			if ((adjacent.Overlay != OVERLAY_VEINS && OverlayTypes[adjacent.Overlay]->IsVeins) ||
 				(adjacent.Overlay == OVERLAY_VEINS && adjacent.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) ||
-				Veinhole_Vein_Under(adjacent) || adjacent.Overlay == OVERLAY_VEINHOLE || adjacent.Overlay == OVERLAY_VEINHOLE_DUMMY) {
+				Veinhole_Vein_Under(adjacent) || (Veinhole_Extension() && (adjacent.Overlay == OVERLAY_VEINHOLE || adjacent.Overlay == OVERLAY_VEINHOLE_DUMMY))) {
 				frame |= 1 << i;
 			}
 		}
@@ -5431,7 +5431,7 @@ bool CellClass::Can_Place_Veins(void)
 {
 	RampType const limit = Veinhole_Vein_Ramp_Limit();
 	// The slope a collapsed cliff leaves runs between rock, so veins may lie beside it there.
-	bool const collapsed = IsometricTileTypeClass::SlopeSetPieces != ISOTILE_INVALID &&
+	bool const collapsed = Veinhole_Extension() && IsometricTileTypeClass::SlopeSetPieces != ISOTILE_INVALID &&
 		(ITType == IsometricTileTypeClass::SlopeSetPieces || ITType == IsometricTileTypeClass::SlopeSetPieces + 1);
 	if (Ramp <= limit) {
 		if (Land != LAND_WATER && Land != LAND_ROCK && Land != LAND_ICE && Land != LAND_BEACH) {
@@ -5439,7 +5439,7 @@ bool CellClass::Can_Place_Veins(void)
 				for (int dir = FACING_N; dir < FACING_COUNT; dir += FACING_90) {
 					CellClass & adjacent = Adjacent_Cell(FacingType(dir));
 					// A cliff tile at the top of a wall is drawn down at the foot, so veins from above stay off it.
-					if (adjacent.Height + 2 <= Height && Is_Tile_Cliff()) {
+					if (Veinhole_Vein_Cliffs() && adjacent.Height + 2 <= Height && Is_Tile_Cliff()) {
 						return(false);
 					}
 					if (adjacent.Ramp > limit && Ramp == RAMP_NONE) {
@@ -5564,7 +5564,7 @@ void CellClass::Place_Veins(void)
 					continue;
 				}
 				// Veins allowed next to Tiberium leave its crystals in place instead of drawing an edge over them.
-				if (adjacent.Overlay != OVERLAY_NONE && OverlayTypes[adjacent.Overlay]->IsTiberium) {
+				if (Veinhole_Veins_Touch_Tiberium() && adjacent.Overlay != OVERLAY_NONE && OverlayTypes[adjacent.Overlay]->IsTiberium) {
 					continue;
 				}
 

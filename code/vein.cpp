@@ -628,7 +628,7 @@ void VeinholeMonsterClass::Shrink(void)
 	while (index < count && node) {
 		Cell const shrink_cell = Map[node->Element].CellID;
 		// The pit the body lay in and its rim keep their veins for good.
-		if (abs(shrink_cell.X - CellID.X) > 2 || abs(shrink_cell.Y - CellID.Y) > 2) {
+		if (!Veinhole_Extension() || abs(shrink_cell.X - CellID.X) > 2 || abs(shrink_cell.Y - CellID.Y) > 2) {
 			Reduce_Veins_At(&Map[shrink_cell]);
 		}
 		index++;
