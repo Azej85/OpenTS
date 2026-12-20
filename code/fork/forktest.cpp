@@ -477,6 +477,8 @@ namespace
 				first->Assign_Mission(MISSION_UNLOAD);
 			} else if (ok && what == "toggle") {
 				ok = Hover_Idle_Toggle(first) || Orbital_Drop_Deploy(first);
+			} else if (ok && what == "undeploy") {
+				ok = Undeploy_Click_Execute(first);
 			} else if (ok && what == "fill") {
 				// Loads a harvester: amount, then the Tiberium slot.
 				ok = unit != NULL;
