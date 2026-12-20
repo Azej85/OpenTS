@@ -88,6 +88,7 @@ AircraftTypeClass::AircraftTypeClass(char const * ininame) :
 	IsRotorEquipped(false),
 	IsRotorCustom(false),
 	IsCarryall(false),
+	Salvo(-1),
 	HeapID(AIRCRAFT_NONE)
 {
 	Create_ID();
@@ -276,6 +277,7 @@ bool AircraftTypeClass::Read_INI(CCINIClass const & ini)
 		IsRotorCustom = ArtINI.Get_Bool(Graphic_Name(), "CustomRotor", IsRotorCustom);
 		Hover_Idle_Read_INI(this, ini);
 		Orbital_Drop_Read_Aircraft_INI(this, ini);
+		Salvo = ini.Get_Int(Name(), "Salvo", Salvo);
 		return(true);
 	}
 	return(false);
@@ -298,6 +300,7 @@ void AircraftTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsRotorEquipped);
 	crc(IsRotorCustom);
 	crc(IsLandable);
+	crc(Salvo);
 }
 
 
@@ -328,6 +331,7 @@ void AircraftTypeClass::Serialize(SaveStreamClass & stream)
 	stream.Serialize(IsRotorEquipped);
 	stream.Serialize(IsRotorCustom);
 	stream.Serialize(IsLandable);
+	stream.Serialize(Salvo);
 }
 
 

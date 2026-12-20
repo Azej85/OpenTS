@@ -596,7 +596,7 @@ namespace
 				BuildingClass * building = dynamic_cast<BuildingClass *>(first);
 				ok = building != NULL;
 				if (ok) {
-					building->Sell_Back(1);
+					building->Sell_Back();
 				}
 			} else if (ok && what == "repair") {
 				BuildingClass * building = dynamic_cast<BuildingClass *>(first);

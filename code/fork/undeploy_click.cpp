@@ -94,7 +94,7 @@ bool Undeploy_Click_Execute(TechnoClass * techno)
 	if (!building->Class->Is_Mobile_Deployer() && !building->Class->Can_Always_Undeploy()) {
 		building->ArchiveTarget = &Map[building->Get_Cell()];
 	}
-	building->Sell_Back(-1);
+	building->Undeploy();
 	return(true);
 }
 
