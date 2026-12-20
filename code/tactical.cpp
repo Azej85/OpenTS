@@ -74,6 +74,7 @@
 
 #include <utility>
 #include "fork/orbital_drop.h"
+#include "fork/tunnel_lines.h"
 #include <vector>
 
 
@@ -1307,6 +1308,7 @@ void Tactical::Render(Surface & surface, bool fullredraw, int drawpass)
 		Draw_Waypoints(true);
 		Draw_Rally_Points(true);
 		Draw_Placement(true);
+		Tunnel_Lines_Draw(*CompositeSurface);
 
 		for (i = 0; i < CurrentObject.Count(); i++) {
 			ObjectClass * object = CurrentObject[i];

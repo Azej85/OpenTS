@@ -113,6 +113,7 @@
 #include "fork/veinhole_ext.h"
 #include "fork/veinhole_fix.h"
 #include "fork/tunnel_width.h"
+#include "fork/tunnel_lines.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1210,6 +1211,7 @@ bool RulesClass::General(CCINIClass const & ini)
 		Wreck_Read_General(ini);
 		Veinhole_Fix_Read_General(ini);
 		Tunnel_Width_Read_General(ini);
+		Tunnel_Lines_Read_General(ini);
 		Veinhole_Read_General(ini);
 		Immobile_Read_General(ini);
 		Steered_Turn_Read_General(ini);
