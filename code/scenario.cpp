@@ -1154,6 +1154,7 @@ void Clear_Scenario(void)
 	IonStormClass::Init();
 	EMPulseClass::Reset();
 	VeinholeMonsterClass::Reset();
+	Veinhole_Clear_Scenario();
 	CellClass::Reset_Clear_Icon_Pattern();
 
 	TiberiumClass::Deinit_Tiberium_Spread_System();

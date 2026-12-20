@@ -402,14 +402,14 @@ struct VeinholeData
 	// Entwined silos and refineries the monster sucks from, the same way; not saved.
 	std::vector<std::array<int, 3>> Silos;
 
-	// Frame the monster began to die and whether its death gas is out; not saved, so a load replays the death.
+	// Frame the monster began to die and whether its death gas is out.
 	int DyingSince = -1;
 	bool DeathGasOut = false;
 
 	// Frame before which the monster lays no new egg after one was lost, and the cell of the lost one.
 	int EggPause = 0;
 	int LastEgg = -1;
-	// Middles of full 3x3 red fields over its veins and the frame each was first seen; not saved.
+	// Middles of full 3x3 red fields over its veins and the frame each was first seen.
 	std::unordered_map<int, int> EggFields;
 };
 
@@ -907,7 +907,7 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	}
 	General.SkirmishTopLevel = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeSkirmishTopLevel"), General.SkirmishTopLevel), 1, LEVEL_COUNT);
 	General.EggSpacing = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggSpacing"), General.EggSpacing), 0, 50);
-	General.EggMonsterLimit = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggMonsterLimit"), General.EggMonsterLimit));
+	General.EggMonsterLimit = std::clamp(ini.Get_Int("General", FORK_INI_KEY("VeinholeEggMonsterLimit"), General.EggMonsterLimit), 0, 64);
 	General.EggFieldSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggFieldSeconds"), General.EggFieldSeconds));
 	General.EggPauseSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggPauseSeconds"), General.EggPauseSeconds));
 	General.EggHatchSeconds = std::max(1, ini.Get_Int("General", FORK_INI_KEY("VeinholeEggHatchSeconds"), General.EggHatchSeconds));
@@ -1310,7 +1310,7 @@ static int Vein_Limit(VeinholeMonsterClass const * monster)
 		VeinholeData const * data = Monsters().Find(monster);
 		limit += data != nullptr ? data->Grown / General.FoodPerVein : 0;
 	}
-	limit = std::min(limit, Rule->MaxVeinholeGrowth - 100);
+	limit = std::min(limit, std::max(1, Rule->MaxVeinholeGrowth - 100));
 	if (General.MaxShare > 0) {
 		limit = std::min(limit, std::max(1, Land_Cells() * General.MaxShare / 100));
 	}
@@ -1588,10 +1588,11 @@ static void Drain_Body(VeinholeMonsterClass * monster, VeinholeLevelRules const 
 
 
 // The frame each unit was last pulled a cell towards a monster; only compared, never followed, and not saved.
+// Never freed: objects deleted while the program exits still remove themselves from it.
 static std::unordered_map<FootClass const *, std::pair<int, int>> & Pulled(void)
 {
-	static std::unordered_map<FootClass const *, std::pair<int, int>> table;
-	return(table);
+	static auto * const table = new std::unordered_map<FootClass const *, std::pair<int, int>>;
+	return(*table);
 }
 
 
@@ -5149,8 +5150,15 @@ static void Egg_Object_Gone(AbstractClass const * object);
 static void Egg_Destroyed(std::vector<VeinholeEgg>::iterator entry);
 
 
+static std::unordered_set<void const *> & Super_Bullets(void);
+
+
 void Veinhole_Object_Destroyed(AbstractClass const * object)
 {
+	Super_Bullets().erase(object);
+	std::erase_if(Pulled(), [object](auto const & entry) {
+		return(static_cast<AbstractClass const *>(entry.first) == object);
+	});
 	Egg_Object_Gone(object);
 	Entwined().Remove(object);
 	Fuel_Left().Remove(object);
@@ -7520,6 +7528,13 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 		for (int & index : data.FeedCells) {
 			s.Serialize(index);
 		}
+		s.Serialize(data.DyingSince);
+		s.Serialize(data.DeathGasOut);
+		std::vector<std::pair<int, int>> fields(data.EggFields.begin(), data.EggFields.end());
+		Serialize_Pairs(s, fields);
+		if (s.Is_Loading()) {
+			data.EggFields = std::unordered_map<int, int>(fields.begin(), fields.end());
+		}
 	});
 	int eggs = (int)Eggs().size();
 	stream.Serialize(eggs);
@@ -7541,6 +7556,34 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 	Fuel_Left().Serialize(stream, [](SaveStreamClass & s, FuelData & data) {
 		s.Serialize(data.Left);
 	});
+}
+
+
+// Empties every table of the monsters, so a new game or a load starts without the last game's crates, scars
+// and other state.
+void Veinhole_Clear_Scenario(void)
+{
+	Entwined().Clear();
+	Monsters().Clear();
+	Fuel_Left().Clear();
+	Eggs().clear();
+	Under().clear();
+	Red_Progress().clear();
+	Red_Timers().clear();
+	Charred().clear();
+	Severed().clear();
+	Pending_Cuts().clear();
+	Scars().clear();
+	Crushed().clear();
+	SonicScars().clear();
+	Pulled().clear();
+	Pits().clear();
+	Crates().clear();
+	Crate_Drops().clear();
+	Crate_Drop_Frames().clear();
+	Super_Bullets().clear();
+	Store_Warned() = -100000;
+	TestHold = false;
 }
 
 
@@ -7683,10 +7726,11 @@ static bool Is_Made_Of_Tiberium(ObjectClass const * object)
 }
 
 
+// Never freed: objects deleted while the program exits still remove themselves from it.
 static std::unordered_set<void const *> & Super_Bullets(void)
 {
-	static std::unordered_set<void const *> bullets;
-	return(bullets);
+	static auto * const bullets = new std::unordered_set<void const *>;
+	return(*bullets);
 }
 
 

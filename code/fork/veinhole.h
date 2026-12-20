@@ -239,3 +239,4 @@ void Veinhole_Detach_All(AbstractClass const * target, bool all);
 void Veinhole_Object_Destroyed(AbstractClass const * object);
 void Veinhole_Serialize(SaveStreamClass & stream);
 void Veinhole_Post_Load(void);
+void Veinhole_Clear_Scenario(void);
