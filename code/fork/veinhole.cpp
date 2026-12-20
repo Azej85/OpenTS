@@ -6290,7 +6290,7 @@ static RGBClass Feed_Ramp_Of(int family, int index)
 		{{190, 255, 150}, {6, 40, 6}},
 		{{170, 225, 255}, {4, 18, 60}},
 		{{255, 70, 50}, {45, 0, 0}},
-		{{245, 255, 120}, {40, 46, 2}},
+		{{255, 235, 30}, {100, 70, 0}},
 	};
 	family = std::clamp(family, 0, 3);
 	int const step = std::clamp(index - 16, 0, 15);
