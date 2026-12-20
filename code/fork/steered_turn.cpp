@@ -120,14 +120,21 @@ FacingType Steer_Arc_Facing(UnitClass * unit, FacingType wanted, Coord const & d
 	if (!Map.In_Radar(cell)) {
 		return(FACING_NONE);
 	}
-	unit->Mark(MARK_UP);
-	MoveType const move = unit->Can_Enter_Cell(&Map[cell], facing, unit->Get_Cell_Height());
-	unit->Mark(MARK_DOWN);
-	if (move != MOVE_OK) {
+	int const step = std::min(turn <= FACING_COUNT / 2 ? turn : FACING_COUNT - turn, std::clamp(max_step, 1, 2));
+	FacingType const arc = (FacingType)((facing + (turn <= FACING_COUNT / 2 ? step : FACING_COUNT - step)) % FACING_COUNT);
+	// The curve drives on through the cell ahead and the cell after it, so a vehicle beside a wall or a narrow tunnel turns on the spot.
+	Cell const after = Adjacent_Cell(cell, arc);
+	if (!Map.In_Radar(after)) {
 		return(FACING_NONE);
 	}
-	int const step = std::min(turn <= FACING_COUNT / 2 ? turn : FACING_COUNT - turn, std::clamp(max_step, 1, 2));
-	return((FacingType)((facing + (turn <= FACING_COUNT / 2 ? step : FACING_COUNT - step)) % FACING_COUNT));
+	unit->Mark(MARK_UP);
+	MoveType const move = unit->Can_Enter_Cell(&Map[cell], facing, unit->Get_Cell_Height());
+	MoveType const move_after = move == MOVE_OK ? unit->Can_Enter_Cell(&Map[after], arc, Map[cell].Height, &Map[cell]) : MOVE_NO;
+	unit->Mark(MARK_DOWN);
+	if (move != MOVE_OK || move_after != MOVE_OK) {
+		return(FACING_NONE);
+	}
+	return(arc);
 }
 
 
