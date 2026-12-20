@@ -204,8 +204,9 @@ namespace
 		}
 		for (int i = 0; LogAllUnits && i < Buildings.Count(); i++) {
 			BuildingClass const * building = Buildings[i];
-			DebugString("FTEST f=%d building %s house=%s mission=%d str=%d\n", frame, (char const *)building->Class->IniName,
-				(char const *)building->House->Class->IniName, (int)building->Mission, building->Strength);
+			DebugString("FTEST f=%d building %s house=%s mission=%d str=%d bstate=%d stage=%d rate=%d status=%d ready=%d\n", frame, (char const *)building->Class->IniName,
+				(char const *)building->House->Class->IniName, (int)building->Mission, building->Strength, (int)building->BState,
+				building->Fetch_Stage(), building->Fetch_Rate(), building->Status, (int)building->IsReadyToCommence);
 		}
 		for (int i = 0; i < Infantry.Count(); i++) {
 			InfantryClass const * soldier = Infantry[i];
@@ -253,6 +254,9 @@ namespace
 					yard->Transmit_Message(RADIO_HELLO, made);
 					ok = made->Unlimbo(Cell(std::atoi(arg(3).c_str()), std::atoi(arg(4).c_str())));
 					if (ok) {
+						if (made->CurrentMission == MISSION_NONE && made->MissionQueue == MISSION_CONSTRUCTION) {
+							made->Commence();
+						}
 						made->Transmit_Message(RADIO_COMPLETE, yard);
 					} else {
 						delete made;
