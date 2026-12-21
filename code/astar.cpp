@@ -32,6 +32,7 @@
 #include "vector.h"
 #include "fork/veinhole_ext.h"
 #include "fork/rail_path.h"
+#include "fork/rail_traffic.h"
 #include "fork/tunnel_access.h"
 
 #include "tube.hh"
@@ -431,7 +432,7 @@ PathStruct * AStarClass::Find_Path_Regular(Cell const & from, Cell const & to, F
 			}
 			if (is_train && face != TUNNEL) {
 				Cell const * before = working_node->Node->Parent != NULL ? &(*working_node->Node->Parent->CellSlot)->CellID : NULL;
-				if (!Rail_Path_Allows_Step(before, from_id, neighbor_id)) {
+				if (!Rail_Path_Allows_Step(before, from_id, neighbor_id) || !Rail_Traffic_Allows_Cell(foot, neighbor_id)) {
 					continue;
 				}
 			}

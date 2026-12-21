@@ -19,6 +19,7 @@
 #include "fork/fork.h"
 #include "fork/light_bridge.h"
 #include "fork/rail_path.h"
+#include "fork/rail_traffic.h"
 #include "fork/sidetable.h"
 #include "fork/trailer.h"
 #include "globals.h"
@@ -353,6 +354,36 @@ std::vector<Cell> Rail_Route(UnitClass * engine, Cell const & destination, bool 
 }
 
 
+bool Rail_Reaches(UnitClass * engine, bool rear, Cell const & from, DirType const & facing, Cell const & to)
+{
+	if (rear && (!Can_Reverse(engine->Class) || Train_Of(engine).empty())) {
+		return(false);
+	}
+	return(from == to || !Find_Route(engine, from, facing, to).empty());
+}
+
+
+std::vector<Cell> Rail_Train_Cells(UnitClass * engine)
+{
+	std::vector<Cell> cells;
+	std::vector<UnitClass *> const train = Train_Of(engine);
+	if (train.empty()) {
+		// Cars without rail coupling: only the cells under the vehicles are known.
+		for (UnitClass * unit = engine; unit != nullptr && cells.size() < 64; unit = unit->FollowingMe) {
+			cells.push_back(unit->PositionCoord.As_Cell());
+		}
+		return(cells);
+	}
+	for (Coord const & point : Line_Of(engine, train)) {
+		Cell const cell = Track_Cell(point);
+		if (cells.empty() || cells.back() != cell) {
+			cells.push_back(cell);
+		}
+	}
+	return(cells);
+}
+
+
 int Rail_Train_Length(UnitClass * engine)
 {
 	std::vector<UnitClass *> const train = Train_Of(engine);
@@ -368,6 +399,7 @@ int Rail_Train_Length(UnitClass * engine)
 /// </summary>
 AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
 {
+	Rail_Traffic_Order(unit, target);
 	if (Units_Data().Find(unit) != nullptr) {
 		Stop_Reversing(unit, Train_Of(unit));
 	}

@@ -18,7 +18,9 @@
 #include "cell.h"
 #include "crc.h"
 #include "fork/fork.h"
+#include "fork/rail_path.h"
 #include "fork/rail_reverse.h"
+#include "fork/rail_traffic.h"
 #include "fork/sidetable.h"
 #include "fork/trailer.h"
 #include "globals.h"
@@ -33,7 +35,10 @@
 #include "vox.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 
@@ -42,6 +47,12 @@ static constexpr int RETRY_FRAMES = 90;
 
 // Cells between the engine and its stopping place within which the train counts as arrived.
 static constexpr int ARRIVAL_CELLS = 1;
+
+// How many track cells around a train are searched for a place to let another one pass.
+static constexpr std::size_t SIDING_CELLS_MAX = 256;
+
+// Cells between a waiting train and the way of the other one that leave a free cell between the two.
+static constexpr int SIDING_CLEARANCE = 2;
 
 
 struct StationTypeData
@@ -70,7 +81,7 @@ struct ShuttleData
 	// The stations of past stops, each once, the latest last.
 	std::vector<Cell> Visited;
 
-	// The station the train drives to.
+	// The station the train drives to, or CELL_NONE on the way to a siding.
 	Cell Heading = CELL_NONE;
 
 	// The track cell that station serves for this train.
@@ -253,31 +264,234 @@ static int Visit_Rank(ShuttleData const & data, BuildingClass const * station)
 }
 
 
-// Sends the train to the station it can reach and has not been at for the longest time, in map order among new ones.
-static bool Depart(UnitClass * engine, ShuttleData & data)
+struct StationTrip
+{
+	BuildingClass const * Station = nullptr;
+	Cell Platform = CELL_NONE;
+	RailTrip Rail;
+};
+
+
+// Works out the drive that puts the middle of the train at a platform. Returns false when there is no way.
+static bool Platform_Trip(UnitClass * engine, Cell const & platform, RailTrip & rail)
+{
+	bool backward = false;
+	std::vector<Cell> const route = Rail_Route(engine, platform, backward);
+	return(route.size() >= 2 && Rail_Trip(engine, Engine_Cell(engine, platform, route, backward), rail));
+}
+
+
+// The drives to the stations the train can reach, the one not visited for the longest time first and in map order among
+// new ones. The station of the latest delivery and one the train stands at are left out, and other trains ignored.
+static std::vector<StationTrip> Station_Trips(UnitClass * engine, ShuttleData const & data, bool first_only)
 {
 	std::vector<BuildingClass *> stations = Stations();
 	std::stable_sort(stations.begin(), stations.end(), [&](BuildingClass const * left, BuildingClass const * right) {
 		return(Visit_Rank(data, left) < Visit_Rank(data, right));
 	});
 
+	std::vector<StationTrip> trips;
 	for (BuildingClass const * station : stations) {
+		if (!data.Visited.empty() && station->PositionCoord.As_Cell() == data.Visited.back()) {
+			continue;
+		}
 		for (Cell const & platform : Platform_Cells(station)) {
-			bool backward = false;
-			std::vector<Cell> const route = Rail_Route(engine, platform, backward);
-			if (route.size() < 2) {
+			StationTrip trip;
+			if (!Platform_Trip(engine, platform, trip.Rail)) {
 				continue;
 			}
-			Cell const stop = Engine_Cell(engine, platform, route, backward);
-			if (Cell_Distance(engine->PositionCoord.As_Cell(), stop) <= ARRIVAL_CELLS) {
-				break;
+			if (Cell_Distance(engine->PositionCoord.As_Cell(), trip.Rail.Stop) > ARRIVAL_CELLS) {
+				trip.Station = station;
+				trip.Platform = platform;
+				trips.push_back(trip);
 			}
-			data.Heading = station->PositionCoord.As_Cell();
-			data.Platform = platform;
-			data.Stop = stop;
-			data.IsTravelling = true;
-			engine->Assign_Mission(MISSION_MOVE);
-			engine->Assign_Destination(&Map[stop]);
+			break;
+		}
+		if (first_only && !trips.empty()) {
+			break;
+		}
+	}
+	return(trips);
+}
+
+
+// Changes a trip to one that keeps off the given cells. Returns false when there is none.
+static bool Keep_Off(UnitClass * engine, StationTrip & trip, std::vector<Cell> const & cells)
+{
+	if (!Rail_Cells_Meet(trip.Rail.Cells, cells)) {
+		return(true);
+	}
+	RailClosure const closure(cells);
+	RailTrip rail;
+	if (!Platform_Trip(engine, trip.Platform, rail) || Rail_Cells_Meet(rail.Cells, cells)) {
+		return(false);
+	}
+	trip.Rail = rail;
+	return(true);
+}
+
+
+static void Start(UnitClass * engine, ShuttleData & data, RailTrip const & rail)
+{
+	data.Stop = rail.Stop;
+	data.IsTravelling = true;
+	Rail_Traffic_Hold(engine, rail);
+	engine->Assign_Mission(MISSION_MOVE);
+	engine->Assign_Destination(&Map[rail.Stop]);
+}
+
+
+static void Start(UnitClass * engine, ShuttleData & data, StationTrip const & trip)
+{
+	data.Heading = trip.Station->PositionCoord.As_Cell();
+	data.Platform = trip.Platform;
+	Start(engine, data, trip.Rail);
+}
+
+
+static bool Runs_Trips(UnitClass const * unit)
+{
+	ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
+	return(type != nullptr && type->IsShuttle && !unit->House->Is_Human_Player() && unit->Team == nullptr);
+}
+
+
+static int Clearance(std::vector<Cell> const & left, std::vector<Cell> const & right)
+{
+	int least = MAP_CELL_W;
+	for (Cell const & cell : left) {
+		for (Cell const & other : right) {
+			least = std::min(least, Cell_Distance(cell, other));
+		}
+	}
+	return(least);
+}
+
+
+// Whether the train finds a way to a platform from the place where a trip ends.
+static bool Leads_On(UnitClass * engine, RailTrip const & rail, Cell const & platform)
+{
+	std::vector<Cell> const & cells = rail.Final;
+	if (cells.size() < 2) {
+		return(false);
+	}
+	auto const outward = [](Cell const & inner, Cell const & end) { return(::Direction(Coord(inner), Coord(end))); };
+	bool const rear_first = !rail.IsBackward;
+	return(Rail_Reaches(engine, rear_first, cells.front(), outward(cells[1], cells.front()), platform)
+		|| Rail_Reaches(engine, !rear_first, cells.back(), outward(cells[cells.size() - 2], cells.back()), platform));
+}
+
+
+// Finds the nearest place where the whole train stands off the given ways and can go on to a platform. A place with a
+// free cell between the train and those ways is preferred.
+static bool Find_Siding(UnitClass * engine, Cell const & platform, std::vector<Cell> const & held, std::vector<Cell> const & ways, RailTrip & siding)
+{
+	std::vector<Cell> cells = Rail_Train_Cells(engine);
+	std::set<std::pair<int, int>> seen;
+	for (Cell const & cell : cells) {
+		seen.insert({ cell.X, cell.Y });
+	}
+	bool found = false;
+	for (std::size_t index = 0; index < cells.size() && index < SIDING_CELLS_MAX; index++) {
+		Cell const cell = cells[index];
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				Cell const next((short)(cell.X + x), (short)(cell.Y + y));
+				if (Map.In_Radar(next) && Map[next].Land_Type() == LAND_RAILROAD && Rail_Path_Allows_Step(nullptr, cell, next)
+					&& seen.insert({ next.X, next.Y }).second) {
+					cells.push_back(next);
+				}
+			}
+		}
+		if (std::find(ways.begin(), ways.end(), cell) != ways.end()) {
+			continue;
+		}
+		RailTrip rail;
+		{
+			RailClosure const closure(held);
+			if (!Rail_Trip(engine, cell, rail)) {
+				continue;
+			}
+		}
+		if (!rail.IsComplete || Rail_Cells_Meet(rail.Cells, held)) {
+			continue;
+		}
+		int const clearance = Clearance(rail.Final, ways);
+		if (clearance == 0 || (found && clearance < SIDING_CLEARANCE) || !Leads_On(engine, rail, platform)) {
+			continue;
+		}
+		siding = rail;
+		found = true;
+		if (clearance >= SIDING_CLEARANCE) {
+			break;
+		}
+	}
+	return(found);
+}
+
+
+// Sends the train to its next station when the way there is free of other trains. When a standing shuttle train is in
+// the way, the train clears the track that one needs, or stays where it is if it already does.
+static bool Depart(UnitClass * engine, ShuttleData & data)
+{
+	std::vector<StationTrip> trips = Station_Trips(engine, data, false);
+	if (trips.empty()) {
+		return(false);
+	}
+
+	std::vector<Cell> held;
+	std::vector<UnitClass *> blockers;
+	for (UnitClass * train : Rail_Trains()) {
+		if (train == engine) {
+			continue;
+		}
+		std::vector<Cell> const cells = Rail_Held_Cells(train);
+		held.insert(held.end(), cells.begin(), cells.end());
+		if (Rail_Cells_Meet(trips.front().Rail.Cells, cells)) {
+			blockers.push_back(train);
+		}
+	}
+	Cell const platform = trips.front().Platform;
+	if (Keep_Off(engine, trips.front(), held)) {
+		Start(engine, data, trips.front());
+		return(true);
+	}
+
+	std::vector<Cell> const body = Rail_Train_Cells(engine);
+	std::vector<Cell> ways;
+	bool clear = true;
+	bool known = true;
+	for (UnitClass * train : blockers) {
+		if (train->NavCom != nullptr || train->Locomotion->Is_Moving()) {
+			return(false);
+		}
+		std::vector<StationTrip> next;
+		if (Runs_Trips(train)) {
+			next = Station_Trips(train, Shuttles().Fetch(train), true);
+		}
+		if (next.empty()) {
+			known = false;
+			break;
+		}
+		ways.insert(ways.end(), next.front().Rail.Cells.begin(), next.front().Rail.Cells.end());
+		clear = Keep_Off(train, next.front(), body) && clear;
+	}
+	if (known) {
+		if (clear) {
+			return(false);
+		}
+		RailTrip siding;
+		if (Find_Siding(engine, platform, held, ways, siding)) {
+			data.Heading = CELL_NONE;
+			Start(engine, data, siding);
+			return(true);
+		}
+	}
+
+	// Nowhere to let the other train pass: any other station with a free way will do.
+	for (std::size_t index = 1; index < trips.size(); index++) {
+		if (Keep_Off(engine, trips[index], held)) {
+			Start(engine, data, trips[index]);
 			return(true);
 		}
 	}
@@ -362,8 +576,7 @@ void Rail_Station_AI(UnitClass * unit)
 	if (!unit->IsActive || unit->IsInLimbo || !unit->Class->IsTrain || Is_Trailer(unit)) {
 		return;
 	}
-	ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
-	if (type == nullptr || !type->IsShuttle || unit->House->Is_Human_Player() || unit->Team != nullptr) {
+	if (!Runs_Trips(unit)) {
 		return;
 	}
 	if (unit->NavCom != nullptr || Rail_Reverse_Holds_Drive(unit) || unit->Locomotion->Is_Moving()) {
@@ -377,9 +590,13 @@ void Rail_Station_AI(UnitClass * unit)
 			data.DepartFrame = Frame + RETRY_FRAMES;
 			return;
 		}
+		if (data.Heading == CELL_NONE) {
+			data.DepartFrame = Frame + RETRY_FRAMES;
+			return;
+		}
 		data.Visited.erase(std::remove(data.Visited.begin(), data.Visited.end(), data.Heading), data.Visited.end());
 		data.Visited.push_back(data.Heading);
-		data.DepartFrame = Frame + type->StopTime;
+		data.DepartFrame = Frame + Shuttle_Types().Find(unit->Class)->StopTime;
 		for (BuildingClass * station : Stations()) {
 			if (station->PositionCoord.As_Cell() == data.Heading) {
 				Deliver(unit, station, data.Platform);

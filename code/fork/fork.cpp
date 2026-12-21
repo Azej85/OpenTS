@@ -38,13 +38,14 @@
 #include "fork/rail_path.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
+#include "fork/rail_traffic.h"
 #include "fork/veinhole_ext.h"
 #include "fork/veinhole_fix.h"
 #include "savestream.h"
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 35;
+static constexpr int FORK_SAVE_VERSION = 36;
 
 
 /// <summary>
@@ -57,6 +58,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Rail_Path_Object_Destroyed(object);
 	Rail_Reverse_Object_Destroyed(object);
 	Rail_Station_Object_Destroyed(object);
+	Rail_Traffic_Object_Destroyed(object);
 	Tiberium_Cargo_Object_Destroyed(object);
 	Vehicle_Capture_Object_Destroyed(object);
 	Wreck_Object_Destroyed(object);
@@ -133,6 +135,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Rail_Path_Serialize(stream);
 	Rail_Reverse_Serialize(stream);
 	Rail_Station_Serialize(stream);
+	Rail_Traffic_Serialize(stream);
 }
 
 
@@ -146,6 +149,7 @@ void Fork_Post_Load(void)
 	Rail_Path_Post_Load();
 	Rail_Reverse_Post_Load();
 	Rail_Station_Post_Load();
+	Rail_Traffic_Post_Load();
 	Tiberium_Cargo_Post_Load();
 	Vehicle_Capture_Post_Load();
 	Wreck_Post_Load();

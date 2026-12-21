@@ -19,6 +19,7 @@ class FootClass;
 class SaveStreamClass;
 class UnitClass;
 class UnitTypeClass;
+class DirType;
 
 
 /*
@@ -43,6 +44,12 @@ bool Rail_Reverse_Holds_Drive(FootClass const * foot);
 // The cells to a destination, on the way the train would take when ordered there: from the engine, or from the rear
 // car when backward is set. Empty when the train cannot get there.
 std::vector<Cell> Rail_Route(UnitClass * engine, Cell const & destination, bool & backward);
+
+// Whether the train finds a way to a cell when one of its ends stands on another cell, facing away from the train.
+bool Rail_Reaches(UnitClass * engine, bool rear, Cell const & from, DirType const & facing, Cell const & to);
+
+// The cells the train stands on, from the engine to the rear car.
+std::vector<Cell> Rail_Train_Cells(UnitClass * engine);
 
 // Leptons between the centres of the engine and the rear car.
 int Rail_Train_Length(UnitClass * engine);
