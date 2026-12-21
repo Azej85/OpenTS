@@ -75,6 +75,7 @@
 #include "wave.h"
 
 #include "bench.hh"
+#include "fork/rail_reverse.h"
 
 #include <algorithm>
 
@@ -438,7 +439,7 @@ void LogicClass::Environment_AI(void)
 
 	for (int index = 0; index < Count(); index++) {
 		FootClass *foot = (FootClass *)(*this)[index];
-		if (foot->Is_Foot() && foot->Locomotion != NULL && !foot->IsSinking) {
+		if (foot->Is_Foot() && foot->Locomotion != NULL && !foot->IsSinking && !Rail_Reverse_Holds_Drive(foot)) {
 			foot->Locomotion->Process();
 		}
 	}

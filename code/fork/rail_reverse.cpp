@@ -1,0 +1,545 @@
+/*******************************************************************************
+ *                                O P E N  T S
+ *******************************************************************************
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 OpenTS contributors
+ *
+ * See LICENSE.md for applicable additional terms and warranty disclaimers.
+ ******************************************************************************/
+
+#include "always.h"
+
+#include "fork/rail_reverse.h"
+
+#include "_astar.h"
+#include "_map.h"
+#include "astar.h"
+#include "ccini.h"
+#include "cell.h"
+#include "fork/fork.h"
+#include "fork/light_bridge.h"
+#include "fork/rail_path.h"
+#include "fork/sidetable.h"
+#include "fork/trailer.h"
+#include "globals.h"
+#include "house.h"
+#include "inline.h"
+#include "savestream.h"
+#include "unit.h"
+#include "unittype.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+
+// Leptons between the points that set a unit's facing, either side of its centre.
+static constexpr int HALF_WHEELBASE = 64;
+
+// Frames a reversing train waits for a blocked cell before it gives up.
+static constexpr int BLOCKED_FRAMES_MAX = 150;
+
+// Frames from standing to full speed.
+static constexpr int ACCELERATION_FRAMES = 30;
+
+
+struct ReverseTypeData
+{
+	bool CanReverse = false;
+};
+
+
+struct ReverseUnitData
+{
+	// The cell the engine was sent to.
+	Cell Destination;
+
+	// Cells from the rear car's cell to the destination.
+	std::vector<Cell> Route;
+	int Next = 0;
+
+	// The track the train stands on, from behind the engine (oldest) to the rear car's centre (newest).
+	std::vector<Coord> Line;
+
+	int Speed = 0;
+	int Blocked = 0;
+
+	// Leptons the rear car has run past the end of the route.
+	int Overrun = 0;
+};
+
+
+static SideTable<ReverseTypeData> & Types(void)
+{
+	static SideTable<ReverseTypeData> * table = new SideTable<ReverseTypeData>;
+	return(*table);
+}
+
+
+static SideTable<ReverseUnitData> & Units_Data(void)
+{
+	static SideTable<ReverseUnitData> * table = new SideTable<ReverseUnitData>;
+	return(*table);
+}
+
+
+static bool Can_Reverse(UnitTypeClass const * type)
+{
+	ReverseTypeData const * data = Types().Find(type);
+	return(data != nullptr && data->CanReverse);
+}
+
+
+void Rail_Reverse_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
+{
+	if (ini.Is_Present(type->Name(), FORK_INI_KEY("Reverse"))) {
+		Types().Fetch(type).CanReverse = ini.Get_Bool(type->Name(), FORK_INI_KEY("Reverse"), false);
+	}
+}
+
+
+static int Flat_Distance(Coord const & from, Coord const & to)
+{
+	return(Coord(to.X - from.X, to.Y - from.Y, 0).Length());
+}
+
+
+// The engine and its rail cars, front to rear. Empty when anything but rail cars is coupled.
+static std::vector<UnitClass *> Train_Of(UnitClass * engine)
+{
+	std::vector<UnitClass *> train { engine };
+	for (UnitClass * car = engine->FollowingMe; car != nullptr; car = car->FollowingMe) {
+		if (!Is_Rail_Car(car) || car->IsInLimbo || std::find(train.begin(), train.end(), car) != train.end()) {
+			return(std::vector<UnitClass *>());
+		}
+		train.push_back(car);
+	}
+	return(train);
+}
+
+
+// Leptons along the train from the rear car's centre to each unit's centre, in train order (the rear car's is 0).
+static std::vector<int> Offsets(std::vector<UnitClass *> const & train)
+{
+	std::vector<int> offsets(train.size(), 0);
+	int along = 0;
+	for (size_t index = train.size() - 1; index > 0; index--) {
+		along += Rail_Car_Gap(train[index]) + Hitch_Offset(train[index - 1]);
+		offsets[index - 1] = along;
+	}
+	return(offsets);
+}
+
+
+// Finds the point the given distance back along the line from its newest point; a short line yields its oldest.
+static Coord Line_Point(std::vector<Coord> const & line, int distance)
+{
+	int remaining = std::max(distance, 0);
+	for (size_t index = line.size() - 1; index > 0; index--) {
+		Coord const & front = line[index];
+		Coord const & back = line[index - 1];
+		int const length = Flat_Distance(back, front);
+		if (length >= remaining && length > 0) {
+			return(Coord(
+				front.X + (back.X - front.X) * remaining / length,
+				front.Y + (back.Y - front.Y) * remaining / length,
+				front.Z + (back.Z - front.Z) * remaining / length));
+		}
+		remaining -= length;
+	}
+	return(line.front());
+}
+
+
+// The points of the line between two distances back from its newest point, the farther one first.
+static std::vector<Coord> Line_Part(std::vector<Coord> const & line, int closer, int farther)
+{
+	std::vector<Coord> part { Line_Point(line, farther) };
+	int along = 0;
+	for (size_t index = line.size() - 1; index > 0; index--) {
+		along += Flat_Distance(line[index - 1], line[index]);
+		if (along > closer && along < farther) {
+			part.insert(part.begin() + 1, line[index - 1]);
+		}
+	}
+	std::reverse(part.begin() + 1, part.end());
+	part.push_back(Line_Point(line, closer));
+	return(part);
+}
+
+
+// The height of a point on the track: a train on a bridge deck stays on it.
+static int Track_Height(Coord const & at, int previous)
+{
+	CellClass const & cell = Map[at.As_Cell()];
+	int const ground = Map.Get_Height_GL(at);
+	int const above = previous - ground;
+	if (above > LEVEL_LEPTON_H && (cell.IsUnderBridge || Light_Bridge_Up_On_Deck(cell, above))) {
+		return(previous);
+	}
+	return(ground);
+}
+
+
+static void Place(UnitClass * unit, Coord const & spot, DirType const & facing)
+{
+	if (spot.As_Cell() != unit->PositionCoord.As_Cell()) {
+		unit->Mark(MARK_UP);
+		unit->PositionCoord = spot;
+		unit->Mark(MARK_DOWN);
+	} else {
+		bool const down = unit->IsDown;
+		unit->IsDown = false;
+		unit->PositionCoord = spot;
+		unit->IsDown = down;
+	}
+	unit->PrimaryFacing.Set(facing);
+}
+
+
+// Puts every unit of the train on the line, each its offset back from the rear car, facing the engine's end.
+static void Place_Train(UnitClass * engine, std::vector<UnitClass *> const & train, std::vector<Coord> const & line)
+{
+	std::vector<int> const offsets = Offsets(train);
+	for (size_t index = 0; index < train.size(); index++) {
+		int const at = offsets[index];
+		Coord spot = Line_Point(line, at);
+		Coord const behind = Line_Point(line, std::max(at - HALF_WHEELBASE, 0));
+		Coord const ahead = Line_Point(line, at + HALF_WHEELBASE);
+		Dir256 dir = Flat_Distance(behind, ahead) > 0 ? ::Direction(behind, ahead).As_Dir256() : train[index]->PrimaryFacing.Current().As_Dir256();
+		int const z = spot.Z;
+		Rail_Path_Snap(engine, spot, dir);
+		spot.Z = z;
+		Place(train[index], spot, DirType(dir));
+	}
+}
+
+
+// The cells of a path found from a cell, the cell itself first.
+static std::vector<Cell> Route_Of(Cell from, PathStruct const * path)
+{
+	std::vector<Cell> route { from };
+	if (path == nullptr) {
+		return(route);
+	}
+	for (int index = 0; index < path->Length; index++) {
+		FacingType const face = path->Command[index];
+		if (face == FACING_NONE || face == FACING_COUNT) {
+			break;
+		}
+		from = Adjacent_Cell(from, face);
+		route.push_back(from);
+	}
+	return(route);
+}
+
+
+// Finds the route the train would take from a cell when facing the given way; empty when there is none.
+static std::vector<Cell> Find_Route(UnitClass * engine, Cell const & from, DirType const & facing, Cell const & to)
+{
+	static FacingType moves[PATH_LENGTH_MAX + 1];
+	FacingClass const saved = engine->PrimaryFacing;
+	engine->PrimaryFacing.Set(facing);
+	PathStruct const * path = Search.Find_Path(from, to, engine, moves, -1, MZONE_NONE, (AStarClass::ObstacleAvoidanceType)0);
+	std::vector<Cell> route;
+	if (path != nullptr && path->Length > 0) {
+		route = Route_Of(from, path);
+	}
+	engine->PrimaryFacing = saved;
+	return(route);
+}
+
+
+// The cell of a point on the track. A diagonal track runs through the corners of its cells, so a point next to a
+// corner counts in the track cell beside it rather than in the cell without track it may lie in.
+static Cell Track_Cell(Coord const & coord)
+{
+	static constexpr int NEAR_CORNER = 12;
+	static int const nudges[4][2] = { { -NEAR_CORNER, 0 }, { NEAR_CORNER, 0 }, { 0, -NEAR_CORNER }, { 0, NEAR_CORNER } };
+
+	Cell const cell = coord.As_Cell();
+	if (Map[cell].Land_Type() == LAND_RAILROAD) {
+		return(cell);
+	}
+	for (auto const & nudge : nudges) {
+		Coord near_point = coord;
+		near_point.X += nudge[0];
+		near_point.Y += nudge[1];
+		Cell const near_cell = near_point.As_Cell();
+		if (Map[near_cell].Land_Type() == LAND_RAILROAD) {
+			return(near_cell);
+		}
+	}
+	return(cell);
+}
+
+
+static void Stop_Reversing(UnitClass * engine, std::vector<UnitClass *> const & train)
+{
+	ReverseUnitData * data = Units_Data().Find(engine);
+	if (data == nullptr) {
+		return;
+	}
+
+	// The cars keep their places when the engine drives forward again: each follows the line it stands on.
+	if (train.size() > 1 && data->Line.size() > 1) {
+		// The rear car needs a trail behind it too, so the line goes on one cell past its centre.
+		std::vector<Coord> line = data->Line;
+		Coord const before = Line_Point(line, HALF_WHEELBASE);
+		DirType const onward = Flat_Distance(before, line.back()) > 0 ? ::Direction(before, line.back()) : train.back()->PrimaryFacing.Current().Right_180();
+		line.push_back(Move_Coord(line.back(), onward, CELL_LEPTON_W));
+
+		std::vector<int> const offsets = Offsets(train);
+		for (size_t index = 0; index + 1 < train.size(); index++) {
+			int const hitch = CELL_LEPTON_W + offsets[index] - Hitch_Offset(train[index]);
+			// A trail runs from behind the car to the leader's hitch, the hitch last.
+			std::vector<Coord> trail = Line_Part(line, offsets[index + 1], hitch);
+			std::reverse(trail.begin(), trail.end());
+			Set_Rail_Trail(train[index], trail);
+		}
+	}
+	Units_Data().Remove(engine);
+}
+
+
+// Builds the line the train stands on, from the engine to the rear car, close to the track between the units.
+static std::vector<Coord> Line_Of(UnitClass * engine, std::vector<UnitClass *> const & train)
+{
+	std::vector<Coord> line;
+	Coord const front = Move_Coord(engine->PositionCoord, engine->PrimaryFacing.Current(), HALF_WHEELBASE);
+	line.push_back(front);
+	Coord previous = front;
+	for (UnitClass * unit : train) {
+		Coord const at = unit->PositionCoord;
+		for (int step = 1; step <= 4; step++) {
+			Coord point(
+				previous.X + (at.X - previous.X) * step / 4,
+				previous.Y + (at.Y - previous.Y) * step / 4,
+				previous.Z + (at.Z - previous.Z) * step / 4);
+			if (step < 4) {
+				Dir256 dir = ::Direction(previous, at).As_Dir256();
+				Rail_Path_Snap(engine, point, dir);
+			}
+			if (Flat_Distance(line.back(), point) > 0) {
+				line.push_back(point);
+			}
+		}
+		previous = at;
+	}
+	return(line);
+}
+
+
+/// <summary>
+/// Takes a move order given to a vehicle and returns it unchanged. A standing train engine of a type with
+/// Ext.Reverse=yes that has only rail cars coupled starts to back up when the order names a cell it reaches only
+/// behind it, or by a shorter way behind it than ahead; the engine keeps the cell as its destination while its own
+/// driving is held. Any order, a stop included, ends a reversing that is under way.
+/// </summary>
+AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
+{
+	if (Units_Data().Find(unit) != nullptr) {
+		Stop_Reversing(unit, Train_Of(unit));
+	}
+	if (target == nullptr || !unit->Class->IsTrain || !Can_Reverse(unit->Class) || Is_Trailer(unit) || unit->IsInLimbo || unit->Locomotion->Is_Moving_Now()) {
+		return(target);
+	}
+	std::vector<UnitClass *> const train = Train_Of(unit);
+	if (train.empty()) {
+		return(target);
+	}
+
+	Cell const destination = target->Destination_Coord().As_Cell();
+	UnitClass * rear = train.back();
+	if (rear->PositionCoord.As_Cell() == destination) {
+		return(target);
+	}
+	std::vector<Cell> const ahead = Find_Route(unit, unit->PositionCoord.As_Cell(), unit->PrimaryFacing.Current(), destination);
+	std::vector<Cell> const behind = Find_Route(unit, rear->PositionCoord.As_Cell(), rear->PrimaryFacing.Current().Right_180(), destination);
+	if (behind.empty() || (!ahead.empty() && ahead.size() <= behind.size())) {
+		return(target);
+	}
+
+	ReverseUnitData & data = Units_Data().Fetch(unit);
+	data.Destination = destination;
+	data.Route = behind;
+	data.Next = 1;
+	data.Speed = 0;
+	data.Blocked = 0;
+	data.Overrun = 0;
+	data.Line = Line_Of(unit, train);
+	return(target);
+}
+
+
+
+
+/// <summary>
+/// Moves a reversing train by one frame: the rear car runs on along its route, then on along the track until the
+/// engine stands in the cell it was sent to, and the rest of the train is pushed after it. Returns whether the
+/// train is reversing.
+/// </summary>
+bool Rail_Reverse_AI(UnitClass * unit)
+{
+	ReverseUnitData * data = Units_Data().Find(unit);
+	if (data == nullptr) {
+		return(false);
+	}
+	std::vector<UnitClass *> const train = Train_Of(unit);
+	if (train.empty() || !unit->IsActive || unit->IsInLimbo) {
+		Stop_Reversing(unit, train);
+		return(false);
+	}
+
+	int const full = std::max(1, (int)(unit->Get_Max_Speed() * unit->House->GroundspeedBias * unit->SpeedBias));
+	data->Speed = std::min(full, data->Speed + std::max(1, full / ACCELERATION_FRAMES));
+
+	Coord const head = data->Line.back();
+	Coord const engine_at = unit->PositionCoord;
+	Coord const goal = Coord(data->Destination);
+
+	// The engine has arrived when it stands in its cell within one frame's run of the centre.
+	if (engine_at.As_Cell() == data->Destination && Flat_Distance(engine_at, goal) <= data->Speed) {
+		Stop_Reversing(unit, train);
+		unit->Assign_Destination(nullptr);
+		return(false);
+	}
+
+	Coord target;
+	bool on_route = data->Next < (int)data->Route.size();
+	if (on_route) {
+		target = Coord(data->Route[data->Next]);
+	} else {
+		Coord const before = Line_Point(data->Line, HALF_WHEELBASE);
+		target = Move_Coord(head, Flat_Distance(before, head) > 0 ? ::Direction(before, head) : train.back()->PrimaryFacing.Current().Right_180(), CELL_LEPTON_W);
+	}
+
+	int const left = Flat_Distance(head, target);
+	int const run = std::min(data->Speed, std::max(left, 1));
+	Coord next = head;
+	if (left > 0) {
+		next.X += (target.X - head.X) * run / left;
+		next.Y += (target.Y - head.Y) * run / left;
+	}
+	Dir256 dir = ::Direction(head, target).As_Dir256();
+	Coord snapped = next;
+	Dir256 snapped_dir = dir;
+	Rail_Path_Snap(unit, snapped, snapped_dir);
+
+	// Where track lines cross, as in a switch, the nearest line may run across the way to the next cell; the step
+	// then goes straight on, since the centres of the cells on a route lie on its track.
+	int const turn = std::abs((int)(signed char)(unsigned char)((int)snapped_dir - (int)dir));
+	if (turn <= 32 && Flat_Distance(snapped, target) * 2 <= Flat_Distance(head, target) * 2 - run) {
+		next = snapped;
+		dir = snapped_dir;
+	}
+	next.Z = Track_Height(next, head.Z);
+
+	// The rear car's front end checks the cell it is about to enter.
+	Coord const nose = Move_Coord(next, DirType(dir), HALF_WHEELBASE);
+	Cell const nose_cell = Track_Cell(nose);
+	bool const leaving = nose_cell != Track_Cell(Move_Coord(head, DirType(dir), HALF_WHEELBASE));
+	bool const track = Map[nose_cell].Land_Type() == LAND_RAILROAD;
+	if (leaving && (!track || unit->Can_Enter_Cell(&Map[nose_cell]) != MOVE_OK)) {
+		if (!on_route && !track) {
+			Stop_Reversing(unit, train);
+			unit->Assign_Destination(nullptr);
+			return(false);
+		}
+		data->Speed = 0;
+		if (++data->Blocked > BLOCKED_FRAMES_MAX) {
+			Stop_Reversing(unit, train);
+			unit->Assign_Destination(nullptr);
+			return(false);
+		}
+		return(true);
+	}
+	data->Blocked = 0;
+
+	if (on_route && left <= data->Speed) {
+		data->Next++;
+	}
+	if (!on_route) {
+		data->Overrun += Flat_Distance(head, next);
+		int const length = Offsets(train).front();
+		if (data->Overrun > length + 2 * CELL_LEPTON_W) {
+			Stop_Reversing(unit, train);
+			unit->Assign_Destination(nullptr);
+			return(false);
+		}
+	}
+
+	if (Flat_Distance(head, next) > 0) {
+		data->Line.push_back(next);
+	}
+
+	// Points well behind the engine are no longer needed.
+	int const keep = Offsets(train).front() + 2 * HALF_WHEELBASE;
+	int along = 0;
+	size_t first = data->Line.size() - 1;
+	while (first > 0 && along < keep) {
+		along += Flat_Distance(data->Line[first - 1], data->Line[first]);
+		first--;
+	}
+	if (first > 0) {
+		data->Line.erase(data->Line.begin(), data->Line.begin() + first);
+	}
+
+	Place_Train(unit, train, data->Line);
+	return(true);
+}
+
+
+/// <summary>
+/// Returns whether the vehicle backs up as a train, so its own driving must not move it.
+/// </summary>
+bool Rail_Reverse_Holds_Drive(FootClass const * foot)
+{
+	ReverseUnitData const * data = Units_Data().Find(foot);
+	return(data != nullptr);
+}
+
+
+void Rail_Reverse_Object_Destroyed(AbstractClass const * object)
+{
+	Types().Remove(object);
+	Units_Data().Remove(object);
+}
+
+
+void Rail_Reverse_Serialize(SaveStreamClass & stream)
+{
+	Types().Serialize(stream, [](SaveStreamClass & s, ReverseTypeData & data) {
+		s.Serialize(data.CanReverse);
+	});
+	Units_Data().Serialize(stream, [](SaveStreamClass & s, ReverseUnitData & data) {
+		s.Serialize(data.Destination);
+		int count = (int)data.Route.size();
+		s.Serialize(count);
+		if (s.Is_Loading() && !s.Reserve(data.Route, count)) {
+			return;
+		}
+		for (Cell & cell : data.Route) {
+			s.Serialize(cell);
+		}
+		s.Serialize(data.Next);
+		count = (int)data.Line.size();
+		s.Serialize(count);
+		if (s.Is_Loading() && !s.Reserve(data.Line, count)) {
+			return;
+		}
+		for (Coord & point : data.Line) {
+			s.Serialize(point);
+		}
+		s.Serialize(data.Speed);
+		s.Serialize(data.Blocked);
+		s.Serialize(data.Overrun);
+	});
+}
+
+
+void Rail_Reverse_Post_Load(void)
+{
+	Types().Reindex();
+	Units_Data().Reindex();
+}

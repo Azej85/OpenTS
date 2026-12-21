@@ -105,6 +105,7 @@
 #include "fork/repair_bay.h"
 #include "fork/prisoners.h"
 #include "fork/trailer.h"
+#include "fork/rail_reverse.h"
 #include "fork/veinhole_ext.h"
 #include "goptions.h"
 #include "house.h"
@@ -3250,7 +3251,7 @@ void FootClass::AI(void)
 			}
 		}
 
-		if (Locomotion != NULL && !IsSinking && !IsFalling) {
+		if (Locomotion != NULL && !IsSinking && !IsFalling && !Rail_Reverse_Holds_Drive(this)) {
 			Locomotion->Process();
 			if (!IsActive) {
 				return;

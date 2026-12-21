@@ -13,6 +13,8 @@
 #include "facing.hh"
 #include "mouse.hh"
 
+#include <vector>
+
 class AbstractClass;
 class FootClass;
 class ObjectClass;
@@ -64,6 +66,12 @@ FacingType Trailer_Arc_Facing(FootClass * object, FacingType wanted, Coord const
 void Trailer_Exact_Facing(UnitClass const * unit, Matrix3D & matrix);
 
 void Clear_Trailer_Gap(UnitClass const * unit);
+
+// Rail car coupling for a train that backs up (fork/rail_reverse.cpp).
+bool Is_Rail_Car(UnitClass const * unit);
+int Rail_Car_Gap(UnitClass const * car);
+int Hitch_Offset(UnitClass const * unit);
+void Set_Rail_Trail(UnitClass const * lead, std::vector<Coord> const & points);
 void Trailer_Leave_Line(UnitClass * unit);
 UnitClass * Hitch_Target(UnitClass const * unit);
 void Set_Hitch_Target(UnitClass const * unit, UnitClass * trailer);

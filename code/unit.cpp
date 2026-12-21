@@ -134,6 +134,7 @@
 #include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/rail_reverse.h"
 #include "fork/tunnel_mouth.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
@@ -526,7 +527,7 @@ void UnitClass::AI(void)
 		Commence();
 	}
 	BASECLASS::AI();
-	if (IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
+	if (!Rail_Reverse_AI(this) && IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
 		Drag_Trailers();
 	}
 	Wreck_AI(this);
@@ -5619,6 +5620,8 @@ void UnitClass::Assign_Destination(AbstractClass * target, bool immediate)
 			return;
 		}
 	}
+
+	target = Rail_Reverse_Order(this, target);
 
 	/*
 	**	Abort early if there is anything wrong with the parameters

@@ -546,6 +546,42 @@ FacingType Trailer_Arc_Facing(FootClass * object, FacingType wanted, Coord const
 
 
 /// <summary>
+/// Returns whether the unit is a trailer that runs on the track behind the vehicle in front (Ext.Coupling=Rail).
+/// </summary>
+bool Is_Rail_Car(UnitClass const * unit)
+{
+	return(unit != nullptr && Is_Trailer(unit) && Trailer_Data(unit).Coupling == COUPLING_RAIL);
+}
+
+
+/// <summary>
+/// Returns the distance along the track from a rail car's centre to the hitch of the vehicle in front.
+/// </summary>
+int Rail_Car_Gap(UnitClass const * car)
+{
+	return(Kingpin_Distance(car));
+}
+
+
+/// <summary>
+/// Returns how far behind the vehicle's centre its trailer couples.
+/// </summary>
+int Hitch_Offset(UnitClass const * unit)
+{
+	return(Type_Data(unit->Class).HitchOffset);
+}
+
+
+/// <summary>
+/// Replaces the hitch path that the vehicle's rail car follows; the points run from behind the car to the hitch.
+/// </summary>
+void Set_Rail_Trail(UnitClass const * lead, std::vector<Coord> const & points)
+{
+	Unit_Data(lead).TrailPoints = points;
+}
+
+
+/// <summary>
 /// Returns the point where this vehicle's trailer is coupled: HitchOffset behind the middle of its body as
 /// drawn, which for a vehicle with Ext.Footprint= may lie off its centre.
 /// </summary>

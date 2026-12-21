@@ -459,6 +459,12 @@ namespace
 				if (ok) {
 					first->Assign_Mission(mission);
 				}
+			} else if (ok && what == "stop") {
+				// The same steps as the player's stop order (EventClass::Execute_IDLE) for a unit on level ground.
+				first->Assign_Destination(NULL);
+				first->Assign_Target(NULL);
+				first->Assign_Mission(MISSION_GUARD);
+				first->Commence();
 			} else if (ok && what == "hitch") {
 				UnitClass * trailer = dynamic_cast<UnitClass *>(Find(arg(2)));
 				ok = unit != NULL && trailer != NULL;
