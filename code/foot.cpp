@@ -146,6 +146,7 @@
 #include <cstring>
 #include <intrin.h>
 #include <iterator>
+#include "fork/light_bridge.h"
 
 
 DynamicVectorClass<FootClass *> Feet;
@@ -3387,6 +3388,7 @@ int FootClass::Current_Speed(void)
 		speed /= 2;
 	}
 	speed = speed * Veinhole_Speed_Percent(this) / 100;
+	speed = speed * Light_Bridge_Speed_Percent(this) / 100;
 	return(speed);
 }
 

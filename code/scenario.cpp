@@ -102,6 +102,7 @@
 #include "fork/fork.h"
 #include "fork/mod_rules.h"
 #include "fork/veinhole_ext.h"
+#include "fork/light_bridge.h"
 #include "getcpu.h"
 #include "globals.h"
 #include "goptions.h"
@@ -2090,6 +2091,7 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 	Call_Back();
 
 	Veinhole_Read_Scenario(ini);
+	Light_Bridge_Read_Scenario(ini);
 
 	/*
 	**

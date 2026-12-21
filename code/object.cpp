@@ -131,6 +131,7 @@
 #include "tagtype.h"
 #include "tracker.h"
 #include "fork/veinhole_ext.h"
+#include "fork/light_bridge.h"
 
 #include <algorithm>
 #include <cassert>
@@ -1081,6 +1082,7 @@ Rect ObjectClass::Get_Visual_Rect(void) const
 
 	Point2D point;
 	TacticalMap->Coord_To_Pixel(Render_Coord(), point);
+	point.Y -= Light_Bridge_Draw_Lift(this);
 
 	ShapeSet const * shape = (ShapeSet const *)Get_Image_Data();
 	if (shape == NULL) {
@@ -1116,6 +1118,7 @@ Rect ObjectClass::Get_Render_Rect(void)
 
 	Point2D drawpoint;
 	TacticalMap->Coord_To_Pixel(Render_Coord(), drawpoint);
+	drawpoint.Y -= Light_Bridge_Draw_Lift(this);
 
 	ShapeSet const * sdata = (ShapeSet const *)Class_Of()->Get_Image_Data();
 	if (sdata == NULL) {
@@ -1173,6 +1176,7 @@ bool ObjectClass::Render(Rect & cliprect, bool forced, bool extras_only) const
 		IsToDisplay = false;
 
 		if (TacticalMap->Coord_To_Pixel(Render_Coord(), point) || RTTI == RTTI_PARTICLESYSTEM) {
+			point.Y -= Light_Bridge_Draw_Lift(this);
 
 			cliprect = Intersect(cliprect, TacticalRect);
 

@@ -183,6 +183,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include "fork/light_bridge.h"
 
 char const * const UnitClass::INI_NAME = "Units";
 
@@ -2939,6 +2940,15 @@ void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
 	if (IsInTransport) {
 		shadow_drawpoint.Y -= 14;
 	}
+	// A unit up on a light bridge deck casts its shadow on the ground below. As for aircraft, the height is written
+	// straight to the coordinate for the draw only, so that the shadow's depth is that of the ground.
+	UnitClass & self = const_cast<UnitClass &>(*this);
+	int const deck_z = Position.Z;
+	int const drop = Light_Bridge_Shadow_Drop(PositionCoord);
+	if (drop != 0) {
+		shadow_drawpoint.Y += drop;
+		self.Position.Z = Map.Get_Height_GL(PositionCoord);
+	}
 
 	int height = HeightAGL;
 	CellClass * cellptr = &Map[Get_Coord()];
@@ -2953,6 +2963,7 @@ void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
 	}
 
 	Draw_Voxel_Shadow(Class->Voxel, Class->ShadowIndex, key, &Class->ShadowVoxelIndex, xcliprect, shadow_drawpoint, Get_Isometric_View_Matrix() * main_matrix, true);
+	self.Position.Z = deck_z;
 }
 
 
@@ -3217,7 +3228,8 @@ void UnitClass::Draw_It(Point2D const & point, Rect const & cliprect) const
 			if (((!IsOnBridge && height >= BRIDGE_LEPTON_HEIGHT) || (IsOnBridge && height >= 0)) &&
 				(cptr->IsUnderBridge &&
 					(cptr->IsBridgeEastWest && cptr->Adjacent_Cell(FACING_N).IsUnderBridge ||
-					!cptr->IsBridgeEastWest && cptr->Adjacent_Cell(FACING_W).IsUnderBridge))) {
+					!cptr->IsBridgeEastWest && cptr->Adjacent_Cell(FACING_W).IsUnderBridge))
+				|| Light_Bridge_Up_On_Deck(*cptr, IsOnBridge ? height + BRIDGE_LEPTON_HEIGHT : height)) {
 			brightness = Map[cell].Brightness + (4 * (IonStormClass::Is_Ion_Storm_Active() ? Scen->IonLevelLight : Scen->LevelLight));
 		} else {
 			brightness = Map[cell].Brightness + (Map[cell].IsOvershadowed ? -500 : 0);
@@ -4064,6 +4076,9 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 	if (footprint != MOVE_OK) {
 		return(footprint);
 	}
+	if (Light_Bridge_Blocks_Vehicle(*Class, *cellptr, cell_height)) {
+		return(MOVE_NO);
+	}
 
 	bool bridge = cellptr->IsUnderBridge && (cell_height == -1 || abs(cell_height - cellptr->Height) > 1);
 	unsigned char flags = cellptr->Flag.Composite;
@@ -4083,7 +4098,8 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 			}
 		}
 		if (cellptr->Land_Type() != Class->MovementRestrictedTo && cellptr->Land_Type() != LAND_TUNNEL) {
-			if (cellptr->Overlay < OVERLAY_RAIL_BRIDGE1 || cellptr->Overlay > OVERLAY_RAIL_BRIDGE2 || cell_height == cellptr->Height) {
+			if ((cellptr->Overlay < OVERLAY_RAIL_BRIDGE1 || cellptr->Overlay > OVERLAY_RAIL_BRIDGE2 || cell_height == cellptr->Height)
+				&& !(Class->MovementRestrictedTo == LAND_RAILROAD && Light_Bridge_Is_Rail_Deck(*cellptr, cell_height))) {
 				return(MOVE_NO);
 			}
 		}

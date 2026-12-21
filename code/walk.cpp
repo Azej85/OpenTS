@@ -34,6 +34,7 @@
 #include "unit.h"
 
 #include "layer.hh"
+#include "fork/light_bridge.h"
 
 
 /// <summary>
@@ -583,6 +584,7 @@ bool WalkLocomotionClass::Mark_Head_To(Coord const & coord)
 
 		bool isbridge = Map[crd].IsUnderBridge && LinkedTo->PositionCoord.Z > 3 * LEVEL_LEPTON_H + Map.Get_Height_GL(crd);
 		HeadToCoord = Map[crd].Closest_Free_Spot(crd, any_spot, isbridge);
+		HeadToCoord = Light_Bridge_Deck_Coord(LinkedTo, HeadToCoord, isbridge);
 
 		if (!Map[HeadToCoord].Goodie_Check(LinkedTo) && !LinkedTo->IsInLimbo) {
 			HeadToCoord = COORD_NONE;

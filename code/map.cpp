@@ -108,6 +108,7 @@
 #include "overlay.hh"
 #include "ramp.hh"
 #include "fork/tunnel_width.h"
+#include "fork/light_bridge.h"
 
 #include <algorithm>
 #include <new>
@@ -3414,6 +3415,8 @@ void MapClass::Compute_Zone_Connections(void)
 
 		cptr = Iterate();
 	}
+
+	Light_Bridge_Add_Zone_Connections(ZoneConnections);
 }
 
 
@@ -10303,6 +10306,13 @@ void MapClass::Register_Zone_Connection_Entries(ZoneConnectionClass & connection
 	Cell newcell2;
 
 	CellClass * cell1ptr = &Map[from];
+
+	if (Light_Bridge_Is_Connection(connection)) {
+		int from_zone = CellSubzones[Get_Cell_Subzone_Index(from)].SubzoneID[index];
+		int to_zone = CellSubzones[Get_Cell_Subzone_Index(to)].SubzoneID[index];
+		Stage_Subzone_Link(staging, from_zone, to_zone, false);
+		return;
+	}
 
 	if (!cell1ptr->Is_Tile_Bridge() && !cell1ptr->Is_Tile_Train_Bridge()) {
 
