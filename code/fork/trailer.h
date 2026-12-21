@@ -33,13 +33,15 @@ class UnitTypeClass;
 /*
  * The ways a trailer couples to the vehicle pulling it. As in road haulage, a semitrailer has no
  * front axle and rests its kingpin on a fifth wheel over the tractor's rear axle, while a full
- * trailer stands on its own front axle and hangs its drawbar eye on a tow hook at the rear.
+ * trailer stands on its own front axle and hangs its drawbar eye on a tow hook at the rear. A rail
+ * car couples to a rail coupler and runs on the track behind the vehicle in front (fork/rail_coupling.h).
  * A vehicle's set of hitches is a mask of these values.
  */
 enum CouplingType : int {
 	COUPLING_NONE = 0,
 	COUPLING_KINGPIN = 1,
 	COUPLING_DRAWBAR = 2,
+	COUPLING_RAIL = 4,
 };
 
 void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);

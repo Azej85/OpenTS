@@ -10,6 +10,8 @@
 #include "always.h"
 
 #include "fork/trailer.h"
+#include "fork/light_bridge.h"
+#include "fork/rail_coupling.h"
 
 #include "_map.h"
 #include "_rules.h"
@@ -976,6 +978,22 @@ void UnitClass::Drag_Trailers(void)
 				return;
 			}
 			lead_data.TrailPoints.clear();
+		} else if (trailer_type.Coupling == COUPLING_RAIL) {
+			Coord spot;
+			DirType facing = trailer->PrimaryFacing.Current();
+			if (Rail_Coupling_Place(lead_data.TrailPoints, hitch, trailer->PositionCoord, Kingpin_Distance(trailer), spot, facing)) {
+				if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
+					trailer->Mark(MARK_UP);
+					trailer->PositionCoord = spot;
+					trailer->Mark(MARK_DOWN);
+				} else {
+					bool down = trailer->IsDown;
+					trailer->IsDown = false;
+					trailer->PositionCoord = spot;
+					trailer->IsDown = down;
+				}
+			}
+			trailer->PrimaryFacing.Set(facing);
 		} else {
 			int const reach = Ground_Distance(trailer->PositionCoord, hitch);
 			if (trailer_data.Gap <= 0) {
@@ -1014,8 +1032,8 @@ void UnitClass::Drag_Trailers(void)
 					spot = Move_Coord(hitch, trailer->PrimaryFacing.Current().Right_180(), trailer_data.Gap);
 				}
 				// Ground more than one level above the hitch within one coupling is the cliff over a tunnel,
-				// so a trailer there runs on at the hitch's height.
-				if (!lead->IsOnBridge) {
+				// so a trailer there runs on at the hitch's height. A trailer on a light bridge deck stays up at the hitch too.
+				if (!lead->IsOnBridge && !Light_Bridge_Up_On_Deck(Map[spot], hitch.Z - Map.Get_Height_GL(spot))) {
 					int const ground = Map.Get_Height_GL(spot);
 					spot.Z = ground > hitch.Z + LEVEL_LEPTON_H ? hitch.Z : ground;
 				}
@@ -1090,7 +1108,8 @@ void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 	data.KingpinOffset = ini.Get_Int(name, FORK_INI_KEY("KingpinOffset"), data.KingpinOffset);
 	if (ini.Is_Present(name, FORK_INI_KEY("Coupling"))) {
 		std::string const coupling = ini.Get_String(name, FORK_INI_KEY("Coupling"));
-		data.Coupling = stricmp(coupling.c_str(), "Drawbar") == 0 ? COUPLING_DRAWBAR : COUPLING_KINGPIN;
+		data.Coupling = stricmp(coupling.c_str(), "Drawbar") == 0 ? COUPLING_DRAWBAR
+			: stricmp(coupling.c_str(), "Rail") == 0 ? COUPLING_RAIL : COUPLING_KINGPIN;
 	}
 	if (ini.Is_Present(name, FORK_INI_KEY("MaxBend"))) {
 		int const degrees = ini.Get_Int(name, FORK_INI_KEY("MaxBend"), 0);
@@ -1098,13 +1117,17 @@ void Trailer_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 	}
 	bool const fifth_wheel = ini.Is_Present(name, FORK_INI_KEY("FifthWheel"));
 	bool const tow_hook = ini.Is_Present(name, FORK_INI_KEY("TowHook"));
-	if (fifth_wheel || tow_hook) {
+	bool const rail_coupler = ini.Is_Present(name, FORK_INI_KEY("RailCoupler"));
+	if (fifth_wheel || tow_hook || rail_coupler) {
 		int hitches = data.Hitches > 0 ? data.Hitches : COUPLING_NONE;
 		if (fifth_wheel) {
 			hitches = ini.Get_Bool(name, FORK_INI_KEY("FifthWheel"), false) ? (hitches | COUPLING_KINGPIN) : (hitches & ~COUPLING_KINGPIN);
 		}
 		if (tow_hook) {
 			hitches = ini.Get_Bool(name, FORK_INI_KEY("TowHook"), false) ? (hitches | COUPLING_DRAWBAR) : (hitches & ~COUPLING_DRAWBAR);
+		}
+		if (rail_coupler) {
+			hitches = ini.Get_Bool(name, FORK_INI_KEY("RailCoupler"), false) ? (hitches | COUPLING_RAIL) : (hitches & ~COUPLING_RAIL);
 		}
 		data.Hitches = hitches;
 	}
