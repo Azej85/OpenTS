@@ -15,6 +15,7 @@
 class AbstractClass;
 class CCINIClass;
 class Cell;
+class CellClass;
 class Coord;
 class FootClass;
 class OverlayTypeClass;
@@ -33,6 +34,9 @@ class SaveStreamClass;
  */
 
 void Rail_Path_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini);
+
+// Whether a train can run over a cell: a railroad on the ground or the deck of a light bridge.
+bool Rail_Is_Track(CellClass const & cell);
 
 // Whether a train may go from one cell to the next one beside it, coming from the cell before (null at the start).
 bool Rail_Path_Allows_Step(Cell const * before, Cell const & from, Cell const & to);

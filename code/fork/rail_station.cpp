@@ -212,7 +212,7 @@ static std::vector<Cell> Platform_Cells(BuildingClass const * station)
 	for (int y = -range; y < height + range; y++) {
 		for (int x = -range; x < width + range; x++) {
 			Cell const cell((short)(origin.X + x), (short)(origin.Y + y));
-			if (Map.In_Radar(cell) && Map[cell].Land_Type() == LAND_RAILROAD) {
+			if (Map.In_Radar(cell) && Rail_Is_Track(Map[cell])) {
 				cells.push_back(cell);
 			}
 		}
@@ -247,7 +247,7 @@ static Cell Engine_Cell(UnitClass * engine, Cell const & platform, std::vector<C
 	Cell cell = platform;
 	for (int index = 0; index < steps; index++) {
 		Cell const next((short)(cell.X + dx), (short)(cell.Y + dy));
-		if (!Map.In_Radar(next) || Map[next].Land_Type() != LAND_RAILROAD) {
+		if (!Map.In_Radar(next) || !Rail_Is_Track(Map[next])) {
 			break;
 		}
 		cell = next;
@@ -397,7 +397,7 @@ static bool Find_Siding(UnitClass * engine, Cell const & platform, std::vector<C
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
 				Cell const next((short)(cell.X + x), (short)(cell.Y + y));
-				if (Map.In_Radar(next) && Map[next].Land_Type() == LAND_RAILROAD && Rail_Path_Allows_Step(nullptr, cell, next)
+				if (Map.In_Radar(next) && Rail_Is_Track(Map[next]) && Rail_Path_Allows_Step(nullptr, cell, next)
 					&& seen.insert({ next.X, next.Y }).second) {
 					cells.push_back(next);
 				}

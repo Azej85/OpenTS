@@ -89,7 +89,7 @@ static Cell Next_Track_Cell(Cell const & before, Cell const & cell)
 		for (int const turn : { 0, 1, 7 }) {
 			int const * step = around[(face + turn) % 8];
 			Cell const next((short)(cell.X + step[0]), (short)(cell.Y + step[1]));
-			if (Map.In_Radar(next) && Map[next].Land_Type() == LAND_RAILROAD && Rail_Path_Allows_Step(&before, cell, next)) {
+			if (Map.In_Radar(next) && Rail_Is_Track(Map[next]) && Rail_Path_Allows_Step(&before, cell, next)) {
 				return(next);
 			}
 		}

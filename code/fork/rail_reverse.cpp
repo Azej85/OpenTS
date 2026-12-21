@@ -259,7 +259,7 @@ static Cell Track_Cell(Coord const & coord)
 	static int const nudges[4][2] = { { -NEAR_CORNER, 0 }, { NEAR_CORNER, 0 }, { 0, -NEAR_CORNER }, { 0, NEAR_CORNER } };
 
 	Cell const cell = coord.As_Cell();
-	if (Map[cell].Land_Type() == LAND_RAILROAD) {
+	if (Rail_Is_Track(Map[cell])) {
 		return(cell);
 	}
 	for (auto const & nudge : nudges) {
@@ -267,7 +267,7 @@ static Cell Track_Cell(Coord const & coord)
 		near_point.X += nudge[0];
 		near_point.Y += nudge[1];
 		Cell const near_cell = near_point.As_Cell();
-		if (Map[near_cell].Land_Type() == LAND_RAILROAD) {
+		if (Rail_Is_Track(Map[near_cell])) {
 			return(near_cell);
 		}
 	}
@@ -501,7 +501,7 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	Coord const nose = Move_Coord(next, DirType(dir), HALF_WHEELBASE);
 	Cell const nose_cell = Track_Cell(nose);
 	bool const leaving = nose_cell != Track_Cell(Move_Coord(head, DirType(dir), HALF_WHEELBASE));
-	bool const track = Map[nose_cell].Land_Type() == LAND_RAILROAD;
+	bool const track = Rail_Is_Track(Map[nose_cell]);
 	if (leaving && (!track || unit->Can_Enter_Cell(&Map[nose_cell]) != MOVE_OK)) {
 		if (!on_route && !track) {
 			Stop_Reversing(unit, train);

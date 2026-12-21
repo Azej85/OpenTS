@@ -17,6 +17,7 @@
 #include "cell.h"
 #include "foot.h"
 #include "fork/fork.h"
+#include "fork/light_bridge.h"
 #include "fork/sidetable.h"
 #include "inline.h"
 #include "overtype.h"
@@ -106,6 +107,12 @@ void Rail_Path_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini)
 			data.Frames[frame] = std::move(lines);
 		}
 	}
+}
+
+
+bool Rail_Is_Track(CellClass const & cell)
+{
+	return(cell.Land_Type() == LAND_RAILROAD || Light_Bridge_Is_Rail_Deck(cell, -1));
 }
 
 
