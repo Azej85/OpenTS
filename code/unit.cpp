@@ -135,6 +135,7 @@
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "fork/rail_reverse.h"
+#include "fork/rail_station.h"
 #include "fork/tunnel_mouth.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
@@ -535,6 +536,7 @@ void UnitClass::AI(void)
 	Footprint_AI(this);
 	Salvage_AI(this);
 	Prisoners_AI(this);
+	Rail_Station_AI(this);
 
 	if (IsSinking && IsSinkingFromDeath) {
 		PositionCoord = PositionCoord - Coord(0, 0, 5);

@@ -10,6 +10,9 @@
 
 #pragma once
 
+#include <vector>
+
+class Cell;
 class AbstractClass;
 class CCINIClass;
 class FootClass;
@@ -28,7 +31,7 @@ class UnitTypeClass;
 
 void Rail_Reverse_Read_INI(UnitTypeClass const * type, CCINIClass const & ini);
 
-// Takes a move order given to a vehicle and returns the destination its own driving is to take: none while it reverses.
+// Takes a move order given to a vehicle, starting or ending its reversing, and returns the order unchanged.
 AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target);
 
 // Moves a reversing train by one frame. Returns whether the train is reversing, so its trailers are left in place.
@@ -36,6 +39,13 @@ bool Rail_Reverse_AI(UnitClass * unit);
 
 // Whether the vehicle's own driving is held while it backs up.
 bool Rail_Reverse_Holds_Drive(FootClass const * foot);
+
+// The cells to a destination, on the way the train would take when ordered there: from the engine, or from the rear
+// car when backward is set. Empty when the train cannot get there.
+std::vector<Cell> Rail_Route(UnitClass * engine, Cell const & destination, bool & backward);
+
+// Leptons between the centres of the engine and the rear car.
+int Rail_Train_Length(UnitClass * engine);
 
 void Rail_Reverse_Object_Destroyed(AbstractClass const * object);
 void Rail_Reverse_Serialize(SaveStreamClass & stream);

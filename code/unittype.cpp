@@ -61,6 +61,7 @@
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "fork/rail_reverse.h"
+#include "fork/rail_station.h"
 #include "fork/vehicle_capture.h"
 #include "fork/driver_kill.h"
 #include "fork/immobile.h"
@@ -406,6 +407,7 @@ bool UnitTypeClass::Read_INI(CCINIClass const & ini)
 		IsCarriesCrate = ini.Get_Bool(Name(), "CarriesCrate", IsCarriesCrate);
 		Trailer_Read_INI(this, ini);
 		Rail_Reverse_Read_INI(this, ini);
+		Rail_Station_Read_INI(this, ini);
 		Vehicle_Capture_Read_INI(this, ini);
 		Wreck_Read_INI(this, ini);
 		Immobile_Read_INI(this, ini);
@@ -593,6 +595,7 @@ void UnitTypeClass::Compute_CRC(CRCEngine & crc) const
 	crc(IsLargeVisceroid);
 	crc(IsCarriesCrate);
 	Trailer_Compute_CRC(this, crc);
+	Rail_Station_Compute_CRC(this, crc);
 	Tiberium_Cargo_Compute_CRC(this, crc);
 	Prisoners_Compute_CRC(this, crc);
 	crc(IsNonVehicle);

@@ -331,6 +331,36 @@ static std::vector<Coord> Line_Of(UnitClass * engine, std::vector<UnitClass *> c
 
 
 /// <summary>
+/// Returns the cells the train would pass when ordered to a destination. The way behind the train counts only for a
+/// type with Ext.Reverse=yes and rail cars alone, and is taken when it is the only one or the shorter one; backward
+/// is then set and the route starts at the rear car. Returns no cells when the train cannot get there.
+/// </summary>
+std::vector<Cell> Rail_Route(UnitClass * engine, Cell const & destination, bool & backward)
+{
+	backward = false;
+	std::vector<Cell> const ahead = Find_Route(engine, engine->PositionCoord.As_Cell(), engine->PrimaryFacing.Current(), destination);
+	std::vector<UnitClass *> const train = Train_Of(engine);
+	if (train.empty() || !Can_Reverse(engine->Class)) {
+		return(ahead);
+	}
+	UnitClass const * rear = train.back();
+	std::vector<Cell> const behind = Find_Route(engine, rear->PositionCoord.As_Cell(), rear->PrimaryFacing.Current().Right_180(), destination);
+	if (behind.empty() || (!ahead.empty() && ahead.size() <= behind.size())) {
+		return(ahead);
+	}
+	backward = true;
+	return(behind);
+}
+
+
+int Rail_Train_Length(UnitClass * engine)
+{
+	std::vector<UnitClass *> const train = Train_Of(engine);
+	return(train.empty() ? 0 : Offsets(train).front());
+}
+
+
+/// <summary>
 /// Takes a move order given to a vehicle and returns it unchanged. A standing train engine of a type with
 /// Ext.Reverse=yes that has only rail cars coupled starts to back up when the order names a cell it reaches only
 /// behind it, or by a shorter way behind it than ahead; the engine keeps the cell as its destination while its own
@@ -354,9 +384,9 @@ AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
 	if (rear->PositionCoord.As_Cell() == destination) {
 		return(target);
 	}
-	std::vector<Cell> const ahead = Find_Route(unit, unit->PositionCoord.As_Cell(), unit->PrimaryFacing.Current(), destination);
-	std::vector<Cell> const behind = Find_Route(unit, rear->PositionCoord.As_Cell(), rear->PrimaryFacing.Current().Right_180(), destination);
-	if (behind.empty() || (!ahead.empty() && ahead.size() <= behind.size())) {
+	bool backward = false;
+	std::vector<Cell> const behind = Rail_Route(unit, destination, backward);
+	if (!backward) {
 		return(target);
 	}
 
