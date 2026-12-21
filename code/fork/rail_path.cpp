@@ -22,6 +22,7 @@
 #include "overtype.h"
 #include "techtype.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -29,6 +30,12 @@
 
 // Farther than this from every line, a step keeps the engine's position (a track drawn without lines).
 static constexpr int SNAP_DISTANCE = CELL_LEPTON_W * 3 / 8;
+
+
+// A step between two cells follows a line passing its midpoint within this distance, at an angle of at most 22 degrees
+// (the square of its cosine). On the track set the steps along a line are within 5 degrees, the others beyond 43.
+static constexpr double STEP_DISTANCE = CELL_LEPTON_W * 0.45;
+static constexpr double STEP_COS2 = 0.86;
 
 
 struct TrackLineData
@@ -99,6 +106,79 @@ void Rail_Path_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini)
 			data.Frames[frame] = std::move(lines);
 		}
 	}
+}
+
+
+// The lines of the overlay a cell shows, or null when it has none.
+static std::vector<int> const * Cell_Lines(Cell const & at)
+{
+	if (!Map.In_Radar(at)) {
+		return(nullptr);
+	}
+	CellClass const & cell = Map[at];
+	if (cell.Overlay == OVERLAY_NONE) {
+		return(nullptr);
+	}
+	TrackLineData const * data = Types().Find(OverlayTypes[cell.Overlay]);
+	if (data == nullptr || cell.OverlayData >= data->Frames.size() || data->Frames[cell.OverlayData].empty()) {
+		return(nullptr);
+	}
+	return(&data->Frames[cell.OverlayData]);
+}
+
+
+/// <summary>
+/// Returns whether a line leads a train from a cell to the one beside it, and whether that step turns by at most 45
+/// degrees from the step before. A step to or from a cell without lines is always allowed.
+/// </summary>
+bool Rail_Path_Allows_Step(Cell const * before, Cell const & from, Cell const & to)
+{
+	if (Cell_Lines(from) == nullptr || Cell_Lines(to) == nullptr) {
+		return(true);
+	}
+	int const step_x = to.X - from.X;
+	int const step_y = to.Y - from.Y;
+	if (before != nullptr) {
+		int const last_x = from.X - before->X;
+		int const last_y = from.Y - before->Y;
+
+		// Of two neighbouring steps, those at most 45 degrees apart have a positive product.
+		if (std::abs(last_x) <= 1 && std::abs(last_y) <= 1 && last_x * step_x + last_y * step_y <= 0) {
+			return(false);
+		}
+	}
+
+	double const middle_x = (from.X + to.X + 1) * (CELL_LEPTON_W / 2.0);
+	double const middle_y = (from.Y + to.Y + 1) * (CELL_LEPTON_H / 2.0);
+	double const step2 = step_x * step_x + step_y * step_y;
+	for (int y = std::min(from.Y, to.Y) - 1; y <= std::max(from.Y, to.Y) + 1; y++) {
+		for (int x = std::min(from.X, to.X) - 1; x <= std::max(from.X, to.X) + 1; x++) {
+			std::vector<int> const * lines = Cell_Lines(Cell((short)x, (short)y));
+			if (lines == nullptr) {
+				continue;
+			}
+			for (std::size_t i = 0; i < lines->size(); i += 1 + (*lines)[i] * 2) {
+				for (int p = 0; p + 1 < (*lines)[i]; p++) {
+					double const ax = x * (double)CELL_LEPTON_W + (*lines)[i + 1 + p * 2];
+					double const ay = y * (double)CELL_LEPTON_H + (*lines)[i + 2 + p * 2];
+					double const sx = x * (double)CELL_LEPTON_W + (*lines)[i + 3 + p * 2] - ax;
+					double const sy = y * (double)CELL_LEPTON_H + (*lines)[i + 4 + p * 2] - ay;
+					double const length2 = sx * sx + sy * sy;
+					double const along = sx * step_x + sy * step_y;
+					if (length2 <= 0 || along * along < STEP_COS2 * length2 * step2) {
+						continue;
+					}
+					double const t = std::clamp(((middle_x - ax) * sx + (middle_y - ay) * sy) / length2, 0.0, 1.0);
+					double const dx = ax + sx * t - middle_x;
+					double const dy = ay + sy * t - middle_y;
+					if (dx * dx + dy * dy <= STEP_DISTANCE * STEP_DISTANCE) {
+						return(true);
+					}
+				}
+			}
+		}
+	}
+	return(false);
 }
 
 

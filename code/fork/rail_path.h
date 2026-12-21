@@ -14,6 +14,7 @@
 
 class AbstractClass;
 class CCINIClass;
+class Cell;
 class Coord;
 class FootClass;
 class OverlayTypeClass;
@@ -27,10 +28,15 @@ class SaveStreamClass;
  * and its value lists the centre lines crossing a cell showing that frame: points "x,y" in leptons from the cell's
  * corner, separated by commas, and lines separated by "|". The pathfinding, the cells a train reserves and its
  * speed stay those of the engine; each step is moved to the nearest point of a line within 3/8 of a cell, and the
- * train faces along the line. Cars coupled with Ext.Coupling=Rail follow the engine's trail and so take the line too.
+ * train faces along the line. A route goes from one track cell to the next only along a line and never turns by more
+ * than 45 degrees at a cell, so a train does not change over to a track that only lies beside its own. Cars coupled with Ext.Coupling=Rail follow the engine's trail and so take the line too.
  */
 
 void Rail_Path_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini);
+
+// Whether a train may go from one cell to the next one beside it, coming from the cell before (null at the start).
+bool Rail_Path_Allows_Step(Cell const * before, Cell const & from, Cell const & to);
+
 void Rail_Path_Snap(FootClass const * foot, Coord & coord, Dir256 & dir);
 
 void Rail_Path_Object_Destroyed(AbstractClass const * object);
