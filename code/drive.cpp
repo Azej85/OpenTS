@@ -64,6 +64,7 @@
 #include "detmath.h"
 #include "foot.h"
 #include "fork/steered_turn.h"
+#include "fork/rail_path.h"
 #include "fork/trailer.h"
 #include "globals.h"
 #include "house.h"
@@ -1021,6 +1022,7 @@ bool DriveLocomotionClass::While_Moving(bool just_started)
 
 				dir = ptr[TrackIndex].Facing;
 				Coord newcoord = Coord(Smooth_Turn(offset, dir), 0);
+				Rail_Path_Snap(LinkedTo, newcoord, dir);
 				Cell newcell = newcoord.As_Cell();
 
 				if (LinkedTo->PositionCoord.As_Cell() != newcoord.As_Cell()) {
@@ -1246,7 +1248,9 @@ bool DriveLocomotionClass::While_Moving(bool just_started)
 			Coord oldcoord = LinkedTo->PositionCoord;
 
 			dir = ptr[TrackIndex].Facing;
-			Coord movement = Coord(Smooth_Turn(offset, dir) - LinkedTo->PositionCoord, 0);
+			Coord step = Coord(Smooth_Turn(offset, dir), 0);
+			Rail_Path_Snap(LinkedTo, step, dir);
+			Coord movement = Coord(Point2D(step.X - LinkedTo->PositionCoord.X, step.Y - LinkedTo->PositionCoord.Y), 0);
 			Coord stepcoord = movement + LinkedTo->PositionCoord;
 			CellClass * stepcellptr = &Map[stepcoord];
 

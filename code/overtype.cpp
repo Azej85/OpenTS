@@ -74,6 +74,7 @@
 #include "sun.h"
 #include "swizzle.h"
 #include "tracker.h"
+#include "fork/rail_path.h"
 
 
 /// <summary>
@@ -415,6 +416,7 @@ bool OverlayTypeClass::Read_INI(CCINIClass const & ini)
 		IsDrawFlat = ini.Get_Bool(IniName, "DrawFlat", IsDrawFlat);
 		IsARock = ini.Get_Bool(IniName, "IsARock", IsARock);
 		IsBuildableOver = ini.Get_Bool(IniName, "BuildableOver", IsBuildableOver);
+		Rail_Path_Read_INI(this, ini);
 
 		return(true);
 	}
