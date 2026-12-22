@@ -18,6 +18,7 @@
 #include "cell.h"
 #include "crc.h"
 #include "fork/fork.h"
+#include "fork/railway.h"
 #include "fork/rail_path.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_traffic.h"
@@ -175,7 +176,7 @@ void Rail_Station_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc)
 static StationTypeData const * Station_Data(BuildingClass const * building)
 {
 	StationTypeData const * data = Station_Types().Find(building->Class);
-	return(data != nullptr && data->IsStation ? data : nullptr);
+	return(Railway_Enabled() && data != nullptr && data->IsStation ? data : nullptr);
 }
 
 
@@ -352,7 +353,7 @@ static void Start(UnitClass * engine, ShuttleData & data, StationTrip const & tr
 static bool Runs_Trips(UnitClass const * unit)
 {
 	ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
-	return(type != nullptr && type->IsShuttle && !unit->House->Is_Human_Player() && unit->Team == nullptr);
+	return(Railway_Enabled() && type != nullptr && type->IsShuttle && !unit->House->Is_Human_Player() && unit->Team == nullptr);
 }
 
 

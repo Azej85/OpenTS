@@ -51,6 +51,9 @@ bool Rail_Path_Is_On_Slope(CellClass const & cell);
 // matrix alone, for every other unit and away from slopes. Only for drawing.
 bool Rail_Path_Slope_Matrix(UnitClass const * unit, Matrix3D & matrix);
 
+// Whether the cell shows an overlay with Ext.TrackLines=. Such a track stays open to trains right behind a cliff.
+bool Rail_Path_Has_Lines(CellClass const & cell);
+
 // Whether a train may go from one cell to the next one beside it, coming from the cell before (null at the start).
 bool Rail_Path_Allows_Step(Cell const * before, Cell const & from, Cell const & to);
 

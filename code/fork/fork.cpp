@@ -40,13 +40,14 @@
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
 #include "fork/rail_traffic.h"
+#include "fork/railway.h"
 #include "fork/veinhole_ext.h"
 #include "fork/veinhole_fix.h"
 #include "savestream.h"
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 39;
+static constexpr int FORK_SAVE_VERSION = 40;
 
 
 /// <summary>
@@ -139,6 +140,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Rail_Reverse_Serialize(stream);
 	Rail_Station_Serialize(stream);
 	Rail_Traffic_Serialize(stream);
+	Railway_Serialize(stream);
 }
 
 

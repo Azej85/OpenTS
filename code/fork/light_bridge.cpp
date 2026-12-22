@@ -9,6 +9,7 @@
 #include "always.h"
 #include "fork/light_bridge.h"
 #include "fork/fork.h"
+#include "fork/railway.h"
 #include "fork/sidetable.h"
 #include "_map.h"
 #include "ccini.h"
@@ -49,7 +50,7 @@ static SideTable<LightSpanData> & Spans(void)
 
 static LightSpanData const * Cell_Span(CellClass const & cell)
 {
-	return(cell.Overlay == OVERLAY_NONE ? nullptr : Spans().Find(OverlayTypes[cell.Overlay]));
+	return(!Railway_Enabled() || cell.Overlay == OVERLAY_NONE ? nullptr : Spans().Find(OverlayTypes[cell.Overlay]));
 }
 
 

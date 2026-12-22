@@ -21,6 +21,8 @@
 #include "crc.h"
 #include "findmake.h"
 #include "fork/fork.h"
+#include "fork/railway.h"
+#include "fork/rail_reverse.h"
 #include "fork/footprint.h"
 #include "fork/sidetable.h"
 #include "fork/steered_turn.h"
@@ -169,10 +171,9 @@ bool Is_Trailer_Type(UnitTypeClass const * type)
 int Hitch_Couplings(UnitTypeClass const * type)
 {
 	TrailerTypeData const & data = Type_Data(type);
-	if (data.Hitches >= 0) {
-		return(data.Hitches);
-	}
-	return(data.TrailerType != nullptr ? Type_Data(data.TrailerType).Coupling : COUPLING_NONE);
+	int const hitches = data.Hitches >= 0 ? data.Hitches
+		: data.TrailerType != nullptr ? Type_Data(data.TrailerType).Coupling : COUPLING_NONE;
+	return(Railway_Enabled() ? hitches : hitches & ~COUPLING_RAIL);
 }
 
 
@@ -653,7 +654,11 @@ void UnitClass::Hitch_Trailers(void)
 {
 	UnitClass * lead = this;
 	for (int link = 0; link < MAX_TRAILERS && Type_Data(lead->Class).TrailerType != NULL && lead->FollowingMe == NULL; link++) {
-		UnitClass * trailer = (UnitClass *)Type_Data(lead->Class).TrailerType->Create_One_Of(House);
+		UnitTypeClass * type = Type_Data(lead->Class).TrailerType;
+		if (!Railway_Enabled() && Type_Data(type).Coupling == COUPLING_RAIL) {
+			return;
+		}
+		UnitClass * trailer = (UnitClass *)type->Create_One_Of(House);
 		if (trailer == NULL) {
 			return;
 		}

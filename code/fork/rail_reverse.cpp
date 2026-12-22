@@ -17,6 +17,7 @@
 #include "ccini.h"
 #include "cell.h"
 #include "fork/fork.h"
+#include "fork/railway.h"
 #include "fork/light_bridge.h"
 #include "fork/rail_path.h"
 #include "fork/rail_traffic.h"
@@ -87,7 +88,7 @@ static SideTable<ReverseUnitData> & Units_Data(void)
 static bool Can_Reverse(UnitTypeClass const * type)
 {
 	ReverseTypeData const * data = Types().Find(type);
-	return(data != nullptr && data->CanReverse);
+	return(Railway_Enabled() && data != nullptr && data->CanReverse);
 }
 
 

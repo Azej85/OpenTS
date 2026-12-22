@@ -17,6 +17,7 @@
 #include "cell.h"
 #include "foot.h"
 #include "fork/fork.h"
+#include "fork/railway.h"
 #include "fork/light_bridge.h"
 #include "fork/sidetable.h"
 #include "fork/trailer.h"
@@ -95,6 +96,12 @@ static std::vector<int> Parse_Lines(char const * text)
 }
 
 
+static TrackLineData const * Lines_Of(CellClass const & cell)
+{
+	return(!Railway_Enabled() || cell.Overlay == OVERLAY_NONE ? nullptr : Types().Find(OverlayTypes[cell.Overlay]));
+}
+
+
 /// <summary>
 /// Reads Ext.TrackLines= for an overlay type and the frame lines of the section it names. A key the INI omits keeps
 /// the lines an earlier INI gave the type; an empty value removes them.
@@ -159,7 +166,7 @@ static std::vector<int> const * Cell_Lines(Cell const & at)
 	if (cell.Overlay == OVERLAY_NONE) {
 		return(nullptr);
 	}
-	TrackLineData const * data = Types().Find(OverlayTypes[cell.Overlay]);
+	TrackLineData const * data = Lines_Of(cell);
 	if (data == nullptr || cell.OverlayData >= data->Frames.size() || data->Frames[cell.OverlayData].empty()) {
 		return(nullptr);
 	}
@@ -167,9 +174,15 @@ static std::vector<int> const * Cell_Lines(Cell const & at)
 }
 
 
+bool Rail_Path_Has_Lines(CellClass const & cell)
+{
+	return(Lines_Of(cell) != nullptr);
+}
+
+
 bool Rail_Path_Is_On_Slope(CellClass const & cell)
 {
-	if (cell.Overlay == OVERLAY_NONE || Types().Find(OverlayTypes[cell.Overlay]) == nullptr) {
+	if (Lines_Of(cell) == nullptr) {
 		return(false);
 	}
 	for (int dy = -1; dy <= 1; dy++) {
@@ -194,7 +207,7 @@ static double Track_Height(double x, double y)
 	}
 	CellClass const & cell = Map[at];
 	if (cell.Overlay != OVERLAY_NONE) {
-		TrackLineData const * data = Types().Find(OverlayTypes[cell.Overlay]);
+		TrackLineData const * data = Lines_Of(cell);
 		if (data != nullptr && cell.OverlayData < data->Slopes.size() && !data->Slopes[cell.OverlayData].empty()) {
 			std::vector<int> const & slope = data->Slopes[cell.OverlayData];
 			double const along = slope[0] == 0 ? x - at.X * (double)CELL_LEPTON_W : y - at.Y * (double)CELL_LEPTON_H;
@@ -358,7 +371,7 @@ void Rail_Path_Snap(FootClass const * foot, Coord & coord, Dir256 & dir)
 			if (cell.Overlay == OVERLAY_NONE) {
 				continue;
 			}
-			TrackLineData const * data = Types().Find(OverlayTypes[cell.Overlay]);
+			TrackLineData const * data = Lines_Of(cell);
 			if (data == nullptr || cell.OverlayData >= data->Frames.size()) {
 				continue;
 			}

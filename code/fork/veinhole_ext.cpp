@@ -49,6 +49,7 @@
 #include "cell.h"
 #include "isotype.h"
 #include "fork/fork.h"
+#include "fork/railway.h"
 #include "fork/sidetable.h"
 #include "globals.h"
 #include "dialog.h"
@@ -1304,9 +1305,15 @@ bool Veinhole_Vein_Under(CellClass const & cell)
 }
 
 
+static bool Has_Vein_Tracks(void)
+{
+	return(Railway_Enabled() && !General.VeinTracks.empty());
+}
+
+
 bool Veinhole_Is_Vein_Track(CellClass const & cell)
 {
-	if (!Veinhole_Extension() || General.VeinTracks.empty() || cell.Overlay == OVERLAY_NONE) {
+	if (!Veinhole_Extension() || !Has_Vein_Tracks() || cell.Overlay == OVERLAY_NONE) {
 		return(false);
 	}
 	char const * name = OverlayTypes[cell.Overlay]->IniName;
@@ -3611,7 +3618,7 @@ static void Update_Under(void)
 static void Spread_Under(void)
 {
 	static int const PER_STEP = 2;
-	if ((!General.VeinsTouchTiberium && General.VeinTracks.empty()) || !Scen->IsVeinGrowth || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
+	if ((!General.VeinsTouchTiberium && !Has_Vein_Tracks()) || !Scen->IsVeinGrowth || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
 		return;
 	}
 	int const count = VeinholeMonsterClass::VeinholeMonsters.Count();
@@ -3664,7 +3671,7 @@ static void Spread_Under(void)
 // Hurts the trains that stand on tracks held by veins. A train that moves tears loose at once.
 static void Update_Train_Stands(void)
 {
-	if (General.VeinTracks.empty()) {
+	if (!Has_Vein_Tracks()) {
 		return;
 	}
 	for (int index = Units.Count() - 1; index >= 0; index--) {
