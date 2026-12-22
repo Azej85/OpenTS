@@ -9,12 +9,20 @@
 #include "always.h"
 #include "fork/light_bridge.h"
 #include "fork/fork.h"
+#include "fork/sidetable.h"
 #include "_map.h"
 #include "ccini.h"
 #include "cell.h"
 #include "dbgprint.h"
+#include "depthshape.h"
+#include "draw.h"
+#include "_surface.h"
 #include "foot.h"
 #include "infantry.h"
+#include "lightcon.h"
+#include "overtype.h"
+#include "savestream.h"
+#include "shapeset.h"
 #include "sun.h"
 #include "_tactica.h"
 #include "tactical.h"
@@ -25,16 +33,149 @@
 #include <cstdlib>
 
 
+struct LightSpanData
+{
+	// Does the span run along map X? Otherwise along map Y.
+	bool IsAlongX = true;
+};
+
+
+static SideTable<LightSpanData> & Spans(void)
+{
+	static SideTable<LightSpanData> * table = new SideTable<LightSpanData>;
+	return(*table);
+}
+
+
+static LightSpanData const * Cell_Span(CellClass const & cell)
+{
+	return(cell.Overlay == OVERLAY_NONE ? nullptr : Spans().Find(OverlayTypes[cell.Overlay]));
+}
+
+
 /// <summary>
-/// A light rail bridge is drawn by the map's own terrain tiles; this module gives it its walkable deck.
+/// Reads Ext.LightBridge= of an overlay type. A key the INI omits keeps what an earlier INI set; any value other than
+/// x or y makes the type an ordinary overlay again.
+/// </summary>
+void Light_Bridge_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini)
+{
+	char const * const name = type->Name();
+	if (!ini.Is_Present(name, FORK_INI_KEY("LightBridge"))) {
+		return;
+	}
+	char axis[8];
+	ini.Get_String(name, FORK_INI_KEY("LightBridge"), "", axis, sizeof(axis));
+	if (_stricmp(axis, "x") != 0 && _stricmp(axis, "y") != 0) {
+		Spans().Remove(type);
+		return;
+	}
+	Spans().Fetch(type).IsAlongX = _stricmp(axis, "x") == 0;
+}
+
+
+void Light_Bridge_Object_Destroyed(AbstractClass const * object)
+{
+	Spans().Remove(object);
+}
+
+
+void Light_Bridge_Serialize(SaveStreamClass & stream)
+{
+	Spans().Serialize(stream, [](SaveStreamClass & s, LightSpanData & data) {
+		s.Serialize(data.IsAlongX);
+	});
+}
+
+
+void Light_Bridge_Post_Load(void)
+{
+	Spans().Reindex();
+}
+
+
+/// <summary>
+/// Draws a span pixel by pixel at the depth of the ground point below it, so a pier stands among the things on the
+/// ground and the deck passes over them. The depth gradient must be one that ignores clipping (ZGRAD_90DEG): with a
+/// depth shape the base depth is that of the frame's last row, which is moved here to the middle of the cell.
+/// </summary>
+bool Light_Bridge_Draw_Span(CellClass const & cell, Point2D const & point, Rect const & cliprect)
+{
+	if (Cell_Span(cell) == nullptr) {
+		return(false);
+	}
+	ShapeSet const * const shape = (ShapeSet const *)OverlayTypes[cell.Overlay]->Get_Image_Data();
+	if (shape == nullptr || cell.OverlayData >= shape->Get_Count() / 4) {
+		return(true);
+	}
+	int const depth_frame = cell.OverlayData + shape->Get_Count() / 4;
+	Rect const art = shape->Get_Rect(cell.OverlayData);
+	Rect const depth_rect = shape->Get_Rect(depth_frame);
+	Point2D const middle(shape->Get_Width() / 2, shape->Get_Height() / 2);
+	ShapeDepthShapeClass depth(shape, depth_frame);
+	int const to_middle = art.Y + art.Height - 1 - middle.Y;
+	Draw_Shape(*LogicalSurface, *cell.Drawer, shape, cell.OverlayData, point, cliprect,
+		(ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), nullptr,
+		to_middle - LEVEL_PIXEL_H_1 * cell.Height, ZGRAD_90DEG, cell.TileBrightness, &depth,
+		Point2D(middle.X - 2 * depth_rect.X, middle.Y - 2 * depth_rect.Y));
+	return(true);
+}
+
+
+static void Lay_Deck(CellClass & deck, bool along_x)
+{
+	deck.IsUnderBridge = true;
+	deck.IsBridgeTraversable = true;
+	deck.WasUnderBridge = false;
+	deck.IsBridgeEastWest = along_x;
+	deck.BridgeDeckCell = nullptr;
+}
+
+
+/// <summary>
+/// Lays the deck over a span cell and over the low cells the abutment at the end of the span stands on, so the deck
+/// reaches the bank. A span with no bank at deck height within ABUTMENT_CELLS of its end gets no deck past the end.
+/// </summary>
+static void Lay_Span_Deck(CellClass & cell, bool along_x)
+{
+	static int const ABUTMENT_CELLS = 2;
+	Lay_Deck(cell, along_x);
+	for (int way = -1; way <= 1; way += 2) {
+		for (int step = 1; step <= ABUTMENT_CELLS + 1; step++) {
+			Cell const at(cell.CellID.X + (along_x ? way * step : 0), cell.CellID.Y + (along_x ? 0 : way * step));
+			if (!Map.In_Radar(at) || Cell_Span(Map[at]) != nullptr) {
+				break;
+			}
+			if (Map[at].Height == cell.Height + BRIDGE_CELL_HEIGHT) {
+				for (int low = 1; low < step; low++) {
+					Lay_Deck(Map[Cell(cell.CellID.X + (along_x ? way * low : 0), cell.CellID.Y + (along_x ? 0 : way * low))], along_x);
+				}
+				break;
+			}
+			if (Map[at].Height != cell.Height) {
+				break;
+			}
+		}
+	}
+}
+
+
+/// <summary>
+/// A light rail bridge is drawn by span overlays or by the map's own terrain tiles; this module gives it its walkable deck.
 /// Each entry of the map section [Ext.LightBridges] is "X1,Y1,X2,Y2": the two abutment cells of one straight
 /// bridge along a map axis. Every cell between them whose ground is BRIDGE_CELL_HEIGHT levels below the first
 /// abutment gets the deck a high bridge has, so a unit coming from the bank at abutment height walks onto it.
 /// Cells at any other height keep their ground.
-/// A map without the section is not changed.
+/// A map without the section and without span overlays is not changed.
 /// </summary>
 void Light_Bridge_Read_Scenario(CCINIClass const & ini)
 {
+	Map.Reset_Iterator();
+	for (CellClass * cptr = Map.Iterate(); cptr != nullptr; cptr = Map.Iterate()) {
+		if (LightSpanData const * span = Cell_Span(*cptr)) {
+			Lay_Span_Deck(*cptr, span->IsAlongX);
+		}
+	}
+
 	static char const * const SECTION = FORK_INI_KEY("LightBridges");
 	int const count = ini.Entry_Count(SECTION);
 	for (int index = 0; index < count; index++) {
@@ -56,11 +197,7 @@ void Light_Bridge_Read_Scenario(CCINIClass const & ini)
 			if (deck.Height + BRIDGE_CELL_HEIGHT != Map[Cell((short)x1, (short)y1)].Height) {
 				continue;
 			}
-			deck.IsUnderBridge = true;
-			deck.IsBridgeTraversable = true;
-			deck.WasUnderBridge = false;
-			deck.IsBridgeEastWest = along_x;
-			deck.BridgeDeckCell = nullptr;
+			Lay_Deck(deck, along_x);
 		}
 		DebugString("LIGHTBRIDGE %d,%d - %d,%d cells %d\n", x1, y1, x2, y2, to - from - 1);
 	}

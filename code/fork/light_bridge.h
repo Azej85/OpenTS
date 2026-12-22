@@ -10,17 +10,37 @@
 
 #pragma once
 
+#include "rect.h"
+
+class AbstractClass;
 class CCINIClass;
 class CellClass;
 class FootClass;
 class ObjectClass;
+class OverlayTypeClass;
+class SaveStreamClass;
 class TechnoTypeClass;
 class Coord;
+class Point2D;
 struct ZoneConnectionClass;
 template<class T> class DynamicVectorClass;
 
 
-// Reads the map's [Ext.LightBridges] and lays each light rail bridge's walkable deck over its cells.
+/*
+ * An overlay type with Ext.LightBridge=x or =y is one cell of a light bridge span along that map axis. It hangs
+ * BRIDGE_CELL_HEIGHT levels above the cell it lies on, over any ground. Its shape file holds four equal parts: the span,
+ * its depth (uncompressed; per pixel, how many screen rows nearer the viewer than the middle of the cell the ground
+ * point below that pixel is), its shadow on the ground, and blank frames.
+ */
+void Light_Bridge_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini);
+void Light_Bridge_Object_Destroyed(AbstractClass const * object);
+void Light_Bridge_Serialize(SaveStreamClass & stream);
+void Light_Bridge_Post_Load(void);
+
+// Draws the span overlay of a cell with its own depth. Returns false for a cell without one.
+bool Light_Bridge_Draw_Span(CellClass const & cell, Point2D const & point, Rect const & cliprect);
+
+// Lays the walkable deck over every span overlay on the map and over the lines of the map's [Ext.LightBridges].
 void Light_Bridge_Read_Scenario(CCINIClass const & ini);
 
 // Adds one bridge zone connection for each light bridge deck found on the map.

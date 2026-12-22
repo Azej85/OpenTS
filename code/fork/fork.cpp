@@ -35,6 +35,7 @@
 #include "fork/vehicle_capture.h"
 #include "fork/wreck.h"
 #include "fork/trailer.h"
+#include "fork/light_bridge.h"
 #include "fork/rail_path.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
@@ -45,7 +46,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 37;
+static constexpr int FORK_SAVE_VERSION = 38;
 
 
 /// <summary>
@@ -56,6 +57,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Repair_Bay_Object_Destroyed(object);
 	Trailer_Object_Destroyed(object);
 	Rail_Path_Object_Destroyed(object);
+	Light_Bridge_Object_Destroyed(object);
 	Rail_Reverse_Object_Destroyed(object);
 	Rail_Station_Object_Destroyed(object);
 	Rail_Traffic_Object_Destroyed(object);
@@ -133,6 +135,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Buildup_Time_Serialize(stream);
 	Production_Anim_Serialize(stream);
 	Rail_Path_Serialize(stream);
+	Light_Bridge_Serialize(stream);
 	Rail_Reverse_Serialize(stream);
 	Rail_Station_Serialize(stream);
 	Rail_Traffic_Serialize(stream);
@@ -147,6 +150,7 @@ void Fork_Post_Load(void)
 	Repair_Bay_Post_Load();
 	Trailer_Post_Load();
 	Rail_Path_Post_Load();
+	Light_Bridge_Post_Load();
 	Rail_Reverse_Post_Load();
 	Rail_Station_Post_Load();
 	Rail_Traffic_Post_Load();

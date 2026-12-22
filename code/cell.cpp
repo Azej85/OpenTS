@@ -142,6 +142,7 @@
 #include "ramp.hh"
 #include "tube.hh"
 
+#include "fork/light_bridge.h"
 #include "fork/rail_path.h"
 #include "fork/tunnel_access.h"
 
@@ -2325,6 +2326,10 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 
 	if (Drawer == NULL) {
 		Init_Drawer();
+	}
+
+	if (Light_Bridge_Draw_Span(*this, point, cliprect)) {
+		return;
 	}
 
 	if (IsBridgeDeck) {

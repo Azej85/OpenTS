@@ -2952,13 +2952,15 @@ void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
 		shadow_drawpoint.Y -= 14;
 	}
 	// A unit up on a light bridge deck casts its shadow on the ground below. As for aircraft, the height is written
-	// straight to the coordinate for the draw only, so that the shadow's depth is that of the ground.
+	// straight to the coordinate for the draw only, so that the shadow's depth is that of the ground, and a little
+	// nearer or flat ground hides it: a unit's own depth bias depends on the tiles around it.
+	static int const SHADOW_NEARER_PIXELS = 2;
 	UnitClass & self = const_cast<UnitClass &>(*this);
 	int const deck_z = Position.Z;
 	int const drop = Light_Bridge_Shadow_Drop(PositionCoord);
 	if (drop != 0) {
-		shadow_drawpoint.Y += drop;
-		self.Position.Z = Map.Get_Height_GL(PositionCoord);
+		shadow_drawpoint.Y += drop - SHADOW_NEARER_PIXELS;	// the locomotor moves the shadow down by the height
+		self.Position.Z = Map.Get_Height_GL(PositionCoord) + SHADOW_NEARER_PIXELS * LEVEL_LEPTON_H / LEVEL_PIXEL_H;
 	}
 
 	int height = HeightAGL;
