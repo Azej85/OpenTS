@@ -28,6 +28,12 @@ class UnitClass;
  *   Ext.RailPortalTrain=     the engine type and the types of its rail cars, front to rear
  *   Ext.RailPortalInterval=  frames from the end of one train to the next one (default 900)
  *   Ext.RailPortalWait=      frames a train stands where the track ends before it goes back (default 225)
+ * A map changes this for one portal in a section [Ext.RailPortal.X.Y], where X,Y is the cell of the building:
+ *   Ext.Train= Ext.Interval= Ext.Wait=   as the keys above; Ext.Wait= then also holds at the stations of the train
+ *   Ext.Backward=yes  the train comes out rear car first; its engine type needs Ext.Reverse=yes
+ *   Ext.Side=         0 to 7, the facing in which trains come out of the tunnel (0 = north, clockwise); either end when
+ *                     the key is missing
+ *   Ext.Switch=       the number of a local variable of the map; trains set out only while it is on
  * One train of a portal is out at a time, and it belongs to the building's owner. It calls at each station it can reach
  * once (fork/rail_station.h), then leaves through another portal if there is one, else through its own. With no station
  * and no other portal in reach, as when a bridge is down, it runs to the end of the track, waits and goes back; the
@@ -37,6 +43,9 @@ class UnitClass;
 
 void Rail_Portal_Read_INI(BuildingTypeClass const * type, CCINIClass const & ini);
 void Rail_Portal_Compute_CRC(BuildingTypeClass const * type, CRCEngine & crc);
+
+// Reads what a map sets for its portals, once its buildings are placed.
+void Rail_Portal_Read_Map(CCINIClass const & ini);
 
 // Sends the next train out of a portal when it is due.
 void Rail_Portal_AI(BuildingClass * building);
@@ -60,6 +69,8 @@ bool Rail_Portal_Move(UnitClass * unit);
 int Rail_Portal_Send(UnitClass * engine);
 
 // Frames a train waits where it stopped away from any station.
+// Frames a train stops at a station: what the map sets for its portal, else the given time.
+int Rail_Portal_Stop_Time(UnitClass const * engine, int standard);
 int Rail_Portal_Wait(UnitClass const * engine, int normal);
 
 void Rail_Portal_Object_Destroyed(AbstractClass const * object);

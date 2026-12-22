@@ -103,6 +103,7 @@
 #include "fork/mod_rules.h"
 #include "fork/veinhole_ext.h"
 #include "fork/light_bridge.h"
+#include "fork/rail_portal.h"
 #include "getcpu.h"
 #include "globals.h"
 #include "goptions.h"
@@ -2129,6 +2130,7 @@ ScenarioState Read_Scenario_INI(CCINIClass const & ini, bool is_mapgen)
 	**	Read in and place all the buildings on the map.
 	*/
 	BuildingClass::Read_INI(ini);
+	Rail_Portal_Read_Map(ini);
 	Call_Back();
 	Session.Update_Progress(78);
 

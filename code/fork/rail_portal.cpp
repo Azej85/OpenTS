@@ -32,11 +32,13 @@
 #include "house.h"
 #include "inline.h"
 #include "savestream.h"
+#include "scenario.h"
 #include "tube.h"
 #include "unit.h"
 #include "unittype.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <set>
 #include <string>
@@ -81,6 +83,14 @@ struct PortalData
 
 	// Whether the last train came back without having reached a station.
 	bool IsHeld = false;
+
+	// What the map sets for this portal alone; an empty train or a number below 0 leaves it to the type.
+	std::string Train;
+	int Interval = -1;
+	int Wait = -1;
+	bool IsBackward = false;
+	int Side = -1;
+	int Switch = -1;
 };
 
 
@@ -96,6 +106,12 @@ struct PortalTrainData
 	std::vector<Cell> Approach;
 
 	int Wait = 0;
+
+	// Frames the train stops at a station, or below 0 when the map does not set it.
+	int StopTime = -1;
+
+	// Whether the train came out rear car first.
+	bool IsBackward = false;
 
 	// Whether the train has been to the end of the track to look for a way on.
 	bool HasLooked = false;
@@ -119,6 +135,9 @@ struct PortalRunData
 	// Leptons from the portal to the engine's centre, and those at which the engine drives by itself.
 	int Along = 0;
 	int Release = 0;
+
+	// Leptons from the portal to the tunnel mouth on the way out.
+	int Mouth = 0;
 };
 
 
@@ -191,6 +210,25 @@ static PortalTypeData const * Portal_Type(BuildingClass const * building)
 }
 
 
+// What holds for one portal: the values of its type with those the map sets for it.
+static PortalData Settings_Of(BuildingClass const * portal)
+{
+	PortalTypeData const * type = Portal_Type(portal);
+	PortalData const * own = Portals_Data().Find(portal);
+	PortalData settings = own != nullptr ? *own : PortalData();
+	if (settings.Train.empty()) {
+		settings.Train = type->Train;
+	}
+	if (settings.Interval < 0) {
+		settings.Interval = type->Interval;
+	}
+	if (settings.Wait < 0) {
+		settings.Wait = type->Wait;
+	}
+	return(settings);
+}
+
+
 static std::vector<BuildingClass *> Portals(void)
 {
 	std::vector<BuildingClass *> portals;
@@ -201,6 +239,28 @@ static std::vector<BuildingClass *> Portals(void)
 		}
 	}
 	return(portals);
+}
+
+
+void Rail_Portal_Read_Map(CCINIClass const & ini)
+{
+	for (BuildingClass const * portal : Portals()) {
+		Cell const cell = portal->PositionCoord.As_Cell();
+		char section[64];
+		std::snprintf(section, sizeof(section), "Ext.RailPortal.%d.%d", (int)cell.X, (int)cell.Y);
+		if (!ini.Is_Present(section)) {
+			continue;
+		}
+		PortalData & data = Portals_Data().Fetch(portal);
+		char text[512];
+		ini.Get_String(section, FORK_INI_KEY("Train"), "", text, sizeof(text));
+		data.Train = text;
+		data.Interval = ini.Get_Int(section, FORK_INI_KEY("Interval"), -1);
+		data.Wait = ini.Get_Int(section, FORK_INI_KEY("Wait"), -1);
+		data.IsBackward = ini.Get_Bool(section, FORK_INI_KEY("Backward"), false);
+		data.Side = ini.Get_Int(section, FORK_INI_KEY("Side"), -1);
+		data.Switch = ini.Get_Int(section, FORK_INI_KEY("Switch"), -1);
+	}
 }
 
 
@@ -435,6 +495,13 @@ static Coord Run_Spot(UnitClass * engine, PortalRunData const & run, int along, 
 }
 
 
+// Leptons from the portal to the end of the train that is farther out.
+static int Lead_Along(PortalRunData const & run, int length)
+{
+	return(run.IsFacingOut ? run.Along : run.Along + length);
+}
+
+
 // Leptons from the portal to a unit of the train; one that has not come out yet, or is back in, is at the portal.
 static int Unit_Along(PortalRunData const & run, int behind_engine)
 {
@@ -471,7 +538,7 @@ static void Place_Units(UnitClass * engine, std::vector<UnitClass *> const & tra
 // Makes the vehicles of a train and puts them at the portal under the cliff.
 static UnitClass * Create_Train(BuildingClass * portal, Coord const & at)
 {
-	std::string const & names = Portal_Type(portal)->Train;
+	std::string const names = Settings_Of(portal).Train;
 	std::vector<UnitClass *> train;
 	bool complete = true;
 	for (std::size_t start = 0; start < names.size() && complete; ) {
@@ -511,7 +578,6 @@ static bool Launch(BuildingClass * portal, PortalTube const & way, std::vector<C
 {
 	PortalRunData run;
 	run.IsOutward = true;
-	run.IsFacingOut = true;
 	std::vector<Cell> cells = Rail_Tube_Cells(*way.Tube);
 	cells.erase(cells.begin(), cells.begin() + way.Step);
 	std::size_t const mouth = cells.size() - 1;
@@ -519,6 +585,7 @@ static bool Launch(BuildingClass * portal, PortalTube const & way, std::vector<C
 		Coord point(cells[index]);
 		point.Z = Rail_Tube_Height(*way.Tube, way.Step + (int)index);
 		run.Line.push_back(point);
+		run.Mouth += index > 0 ? Rail_Flat_Distance(run.Line[index - 1], point) : 0;
 	}
 	for (std::size_t index = 1; index < path.size(); index++) {
 		cells.push_back(path[index]);
@@ -535,13 +602,22 @@ static bool Launch(BuildingClass * portal, PortalTube const & way, std::vector<C
 		return(false);
 	}
 	std::vector<UnitClass *> const train = Rail_Train_Of(engine);
+	PortalData const settings = Settings_Of(portal);
+	int const length = Rail_Train_Offsets(train).front();
+	run.IsFacingOut = !settings.IsBackward || !Rail_Reverse_Is_Allowed(engine);
+	run.Along = run.IsFacingOut ? 0 : -length;
 
-	// The engine drives on by itself from a cell where the whole train is on the line behind it.
-	int const needed = Rail_Train_Offsets(train).front() + CELL_LEPTON_W;
+	// The engine drives on by itself from a cell where the whole train is on the line: behind the engine, or ahead of
+	// it when the train comes out backward.
+	int const needed = run.IsFacingOut ? length + CELL_LEPTON_W : CELL_LEPTON_W;
+	int whole = 0;
+	for (std::size_t index = 1; index < run.Line.size(); index++) {
+		whole += Rail_Flat_Distance(run.Line[index - 1], run.Line[index]);
+	}
 	int along = 0;
 	for (std::size_t index = 1; index < run.Line.size(); index++) {
 		along += Rail_Flat_Distance(run.Line[index - 1], run.Line[index]);
-		if (index > mouth + 1 && along >= needed) {
+		if (index > mouth + 1 && along >= needed && (run.IsFacingOut || along + length <= whole)) {
 			run.Release = along;
 			break;
 		}
@@ -555,7 +631,9 @@ static bool Launch(BuildingClass * portal, PortalTube const & way, std::vector<C
 
 	PortalTrainData & data = Trains().Fetch(engine);
 	data.Home = portal->PositionCoord.As_Cell();
-	data.Wait = Portal_Type(portal)->Wait;
+	data.Wait = settings.Wait;
+	data.StopTime = Portals_Data().Fetch(portal).Wait;
+	data.IsBackward = !run.IsFacingOut;
 	RailTrip trip;
 	trip.Stop = cells.back();
 	trip.Cells = cells;
@@ -590,13 +668,23 @@ void Rail_Portal_AI(BuildingClass * building)
 		data.IsTrainOut = true;
 		return;
 	}
+	PortalData const settings = Settings_Of(building);
 	if (data.IsTrainOut) {
 		data.IsTrainOut = false;
-		data.NextFrame = Frame + type->Interval;
+		data.NextFrame = Frame + settings.Interval;
+		return;
+	}
+	bool is_on = true;
+	if (settings.Switch >= 0 && (!Scen->Fetch_Local_Value(settings.Switch, is_on) || !is_on)) {
 		return;
 	}
 
-	std::vector<PortalTube> const tubes = Tubes_Of(building);
+	std::vector<PortalTube> tubes = Tubes_Of(building);
+	if (settings.Side >= 0) {
+		tubes.erase(std::remove_if(tubes.begin(), tubes.end(), [&](PortalTube const & way) {
+			return((int)way.Tube->Dirs.back() != settings.Side);
+		}), tubes.end());
+	}
 	std::vector<std::vector<WalkStep>> walks;
 	for (PortalTube const & way : tubes) {
 		std::vector<Cell> const cells = Rail_Tube_Cells(*way.Tube);
@@ -641,6 +729,13 @@ bool Rail_Portal_Is_Train(UnitClass const * unit)
 bool Rail_Portal_Moves(FootClass const * foot)
 {
 	return(Runs().Find(foot) != nullptr);
+}
+
+
+int Rail_Portal_Stop_Time(UnitClass const * engine, int standard)
+{
+	PortalTrainData const * data = Trains().Find(engine);
+	return(data != nullptr && data->StopTime >= 0 ? data->StopTime : standard);
 }
 
 
@@ -757,6 +852,14 @@ static void Release(UnitClass * engine, std::vector<UnitClass *> const & train)
 	}
 	Dir256 dir = DIR_N;
 	line.push_back(Run_Spot(engine, run, rear, dir));
+	if (!run.IsFacingOut) {
+		line.clear();
+		int const last = run.Along + Rail_Train_Offsets(train).front() + CELL_LEPTON_W;
+		for (int along = run.Along - RAIL_HALF_WHEELBASE; along < last; along += TRAIL_STEP) {
+			line.push_back(Run_Spot(engine, run, along, dir));
+		}
+		line.push_back(Run_Spot(engine, run, last, dir));
+	}
 	Runs().Remove(engine);
 	Rail_Set_Trails(train, line);
 	Trains().Fetch(engine).IsRolling = true;
@@ -773,6 +876,9 @@ bool Rail_Portal_Move(UnitClass * unit)
 	PortalRunData * run = Runs().Find(unit);
 	if (run == nullptr) {
 		PortalTrainData * data = Trains().Find(unit);
+		if (data != nullptr && data->IsRolling && Rail_Reverse_Roll(unit)) {
+			data->IsRolling = false;
+		}
 		if (data != nullptr && data->IsRolling && unit->Speed > 0) {
 			data->IsRolling = false;
 			unit->Set_Speed(1);
@@ -787,9 +893,10 @@ bool Rail_Portal_Move(UnitClass * unit)
 
 	int const speed = std::max(1, (int)(unit->Get_Max_Speed() * unit->House->GroundspeedBias * unit->SpeedBias));
 	if (run->IsOutward) {
-		Coord const nose = Line_Spot(run->Line, run->Along + RAIL_HALF_WHEELBASE);
-		Coord const next = Line_Spot(run->Line, run->Along + RAIL_HALF_WHEELBASE + speed);
-		if (nose.As_Cell() != next.As_Cell() && !Rail_Under_Cliff(next)
+		int const front = Lead_Along(*run, Rail_Train_Length(unit)) + RAIL_HALF_WHEELBASE;
+		Coord const nose = Line_Spot(run->Line, front);
+		Coord const next = Line_Spot(run->Line, front + speed);
+		if (nose.As_Cell() != next.As_Cell() && front + speed > run->Mouth - CELL_LEPTON_W / 2
 			&& unit->Can_Enter_Cell(&Map[next.As_Cell()]) != MOVE_OK) {
 			return(true);
 		}
@@ -837,7 +944,7 @@ static bool Portal_Trip(UnitClass * engine, BuildingClass const * portal, RailTr
 		}
 		auto const mouth = std::find(found.Cells.begin(), found.Cells.end(), way.Tube->Enter);
 		if (mouth == found.Cells.end() || mouth == found.Cells.begin()
-			|| ::Direction(Coord(*(mouth - 1)), Coord(*mouth)) != DirType(way.Tube->EnterDir)) {
+			|| Adjacent_Cell(*(mouth - 1), way.Tube->EnterDir) != *mouth) {
 			continue;
 		}
 		trip = found;
@@ -878,10 +985,13 @@ int Rail_Portal_Send(UnitClass * engine)
 	if (leaving == CELL_NONE && !data->HasLooked && !Rail_Station_Was_Served(engine)) {
 		std::vector<Cell> const body = Rail_Train_Cells(engine);
 		if (body.size() >= 2) {
-			std::vector<WalkStep> const walk = Walk(body[1], body[0]);
+			// A train that backs up needs room for all of it past the cell its engine is sent to.
+			std::size_t const last = body.size() - 1;
+			std::vector<WalkStep> const walk = data->IsBackward ? Walk(body[last - 1], body[last]) : Walk(body[1], body[0]);
 			for (int index = Find_End(walk); index > 0; index = walk[index].Parent) {
 				RailTrip trip;
-				if (walk[index].Tube == nullptr && Rail_Trip(engine, walk[index].At, trip) && !trip.IsBackward) {
+				if (walk[index].Tube == nullptr && Rail_Trip(engine, walk[index].At, trip)
+					&& trip.IsBackward == data->IsBackward && (!trip.IsBackward || trip.IsComplete)) {
 					if (Is_Taken(trip.Cells, engine)) {
 						return(CHECK_FRAMES);
 					}
@@ -933,6 +1043,12 @@ void Rail_Portal_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.NextFrame);
 		s.Serialize(data.IsTrainOut);
 		s.Serialize(data.IsHeld);
+		s.Serialize(data.Train);
+		s.Serialize(data.Interval);
+		s.Serialize(data.Wait);
+		s.Serialize(data.IsBackward);
+		s.Serialize(data.Side);
+		s.Serialize(data.Switch);
 	});
 	Trains().Serialize(stream, [](SaveStreamClass & s, PortalTrainData & data) {
 		s.Serialize(data.Home);
@@ -946,6 +1062,8 @@ void Rail_Portal_Serialize(SaveStreamClass & stream)
 			s.Serialize(cell);
 		}
 		s.Serialize(data.Wait);
+		s.Serialize(data.StopTime);
+		s.Serialize(data.IsBackward);
 		s.Serialize(data.HasLooked);
 		s.Serialize(data.IsRolling);
 	});
@@ -962,6 +1080,7 @@ void Rail_Portal_Serialize(SaveStreamClass & stream)
 		}
 		s.Serialize(data.Along);
 		s.Serialize(data.Release);
+		s.Serialize(data.Mouth);
 	});
 }
 

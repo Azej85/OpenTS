@@ -113,6 +113,12 @@ static bool Can_Reverse(UnitTypeClass const * type)
 }
 
 
+bool Rail_Reverse_Is_Allowed(UnitClass const * engine)
+{
+	return(Can_Reverse(engine->Class));
+}
+
+
 void Rail_Reverse_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 {
 	if (ini.Is_Present(type->Name(), FORK_INI_KEY("Reverse"))) {
@@ -515,6 +521,19 @@ bool Rail_Reaches(UnitClass * engine, bool rear, Cell const & from, DirType cons
 }
 
 
+bool Rail_Reverse_Roll(UnitClass * engine)
+{
+	ReverseUnitData * data = Units_Data().Find(engine);
+	if (data == nullptr) {
+		return(false);
+	}
+
+	// The speed is cut to the engine's own limit in the next step.
+	data->Speed = engine->Get_Max_Speed();
+	return(true);
+}
+
+
 std::vector<Cell> Rail_Train_Cells(UnitClass * engine)
 {
 	std::vector<Cell> cells;
@@ -703,8 +722,12 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	Coord const nose = Move_Coord(next, DirType(dir), RAIL_HALF_WHEELBASE);
 	Cell const nose_cell = Track_Cell(nose);
 	bool const leaving = nose_cell != Track_Cell(Move_Coord(head, DirType(dir), RAIL_HALF_WHEELBASE));
+	bool inside = Rail_Under_Cliff(nose);
+	for (int index = data->Next; index < std::min(data->Next + 2, (int)data->Route.size()); index++) {
+		inside = inside || (data->Route[index] == nose_cell && data->Heights[index] != ON_GROUND);
+	}
 	bool const track = Rail_Is_Track(Map[nose_cell]) || Map[nose_cell].Land_Type() == LAND_TUNNEL;
-	if (leaving && !Rail_Under_Cliff(nose) && (!track || unit->Can_Enter_Cell(&Map[nose_cell]) != MOVE_OK)) {
+	if (leaving && !inside && (!track || unit->Can_Enter_Cell(&Map[nose_cell]) != MOVE_OK)) {
 		if (!on_route && !track) {
 			Stop_Reversing(unit, train);
 			unit->Assign_Destination(nullptr);

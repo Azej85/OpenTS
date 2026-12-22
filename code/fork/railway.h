@@ -11,6 +11,7 @@
 #pragma once
 
 class CCINIClass;
+class CellClass;
 class SaveStreamClass;
 
 
@@ -20,6 +21,10 @@ class SaveStreamClass;
  */
 
 bool Railway_Enabled(void);
+
+// Whether a cell is the first lane of a tunnel mouth two lanes wide. The original game lets trains into the middle lane
+// of three only, which such a mouth does not have.
+bool Rail_Is_Two_Lane_Mouth(CellClass const & cell);
 
 void Railway_Read_General(CCINIClass const & ini);
 void Railway_Serialize(SaveStreamClass & stream);

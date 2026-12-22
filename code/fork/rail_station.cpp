@@ -605,7 +605,7 @@ void Rail_Station_AI(UnitClass * unit)
 		data.Visited.erase(std::remove(data.Visited.begin(), data.Visited.end(), data.Heading), data.Visited.end());
 		data.Visited.push_back(data.Heading);
 		ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
-		data.DepartFrame = Frame + (type != nullptr ? type->StopTime : ShuttleTypeData().StopTime);
+		data.DepartFrame = Frame + Rail_Portal_Stop_Time(unit, type != nullptr ? type->StopTime : ShuttleTypeData().StopTime);
 		for (BuildingClass * station : Stations()) {
 			if (station->PositionCoord.As_Cell() == data.Heading) {
 				Deliver(unit, station, data.Platform);

@@ -38,6 +38,12 @@ AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target);
 // Moves a reversing train by one frame. Returns whether the train is reversing, so its trailers are left in place.
 bool Rail_Reverse_AI(UnitClass * unit);
 
+// Whether trains with this engine type back up at all.
+bool Rail_Reverse_Is_Allowed(UnitClass const * engine);
+
+// Gives a reversing train its full speed at once. Returns whether the train is reversing.
+bool Rail_Reverse_Roll(UnitClass * engine);
+
 // Whether the vehicle's own driving is held while it backs up.
 bool Rail_Reverse_Holds_Drive(FootClass const * foot);
 bool Rail_Reverse_Allows_Tunnel(FootClass const * foot, Cell const * before, Cell const & mouth);

@@ -135,6 +135,7 @@
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
 #include "fork/rail_path.h"
+#include "fork/railway.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
 #include "fork/tunnel_mouth.h"
@@ -4106,10 +4107,10 @@ MoveType UnitClass::Can_Enter_Cell(CellClass const * cellptr, FacingType dir, in
 		if (cellptr->Land_Type() == LAND_TUNNEL) {
 			IsometricTileTypeClass * itptr = IsometricTileTypes[cellptr->ITType];
 			if (itptr->Width == 5 && itptr->Height == 3 || itptr->Width == 4 && itptr->Height == 3) {
-				if (cellptr->SubTile != 2) {
+				if (cellptr->SubTile != 2 && !Rail_Is_Two_Lane_Mouth(*cellptr)) {
 					return(MOVE_NO);
 				}
-			} else if ((itptr->Width == 3 && itptr->Height == 4 || itptr->Width == 3 && itptr->Height == 5) && cellptr->SubTile != 6) {
+			} else if ((itptr->Width == 3 && itptr->Height == 4 || itptr->Width == 3 && itptr->Height == 5) && cellptr->SubTile != 6 && !Rail_Is_Two_Lane_Mouth(*cellptr)) {
 				return(MOVE_NO);
 			}
 		}
