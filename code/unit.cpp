@@ -134,6 +134,7 @@
 #include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/rail_path.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
 #include "fork/tunnel_mouth.h"
@@ -2810,6 +2811,7 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 		parts[index].Frame = trailer->TotalFramesWalked / 2 % trailer->Class->Voxel.MotLib->Get_Frame_Count();
 		Matrix3D body = trailer->Locomotion->Draw_Matrix(NULL);
 		Trailer_Exact_Facing(trailer, body);
+		Rail_Path_Slope_Matrix(trailer, body);
 		parts[index].Matrix = Get_Isometric_View_Matrix() * offset * body;
 	}
 
@@ -2832,6 +2834,9 @@ void UnitClass::Unit_Draw_Voxel(Point2D xdrawpoint, Rect xcliprect, int brightne
 	Matrix3D cargo_tilt;
 	if (Orbital_Drop_Cargo_Tilt(this, cargo_tilt)) {
 		main_matrix = cargo_tilt * main_matrix;
+		key = -1;
+	}
+	if (Rail_Path_Slope_Matrix(this, main_matrix)) {
 		key = -1;
 	}
 
@@ -2931,6 +2936,9 @@ void UnitClass::Unit_Draw_Voxel_Shadow(Point2D xdrawpoint, Rect xcliprect) const
 	int key = Is_Trailer(this) ? -1 : 0;
 	Matrix3D main_matrix = Locomotion->Shadow_Matrix(&key);
 	Trailer_Exact_Facing(this, main_matrix);
+	if (Rail_Path_Slope_Matrix(this, main_matrix)) {
+		key = -1;
+	}
 
 	Point2D shadow_drawpoint = xdrawpoint;
 	if (Class->IsHunterSeeker) {

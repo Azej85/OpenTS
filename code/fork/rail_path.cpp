@@ -19,11 +19,16 @@
 #include "fork/fork.h"
 #include "fork/light_bridge.h"
 #include "fork/sidetable.h"
+#include "fork/trailer.h"
 #include "inline.h"
 #include "overtype.h"
+#include "ramp.hh"
 #include "techtype.h"
+#include "unit.h"
+#include "voxel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -38,11 +43,25 @@ static constexpr int SNAP_DISTANCE = CELL_LEPTON_W * 3 / 8;
 static constexpr double STEP_DISTANCE = CELL_LEPTON_W * 0.45;
 static constexpr double STEP_COS2 = 0.86;
 
+// How far from the middle of the steps before and after a turn the line that makes the turn may pass, in leptons.
+// Measured over every element of the track set: at most 26 on curves and switches, at least 90 on a crossing.
+static constexpr double TURN_DISTANCE = 60;
+
+
+// How many heights a track off the ground gives from one edge of its cell to the other.
+static constexpr int SLOPE_POINTS = 9;
+
+// How far before and behind its centre a train on a slope rests on the track, in leptons.
+static constexpr int AXLE_DISTANCE = 96;
+
 
 struct TrackLineData
 {
 	// Per frame: for each line its point count, then x, y of each point.
 	std::vector<std::vector<int>> Frames;
+
+	// Per frame: nothing for a track on the ground, else the axis and SLOPE_POINTS heights.
+	std::vector<std::vector<int>> Slopes;
 };
 
 
@@ -91,11 +110,13 @@ void Rail_Path_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini)
 	if (section[0] == '\0') {
 		if (TrackLineData * lines = Types().Find(type)) {
 			lines->Frames.clear();
+			lines->Slopes.clear();
 		}
 		return;
 	}
 	TrackLineData & data = Types().Fetch(type);
 	data.Frames.clear();
+	data.Slopes.clear();
 	for (int frame = 0; frame < 256; frame++) {
 		char key[8];
 		char value[512];
@@ -105,6 +126,18 @@ void Rail_Path_Read_INI(OverlayTypeClass const * type, CCINIClass const & ini)
 		if (!lines.empty()) {
 			data.Frames.resize(frame + 1);
 			data.Frames[frame] = std::move(lines);
+		}
+
+		std::snprintf(key, sizeof(key), "S%d", frame);
+		ini.Get_String(section, key, "", value, sizeof(value));
+		std::vector<int> slope;
+		char * context = nullptr;
+		for (char * number = strtok_s(value, ",", &context); number != nullptr; number = strtok_s(nullptr, ",", &context)) {
+			slope.push_back(std::atoi(number));
+		}
+		if ((int)slope.size() == 1 + SLOPE_POINTS) {
+			data.Slopes.resize(frame + 1);
+			data.Slopes[frame] = std::move(slope);
 		}
 	}
 }
@@ -134,9 +167,114 @@ static std::vector<int> const * Cell_Lines(Cell const & at)
 }
 
 
+bool Rail_Path_Is_On_Slope(CellClass const & cell)
+{
+	if (cell.Overlay == OVERLAY_NONE || Types().Find(OverlayTypes[cell.Overlay]) == nullptr) {
+		return(false);
+	}
+	for (int dy = -1; dy <= 1; dy++) {
+		for (int dx = -1; dx <= 1; dx++) {
+			Cell const at(cell.CellID.X + dx, cell.CellID.Y + dy);
+			if (Map.In_Radar(at) && Map[at].Ramp != RAMP_NONE) {
+				return(true);
+			}
+		}
+	}
+	return(false);
+}
+
+
+// The height of the track at a spot: that of the overlay when it gives one, else that of the ground.
+static double Track_Height(double x, double y)
+{
+	Coord const spot((int)x, (int)y, 0);
+	Cell const at = spot.As_Cell();
+	if (!Map.In_Radar(at)) {
+		return(0);
+	}
+	CellClass const & cell = Map[at];
+	if (cell.Overlay != OVERLAY_NONE) {
+		TrackLineData const * data = Types().Find(OverlayTypes[cell.Overlay]);
+		if (data != nullptr && cell.OverlayData < data->Slopes.size() && !data->Slopes[cell.OverlayData].empty()) {
+			std::vector<int> const & slope = data->Slopes[cell.OverlayData];
+			double const along = slope[0] == 0 ? x - at.X * (double)CELL_LEPTON_W : y - at.Y * (double)CELL_LEPTON_H;
+			double const place = std::clamp(along / CELL_LEPTON_W, 0.0, 1.0) * (SLOPE_POINTS - 1);
+			int const index = std::min((int)place, SLOPE_POINTS - 2);
+			double const part = place - index;
+			return(cell.Height * (double)LEVEL_LEPTON_H + slope[1 + index] * (1 - part) + slope[2 + index] * part);
+		}
+	}
+	return(Map.Get_Height_GL(spot));
+}
+
+
+bool Rail_Path_Slope_Matrix(UnitClass const * unit, Matrix3D & matrix)
+{
+	if (unit == nullptr || (!unit->TClass->IsTrain && !Is_Rail_Car(unit)) || !Rail_Path_Is_On_Slope(Map[unit->PositionCoord])) {
+		return(false);
+	}
+	Coord const & center = unit->PositionCoord;
+	float const angle = (float)unit->PrimaryFacing.Current().As_Radian();
+
+	// The voxel's Y axis runs against the map's.
+	double const step_x = DetMath::cos(angle) * AXLE_DISTANCE;
+	double const step_y = -DetMath::sin(angle) * AXLE_DISTANCE;
+	double const front = Track_Height(center.X + step_x, center.Y + step_y);
+	double const back = Track_Height(center.X - step_x, center.Y - step_y);
+	double const lift = (front + back) / 2 - center.Z;
+	if (std::fabs(lift) > LEVEL_LEPTON_H) {
+		return(false);
+	}
+
+	// Leptons to voxel units: a cell's diagonal spans ISO_TILE_PIXEL_W voxels on screen.
+	double const scale = ISO_TILE_PIXEL_W / std::sqrt(2.0) / CELL_LEPTON_W;
+	matrix.Make_Identity();
+	matrix.Translate_Z((float)(lift * scale));
+	matrix.Rotate_Z(angle);
+	matrix.Rotate_Y(-(float)std::atan2(front - back, 2.0 * AXLE_DISTANCE));
+	return(true);
+}
+
+
+// Whether one line of a cell runs from the step that enters it to the step that leaves it. Two straight tracks that
+// cross have no such line, so a train goes straight over a crossing; a curve or a switch branch has one.
+static bool Line_Makes_Turn(std::vector<int> const & lines, int last_x, int last_y, int step_x, int step_y)
+{
+	double const ends[2][2] = {
+		{(1 - last_x) * (CELL_LEPTON_W / 2.0), (1 - last_y) * (CELL_LEPTON_H / 2.0)},
+		{(1 + step_x) * (CELL_LEPTON_W / 2.0), (1 + step_y) * (CELL_LEPTON_H / 2.0)}
+	};
+	for (std::size_t i = 0; i < lines.size(); i += 1 + lines[i] * 2) {
+		bool near_end[2] = {false, false};
+		for (int p = 0; p + 1 < lines[i]; p++) {
+			double const ax = lines[i + 1 + p * 2];
+			double const ay = lines[i + 2 + p * 2];
+			double const sx = lines[i + 3 + p * 2] - ax;
+			double const sy = lines[i + 4 + p * 2] - ay;
+			double const length2 = sx * sx + sy * sy;
+			if (length2 <= 0) {
+				continue;
+			}
+			for (int end = 0; end < 2; end++) {
+				double const t = std::clamp(((ends[end][0] - ax) * sx + (ends[end][1] - ay) * sy) / length2, 0.0, 1.0);
+				double const dx = ax + sx * t - ends[end][0];
+				double const dy = ay + sy * t - ends[end][1];
+				if (dx * dx + dy * dy <= TURN_DISTANCE * TURN_DISTANCE) {
+					near_end[end] = true;
+				}
+			}
+		}
+		if (near_end[0] && near_end[1]) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
 /// <summary>
 /// Returns whether a line leads a train from a cell to the one beside it, and whether that step turns by at most 45
-/// degrees from the step before. A step to or from a cell without lines is always allowed.
+/// degrees from the step before, along one line of the cell. A step to or from a cell without lines is always allowed.
 /// </summary>
 bool Rail_Path_Allows_Step(Cell const * before, Cell const & from, Cell const & to)
 {
@@ -150,8 +288,13 @@ bool Rail_Path_Allows_Step(Cell const * before, Cell const & from, Cell const & 
 		int const last_y = from.Y - before->Y;
 
 		// Of two neighbouring steps, those at most 45 degrees apart have a positive product.
-		if (std::abs(last_x) <= 1 && std::abs(last_y) <= 1 && last_x * step_x + last_y * step_y <= 0) {
-			return(false);
+		if (std::abs(last_x) <= 1 && std::abs(last_y) <= 1) {
+			if (last_x * step_x + last_y * step_y <= 0) {
+				return(false);
+			}
+			if ((last_x != step_x || last_y != step_y) && !Line_Makes_Turn(*Cell_Lines(from), last_x, last_y, step_x, step_y)) {
+				return(false);
+			}
 		}
 	}
 
@@ -284,6 +427,17 @@ void Rail_Path_Serialize(SaveStreamClass & stream)
 			s.Serialize(count);
 			lines.resize(count);
 			for (int & value : lines) {
+				s.Serialize(value);
+			}
+		}
+		int slopes = (int)data.Slopes.size();
+		s.Serialize(slopes);
+		data.Slopes.resize(slopes);
+		for (std::vector<int> & slope : data.Slopes) {
+			int count = (int)slope.size();
+			s.Serialize(count);
+			slope.resize(count);
+			for (int & value : slope) {
 				s.Serialize(value);
 			}
 		}

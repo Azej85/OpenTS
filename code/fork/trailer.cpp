@@ -970,6 +970,20 @@ int UnitClass::Do_MISSION_HITCH(void)
 }
 
 
+// The height of a rail car at a spot of its hitch path: the ground's, for the path has the height of the vehicle in
+// front, which on a slope is not that of the car. On a bridge deck and in a tunnel the car keeps the path's height.
+static int Rail_Car_Height(Coord const & spot)
+{
+	CellClass const & cell = Map[spot.As_Cell()];
+	int const ground = Map.Get_Height_GL(spot);
+	int const above = spot.Z - ground;
+	if (above < -LEVEL_LEPTON_H || (above > LEVEL_LEPTON_H && (cell.IsUnderBridge || Light_Bridge_Up_On_Deck(cell, above)))) {
+		return(spot.Z);
+	}
+	return(ground);
+}
+
+
 /// <summary>
 /// Pulls the trailers behind this vehicle like semitrailers on their couplings.
 /// Each trailer rests its kingpin on the hitch of the vehicle in front and swings in behind it
@@ -1018,6 +1032,7 @@ void UnitClass::Drag_Trailers(void)
 			Coord spot;
 			DirType facing = trailer->PrimaryFacing.Current();
 			if (Rail_Coupling_Place(lead_data.TrailPoints, hitch, trailer->PositionCoord, Kingpin_Distance(trailer), spot, facing)) {
+				spot.Z = Rail_Car_Height(spot);
 				if (spot.As_Cell() != trailer->PositionCoord.As_Cell()) {
 					trailer->Mark(MARK_UP);
 					trailer->PositionCoord = spot;

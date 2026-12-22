@@ -142,6 +142,7 @@
 #include "ramp.hh"
 #include "tube.hh"
 
+#include "fork/rail_path.h"
 #include "fork/tunnel_access.h"
 
 #include <algorithm>
@@ -2400,7 +2401,12 @@ void CellClass::Draw_Overlay(Point2D const & xpoint, Rect const & cliprect)
 		if (otype->IsARock) {
 			offsetY = 0;
 		}
-		Draw_Shape(*LogicalSurface, *Drawer, shape, OverlayData, point, cliprect, (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE), 0, offsetY - yoffset - 2, otype->IsDrawFlat ? ZGRAD_GROUND : ZGRAD_90DEG, TileBrightness);
+		ShapeFlags_Type flags = (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA | SHAPE_ZWRITE);
+		if (Rail_Path_Is_On_Slope(*this)) {
+			offsetY -= LEVEL_PIXEL_H_1;
+			flags = (ShapeFlags_Type)(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA);
+		}
+		Draw_Shape(*LogicalSurface, *Drawer, shape, OverlayData, point, cliprect, flags, 0, offsetY - yoffset - 2, otype->IsDrawFlat ? ZGRAD_GROUND : ZGRAD_90DEG, TileBrightness);
 	}
 }
 
