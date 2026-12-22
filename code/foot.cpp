@@ -2037,6 +2037,7 @@ void FootClass::Per_Cell_Process(PCPType why)
 				int damage = weap->Attack;
 				techno->Take_Damage(damage, 0, wh, this, true, true);
 			}
+			Rail_Cars_Leave_Map(this);
 			Delete_Me();
 			return;
 		}

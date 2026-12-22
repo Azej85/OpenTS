@@ -1278,7 +1278,7 @@ void CellClass::Recalc_Attributes(int cell_height)
 				|| (Height + 4 <= Map[CellID + Cell(+1, +1)].Height)
 				|| (Height + 4 <= Map[CellID + Cell(-1, +1)].Height)
 				|| (Height + 4 <= Map[CellID + Cell(+1, -1)].Height)) {
-					if (Rule->CliffBackImpassability == 2) {
+					if (Rule->CliffBackImpassability == 2 && !Rail_Path_Has_Lines(*this)) {
 						Land = LAND_ROCK;
 					}
 				}

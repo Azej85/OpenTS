@@ -40,6 +40,7 @@ bool Rail_Reverse_AI(UnitClass * unit);
 
 // Whether the vehicle's own driving is held while it backs up.
 bool Rail_Reverse_Holds_Drive(FootClass const * foot);
+bool Rail_Reverse_Allows_Tunnel(FootClass const * foot, Cell const * before, Cell const & mouth);
 
 // The cells to a destination, on the way the train would take when ordered there: from the engine, or from the rear
 // car when backward is set. Empty when the train cannot get there.

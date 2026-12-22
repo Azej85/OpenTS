@@ -52,6 +52,7 @@ void Trailer_Compute_CRC(UnitTypeClass const * type, CRCEngine & crc);
 bool Is_Trailer_Type(UnitTypeClass const * type);
 bool Is_Trailer(UnitClass const * unit);
 bool Is_Trailer_In_Tunnel(UnitClass const * unit);
+void Rail_Cars_Leave_Map(FootClass * foot);
 int Hitch_Couplings(UnitTypeClass const * type);
 MouseType Hitch_Mouse(ObjectClass const * trailer);
 MouseType No_Hitch_Mouse(ObjectClass const * trailer);

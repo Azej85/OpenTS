@@ -146,12 +146,12 @@ bool Is_Trailer(UnitClass const * unit)
 
 
 /// <summary>
-/// Is this a pulled trailer running under a cliff, inside a tunnel? The game does not draw a vehicle in a
-/// tunnel, so such a trailer is not drawn either.
+/// Is this a pulled trailer or a reversing engine running under a cliff, inside a tunnel? The game does not draw a
+/// vehicle in a tunnel, so neither of them is drawn there.
 /// </summary>
 bool Is_Trailer_In_Tunnel(UnitClass const * unit)
 {
-	if (unit == nullptr || !unit->Is_Pulled_Trailer() || unit->IsOnBridge || unit->IsInLimbo) {
+	if (unit == nullptr || (!unit->Is_Pulled_Trailer() && !Rail_Reverse_Holds_Drive(unit)) || unit->IsOnBridge || unit->IsInLimbo) {
 		return(false);
 	}
 	return(Map.Get_Height_GL(unit->PositionCoord) > unit->PositionCoord.Z + LEVEL_LEPTON_H);
@@ -972,6 +972,24 @@ int UnitClass::Do_MISSION_HITCH(void)
 	Set_Hitch_Target(this, NULL);
 	Enter_Idle_Mode();
 	return(delay);
+}
+
+
+/// <summary>
+/// Takes the rail cars of an engine that leaves the map along with it, so they do not stay behind at the edge.
+/// </summary>
+void Rail_Cars_Leave_Map(FootClass * foot)
+{
+	UnitClass * engine = dynamic_cast<UnitClass *>(foot);
+	if (engine == nullptr) {
+		return;
+	}
+	UnitClass * car = engine->FollowingMe;
+	for (int link = 0; link < CONQUER_PATH_MAX && car != nullptr && car != engine && Is_Rail_Car(car); link++) {
+		UnitClass * next = car->FollowingMe;
+		car->Delete_Me();
+		car = next;
+	}
 }
 
 
