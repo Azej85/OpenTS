@@ -582,6 +582,15 @@ void Set_Rail_Trail(UnitClass const * lead, std::vector<Coord> const & points)
 }
 
 
+void Couple_Trailer(UnitClass * lead, UnitClass * trailer)
+{
+	lead->FollowingMe = trailer;
+	Unit_Data(lead).TrailPoints.clear();
+	trailer->IsFollowing = true;
+	Unit_Data(trailer).Gap = 0;
+}
+
+
 /// <summary>
 /// Returns the point where this vehicle's trailer is coupled: HitchOffset behind the middle of its body as
 /// drawn, which for a vehicle with Ext.Footprint= may lie off its centre.

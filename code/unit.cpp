@@ -532,6 +532,9 @@ void UnitClass::AI(void)
 	if (!Rail_Reverse_AI(this) && IsActive && FollowingMe != NULL && !Is_Pulled_Trailer()) {
 		Drag_Trailers();
 	}
+	if (!IsActive) {
+		return;
+	}
 	Wreck_AI(this);
 	Immobile_AI(this);
 	Footprint_AI(this);

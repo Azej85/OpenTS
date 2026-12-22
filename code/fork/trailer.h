@@ -72,6 +72,10 @@ void Clear_Trailer_Gap(UnitClass const * unit);
 bool Is_Rail_Car(UnitClass const * unit);
 int Rail_Car_Gap(UnitClass const * car);
 int Hitch_Offset(UnitClass const * unit);
+
+// Couples a trailer that appears right behind a vehicle.
+void Couple_Trailer(UnitClass * lead, UnitClass * trailer);
+
 void Set_Rail_Trail(UnitClass const * lead, std::vector<Coord> const & points);
 void Trailer_Leave_Line(UnitClass * unit);
 UnitClass * Hitch_Target(UnitClass const * unit);

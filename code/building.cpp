@@ -143,6 +143,7 @@
 #include "fork/barracks.h"
 #include "fork/production_anim.h"
 #include "fork/repair_bay.h"
+#include "fork/rail_portal.h"
 #include "globals.h"
 #include "goptions.h"
 #include "house.h"
@@ -1673,6 +1674,7 @@ void BuildingClass::AI(void)
 	Animation_AI();
 	Repair_Pads_AI(this);
 	Barracks_AI(this);
+	Rail_Portal_AI(this);
 
 	/*
 	**	If now is a good time to act on a new mission, then do so. This process occurs

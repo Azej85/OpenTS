@@ -20,6 +20,7 @@
 #include "fork/fork.h"
 #include "fork/railway.h"
 #include "fork/rail_path.h"
+#include "fork/rail_portal.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_traffic.h"
 #include "fork/sidetable.h"
@@ -296,6 +297,9 @@ static std::vector<StationTrip> Station_Trips(UnitClass * engine, ShuttleData co
 		if (!data.Visited.empty() && station->PositionCoord.As_Cell() == data.Visited.back()) {
 			continue;
 		}
+		if (Rail_Portal_Is_Train(engine) && Visit_Rank(data, station) > 0) {
+			continue;
+		}
 		for (Cell const & platform : Platform_Cells(station)) {
 			StationTrip trip;
 			if (!Platform_Trip(engine, platform, trip.Rail)) {
@@ -352,6 +356,9 @@ static void Start(UnitClass * engine, ShuttleData & data, StationTrip const & tr
 
 static bool Runs_Trips(UnitClass const * unit)
 {
+	if (Rail_Portal_Is_Train(unit)) {
+		return(Railway_Enabled());
+	}
 	ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
 	return(Railway_Enabled() && type != nullptr && type->IsShuttle && !unit->House->Is_Human_Player() && unit->Team == nullptr);
 }
@@ -592,12 +599,13 @@ void Rail_Station_AI(UnitClass * unit)
 			return;
 		}
 		if (data.Heading == CELL_NONE) {
-			data.DepartFrame = Frame + RETRY_FRAMES;
+			data.DepartFrame = Frame + Rail_Portal_Wait(unit, RETRY_FRAMES);
 			return;
 		}
 		data.Visited.erase(std::remove(data.Visited.begin(), data.Visited.end(), data.Heading), data.Visited.end());
 		data.Visited.push_back(data.Heading);
-		data.DepartFrame = Frame + Shuttle_Types().Find(unit->Class)->StopTime;
+		ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
+		data.DepartFrame = Frame + (type != nullptr ? type->StopTime : ShuttleTypeData().StopTime);
 		for (BuildingClass * station : Stations()) {
 			if (station->PositionCoord.As_Cell() == data.Heading) {
 				Deliver(unit, station, data.Platform);
@@ -606,9 +614,39 @@ void Rail_Station_AI(UnitClass * unit)
 		}
 		return;
 	}
+	if (Frame >= data.DepartFrame && Rail_Portal_Is_Train(unit) && Station_Trips(unit, data, true).empty()) {
+		data.DepartFrame = Frame + Rail_Portal_Send(unit);
+		return;
+	}
 	if (Frame >= data.DepartFrame && !Depart(unit, data)) {
 		data.DepartFrame = Frame + RETRY_FRAMES;
 	}
+}
+
+
+std::vector<Cell> Rail_Station_Platforms(void)
+{
+	std::vector<Cell> cells;
+	for (BuildingClass const * station : Stations()) {
+		std::vector<Cell> const own = Platform_Cells(station);
+		cells.insert(cells.end(), own.begin(), own.end());
+	}
+	return(cells);
+}
+
+
+bool Rail_Station_Was_Served(UnitClass const * engine)
+{
+	ShuttleData const * data = Shuttles().Find(engine);
+	return(data != nullptr && !data->Visited.empty());
+}
+
+
+void Rail_Station_Drive(UnitClass * engine, RailTrip const & trip)
+{
+	ShuttleData & data = Shuttles().Fetch(engine);
+	data.Heading = CELL_NONE;
+	Start(engine, data, trip);
 }
 
 

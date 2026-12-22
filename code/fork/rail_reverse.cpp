@@ -20,7 +20,9 @@
 #include "fork/railway.h"
 #include "fork/light_bridge.h"
 #include "fork/rail_path.h"
+#include "fork/rail_portal.h"
 #include "fork/rail_traffic.h"
+#include "fork/rail_train.h"
 #include "fork/sidetable.h"
 #include "fork/trailer.h"
 #include "globals.h"
@@ -36,9 +38,6 @@
 #include <cmath>
 #include <vector>
 
-
-// Leptons between the points that set a unit's facing, either side of its centre.
-static constexpr int HALF_WHEELBASE = 64;
 
 // Frames a reversing train waits for a blocked cell before it gives up.
 static constexpr int BLOCKED_FRAMES_MAX = 150;
@@ -122,14 +121,14 @@ void Rail_Reverse_Read_INI(UnitTypeClass const * type, CCINIClass const & ini)
 }
 
 
-static int Flat_Distance(Coord const & from, Coord const & to)
+int Rail_Flat_Distance(Coord const & from, Coord const & to)
 {
 	return(Coord(to.X - from.X, to.Y - from.Y, 0).Length());
 }
 
 
 // The engine and its rail cars, front to rear. Empty when anything but rail cars is coupled.
-static std::vector<UnitClass *> Train_Of(UnitClass * engine)
+std::vector<UnitClass *> Rail_Train_Of(UnitClass * engine)
 {
 	std::vector<UnitClass *> train { engine };
 	for (UnitClass * car = engine->FollowingMe; car != nullptr; car = car->FollowingMe) {
@@ -143,7 +142,7 @@ static std::vector<UnitClass *> Train_Of(UnitClass * engine)
 
 
 // Leptons along the train from the rear car's centre to each unit's centre, in train order (the rear car's is 0).
-static std::vector<int> Offsets(std::vector<UnitClass *> const & train)
+std::vector<int> Rail_Train_Offsets(std::vector<UnitClass *> const & train)
 {
 	std::vector<int> offsets(train.size(), 0);
 	int along = 0;
@@ -162,7 +161,7 @@ static Coord Line_Point(std::vector<Coord> const & line, int distance)
 	for (size_t index = line.size() - 1; index > 0; index--) {
 		Coord const & front = line[index];
 		Coord const & back = line[index - 1];
-		int const length = Flat_Distance(back, front);
+		int const length = Rail_Flat_Distance(back, front);
 		if (length >= remaining && length > 0) {
 			return(Coord(
 				front.X + (back.X - front.X) * remaining / length,
@@ -181,7 +180,7 @@ static std::vector<Coord> Line_Part(std::vector<Coord> const & line, int closer,
 	std::vector<Coord> part { Line_Point(line, farther) };
 	int along = 0;
 	for (size_t index = line.size() - 1; index > 0; index--) {
-		along += Flat_Distance(line[index - 1], line[index]);
+		along += Rail_Flat_Distance(line[index - 1], line[index]);
 		if (along > closer && along < farther) {
 			part.insert(part.begin() + 1, line[index - 1]);
 		}
@@ -193,14 +192,14 @@ static std::vector<Coord> Line_Part(std::vector<Coord> const & line, int closer,
 
 
 // Ground more than one level above a train is the cliff over its tunnel.
-static bool Is_Under_Cliff(Coord const & at)
+bool Rail_Under_Cliff(Coord const & at)
 {
 	return(Map.Get_Height_GL(at) > at.Z + LEVEL_LEPTON_H);
 }
 
 
 // The height of a point on the track: a train on a bridge deck stays on it, and so does one in a tunnel.
-static int Track_Height(Coord const & at, int previous)
+int Rail_Track_Height(Coord const & at, int previous)
 {
 	CellClass const & cell = Map[at.As_Cell()];
 	int const ground = Map.Get_Height_GL(at);
@@ -215,7 +214,7 @@ static int Track_Height(Coord const & at, int previous)
 }
 
 
-static void Place(UnitClass * unit, Coord const & spot, DirType const & facing)
+void Rail_Place_Unit(UnitClass * unit, Coord const & spot, DirType const & facing)
 {
 	if (spot.As_Cell() != unit->PositionCoord.As_Cell()) {
 		unit->Mark(MARK_UP);
@@ -234,25 +233,25 @@ static void Place(UnitClass * unit, Coord const & spot, DirType const & facing)
 // Puts every unit of the train on the line, each its offset back from the rear car, facing the engine's end.
 static void Place_Train(UnitClass * engine, std::vector<UnitClass *> const & train, std::vector<Coord> const & line)
 {
-	std::vector<int> const offsets = Offsets(train);
+	std::vector<int> const offsets = Rail_Train_Offsets(train);
 	for (size_t index = 0; index < train.size(); index++) {
 		int const at = offsets[index];
 		Coord spot = Line_Point(line, at);
-		Coord const behind = Line_Point(line, std::max(at - HALF_WHEELBASE, 0));
-		Coord const ahead = Line_Point(line, at + HALF_WHEELBASE);
-		Dir256 dir = Flat_Distance(behind, ahead) > 0 ? ::Direction(behind, ahead).As_Dir256() : train[index]->PrimaryFacing.Current().As_Dir256();
+		Coord const behind = Line_Point(line, std::max(at - RAIL_HALF_WHEELBASE, 0));
+		Coord const ahead = Line_Point(line, at + RAIL_HALF_WHEELBASE);
+		Dir256 dir = Rail_Flat_Distance(behind, ahead) > 0 ? ::Direction(behind, ahead).As_Dir256() : train[index]->PrimaryFacing.Current().As_Dir256();
 		int const z = spot.Z;
-		if (!Is_Under_Cliff(spot)) {
+		if (!Rail_Under_Cliff(spot)) {
 			Rail_Path_Snap(engine, spot, dir);
 		}
 		spot.Z = z;
-		Place(train[index], spot, DirType(dir));
+		Rail_Place_Unit(train[index], spot, DirType(dir));
 	}
 }
 
 
 // The cells of a tunnel from its entrance to its exit.
-static std::vector<Cell> Tube_Cells(TubeClass const & tube)
+std::vector<Cell> Rail_Tube_Cells(TubeClass const & tube)
 {
 	std::vector<Cell> cells { tube.Enter };
 	for (FacingType const face : tube.Dirs) {
@@ -262,7 +261,7 @@ static std::vector<Cell> Tube_Cells(TubeClass const & tube)
 }
 
 
-static int Tube_Height(TubeClass const & tube, int step)
+int Rail_Tube_Height(TubeClass const & tube, int step)
 {
 	int const enter = Map.Get_Height_GL(Coord(tube.Enter));
 	return(enter + (Map.Get_Height_GL(Coord(tube.Exit)) - enter) * step / std::max((int)tube.Dirs.size(), 1));
@@ -274,7 +273,7 @@ static TubeType Find_Tube(Cell const & cell, DirType const & facing, int & step)
 {
 	for (int index = 0; index < Tubes.Count(); index++) {
 		TubeClass const & tube = *Tubes[index];
-		std::vector<Cell> const cells = Tube_Cells(tube);
+		std::vector<Cell> const cells = Rail_Tube_Cells(tube);
 		for (step = 0; step < (int)tube.Dirs.size(); step++) {
 			int const turn = (signed char)(unsigned char)((int)DirType(tube.Dirs[step]).As_Dir256() - (int)facing.As_Dir256());
 			if (cells[step] == cell && std::abs(turn) <= 32) {
@@ -300,7 +299,7 @@ static std::vector<Cell> Route_Of(Cell from, PathStruct const * path)
 			if (tube == nullptr || tube->Dirs.empty()) {
 				break;
 			}
-			std::vector<Cell> const cells = Tube_Cells(*tube);
+			std::vector<Cell> const cells = Rail_Tube_Cells(*tube);
 			route.insert(route.end(), cells.begin() + 1, cells.end());
 			from = cells.back();
 			continue;
@@ -335,7 +334,7 @@ static std::vector<Cell> Find_Route(UnitClass * engine, Cell const & from, DirTy
 static std::vector<Cell> Find_Route_From(UnitClass * engine, UnitClass const * unit, DirType const & facing, Cell const & to)
 {
 	Coord const at = unit->PositionCoord;
-	if (!Is_Under_Cliff(at)) {
+	if (!Rail_Under_Cliff(at)) {
 		return(Find_Route(engine, at.As_Cell(), facing, to));
 	}
 	int step = 0;
@@ -343,7 +342,7 @@ static std::vector<Cell> Find_Route_From(UnitClass * engine, UnitClass const * u
 	if (index == TUBE_NONE) {
 		return(std::vector<Cell>());
 	}
-	std::vector<Cell> const cells = Tube_Cells(*Tubes[index]);
+	std::vector<Cell> const cells = Rail_Tube_Cells(*Tubes[index]);
 	std::vector<Cell> route(cells.begin() + step, cells.end());
 	if (route.back() == to) {
 		return(route);
@@ -372,7 +371,7 @@ static std::vector<int> Route_Heights(std::vector<Cell> const & route, bool star
 			continue;
 		}
 		for (; step < steps && index < route.size(); step++, index++) {
-			heights[index] = step == 0 ? ON_GROUND : Tube_Height(*Tubes[found], step);
+			heights[index] = step == 0 ? ON_GROUND : Rail_Tube_Height(*Tubes[found], step);
 		}
 		index--;
 	}
@@ -391,8 +390,8 @@ static void Enter_Tube(UnitClass * engine)
 	engine->Mark(MARK_UP);
 	engine->Set_Tube(index);
 	engine->CurrentTubeDir = step;
-	engine->LastTubeCoord = Map[Tube_Cells(*Tubes[index])[step + 1]].Cell_Coord();
-	engine->LastTubeCoord.Z = Tube_Height(*Tubes[index], step + 1);
+	engine->LastTubeCoord = Map[Rail_Tube_Cells(*Tubes[index])[step + 1]].Cell_Coord();
+	engine->LastTubeCoord.Z = Rail_Tube_Height(*Tubes[index], step + 1);
 }
 
 
@@ -420,6 +419,19 @@ static Cell Track_Cell(Coord const & coord)
 }
 
 
+void Rail_Set_Trails(std::vector<UnitClass *> const & train, std::vector<Coord> const & line)
+{
+	std::vector<int> const offsets = Rail_Train_Offsets(train);
+	for (size_t index = 0; index + 1 < train.size(); index++) {
+		int const hitch = CELL_LEPTON_W + offsets[index] - Hitch_Offset(train[index]);
+		// A trail runs from behind the car to the leader's hitch, the hitch last.
+		std::vector<Coord> trail = Line_Part(line, offsets[index + 1], hitch);
+		std::reverse(trail.begin(), trail.end());
+		Set_Rail_Trail(train[index], trail);
+	}
+}
+
+
 static void Stop_Reversing(UnitClass * engine, std::vector<UnitClass *> const & train)
 {
 	ReverseUnitData * data = Units_Data().Find(engine);
@@ -431,31 +443,23 @@ static void Stop_Reversing(UnitClass * engine, std::vector<UnitClass *> const & 
 	if (train.size() > 1 && data->Line.size() > 1) {
 		// The rear car needs a trail behind it too, so the line goes on one cell past its centre.
 		std::vector<Coord> line = data->Line;
-		Coord const before = Line_Point(line, HALF_WHEELBASE);
-		DirType const onward = Flat_Distance(before, line.back()) > 0 ? ::Direction(before, line.back()) : train.back()->PrimaryFacing.Current().Right_180();
+		Coord const before = Line_Point(line, RAIL_HALF_WHEELBASE);
+		DirType const onward = Rail_Flat_Distance(before, line.back()) > 0 ? ::Direction(before, line.back()) : train.back()->PrimaryFacing.Current().Right_180();
 		line.push_back(Move_Coord(line.back(), onward, CELL_LEPTON_W));
-
-		std::vector<int> const offsets = Offsets(train);
-		for (size_t index = 0; index + 1 < train.size(); index++) {
-			int const hitch = CELL_LEPTON_W + offsets[index] - Hitch_Offset(train[index]);
-			// A trail runs from behind the car to the leader's hitch, the hitch last.
-			std::vector<Coord> trail = Line_Part(line, offsets[index + 1], hitch);
-			std::reverse(trail.begin(), trail.end());
-			Set_Rail_Trail(train[index], trail);
-		}
+		Rail_Set_Trails(train, line);
 	}
 	Units_Data().Remove(engine);
-	if (engine->IsActive && !engine->IsInLimbo && engine->CurrentTube == TUBE_NONE && Is_Under_Cliff(engine->PositionCoord)) {
+	if (engine->IsActive && !engine->IsInLimbo && engine->CurrentTube == TUBE_NONE && Rail_Under_Cliff(engine->PositionCoord)) {
 		Enter_Tube(engine);
 	}
 }
 
 
 // Builds the line the train stands on, from the engine to the rear car, close to the track between the units.
-static std::vector<Coord> Line_Of(UnitClass * engine, std::vector<UnitClass *> const & train)
+std::vector<Coord> Rail_Train_Line(UnitClass * engine, std::vector<UnitClass *> const & train)
 {
 	std::vector<Coord> line;
-	Coord const front = Move_Coord(engine->PositionCoord, engine->PrimaryFacing.Current(), HALF_WHEELBASE);
+	Coord const front = Move_Coord(engine->PositionCoord, engine->PrimaryFacing.Current(), RAIL_HALF_WHEELBASE);
 	line.push_back(front);
 	Coord previous = front;
 	for (UnitClass * unit : train) {
@@ -465,11 +469,11 @@ static std::vector<Coord> Line_Of(UnitClass * engine, std::vector<UnitClass *> c
 				previous.X + (at.X - previous.X) * step / 4,
 				previous.Y + (at.Y - previous.Y) * step / 4,
 				previous.Z + (at.Z - previous.Z) * step / 4);
-			if (step < 4 && !Is_Under_Cliff(point)) {
+			if (step < 4 && !Rail_Under_Cliff(point)) {
 				Dir256 dir = ::Direction(previous, at).As_Dir256();
 				Rail_Path_Snap(engine, point, dir);
 			}
-			if (Flat_Distance(line.back(), point) > 0) {
+			if (Rail_Flat_Distance(line.back(), point) > 0) {
 				line.push_back(point);
 			}
 		}
@@ -488,7 +492,7 @@ std::vector<Cell> Rail_Route(UnitClass * engine, Cell const & destination, bool 
 {
 	backward = false;
 	std::vector<Cell> const ahead = Find_Route_From(engine, engine, engine->PrimaryFacing.Current(), destination);
-	std::vector<UnitClass *> const train = Train_Of(engine);
+	std::vector<UnitClass *> const train = Rail_Train_Of(engine);
 	if (train.empty() || !Can_Reverse(engine->Class)) {
 		return(ahead);
 	}
@@ -504,7 +508,7 @@ std::vector<Cell> Rail_Route(UnitClass * engine, Cell const & destination, bool 
 
 bool Rail_Reaches(UnitClass * engine, bool rear, Cell const & from, DirType const & facing, Cell const & to)
 {
-	if (rear && (!Can_Reverse(engine->Class) || Train_Of(engine).empty())) {
+	if (rear && (!Can_Reverse(engine->Class) || Rail_Train_Of(engine).empty())) {
 		return(false);
 	}
 	return(from == to || !Find_Route(engine, from, facing, to).empty());
@@ -514,7 +518,7 @@ bool Rail_Reaches(UnitClass * engine, bool rear, Cell const & from, DirType cons
 std::vector<Cell> Rail_Train_Cells(UnitClass * engine)
 {
 	std::vector<Cell> cells;
-	std::vector<UnitClass *> const train = Train_Of(engine);
+	std::vector<UnitClass *> const train = Rail_Train_Of(engine);
 	if (train.empty()) {
 		// Cars without rail coupling: only the cells under the vehicles are known.
 		for (UnitClass * unit = engine; unit != nullptr && cells.size() < 64; unit = unit->FollowingMe) {
@@ -522,7 +526,7 @@ std::vector<Cell> Rail_Train_Cells(UnitClass * engine)
 		}
 		return(cells);
 	}
-	for (Coord const & point : Line_Of(engine, train)) {
+	for (Coord const & point : Rail_Train_Line(engine, train)) {
 		Cell const cell = Track_Cell(point);
 		if (cells.empty() || cells.back() != cell) {
 			cells.push_back(cell);
@@ -534,8 +538,8 @@ std::vector<Cell> Rail_Train_Cells(UnitClass * engine)
 
 int Rail_Train_Length(UnitClass * engine)
 {
-	std::vector<UnitClass *> const train = Train_Of(engine);
-	return(train.empty() ? 0 : Offsets(train).front());
+	std::vector<UnitClass *> const train = Rail_Train_Of(engine);
+	return(train.empty() ? 0 : Rail_Train_Offsets(train).front());
 }
 
 
@@ -547,9 +551,12 @@ int Rail_Train_Length(UnitClass * engine)
 /// </summary>
 AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
 {
+	if (Rail_Portal_Moves(unit)) {
+		return(unit->NavCom);
+	}
 	Rail_Traffic_Order(unit, target);
 	if (Units_Data().Find(unit) != nullptr) {
-		Stop_Reversing(unit, Train_Of(unit));
+		Stop_Reversing(unit, Rail_Train_Of(unit));
 	}
 	// The engine drops its destination itself when it comes to a stop; only a stop order given on the way cancels.
 	if (target != nullptr || unit->Locomotion->Is_Moving_Now()) {
@@ -558,7 +565,7 @@ AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
 	if (target == nullptr || !unit->Class->IsTrain || !Can_Reverse(unit->Class) || Is_Trailer(unit) || unit->IsInLimbo) {
 		return(target);
 	}
-	std::vector<UnitClass *> const train = Train_Of(unit);
+	std::vector<UnitClass *> const train = Rail_Train_Of(unit);
 	if (train.empty()) {
 		return(target);
 	}
@@ -581,12 +588,12 @@ AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
 	ReverseUnitData & data = Units_Data().Fetch(unit);
 	data.Destination = destination;
 	data.Route = behind;
-	data.Heights = Route_Heights(behind, Is_Under_Cliff(rear->PositionCoord));
+	data.Heights = Route_Heights(behind, Rail_Under_Cliff(rear->PositionCoord));
 	data.Next = 1;
 	data.Speed = 0;
 	data.Blocked = 0;
 	data.Overrun = 0;
-	data.Line = Line_Of(unit, train);
+	data.Line = Rail_Train_Line(unit, train);
 	if (unit->CurrentTube != TUBE_NONE) {
 		unit->Set_Tube(TUBE_NONE);
 		unit->Stop_Driver();
@@ -605,6 +612,10 @@ AbstractClass * Rail_Reverse_Order(UnitClass * unit, AbstractClass * target)
 /// </summary>
 bool Rail_Reverse_AI(UnitClass * unit)
 {
+	Rail_Portal_Enter(unit);
+	if (Rail_Portal_Move(unit)) {
+		return(true);
+	}
 	if (PendingData const * pending = Pending().Find(unit)) {
 		if (unit->Locomotion->Is_Moving_Now()) {
 			return(false);
@@ -618,7 +629,7 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	if (data == nullptr) {
 		return(false);
 	}
-	std::vector<UnitClass *> const train = Train_Of(unit);
+	std::vector<UnitClass *> const train = Rail_Train_Of(unit);
 	if (train.empty() || !unit->IsActive || unit->IsInLimbo) {
 		Stop_Reversing(unit, train);
 		return(false);
@@ -632,7 +643,7 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	Coord const goal = Coord(data->Destination);
 
 	// The engine has arrived when it stands in its cell within one frame's run of the centre.
-	if (engine_at.As_Cell() == data->Destination && Flat_Distance(engine_at, goal) <= data->Speed) {
+	if (engine_at.As_Cell() == data->Destination && Rail_Flat_Distance(engine_at, goal) <= data->Speed) {
 		Stop_Reversing(unit, train);
 		unit->Assign_Destination(nullptr);
 		return(false);
@@ -641,11 +652,11 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	// A train that runs past the end of its route into a tunnel goes on through it.
 	if (data->Next >= (int)data->Route.size()) {
 		TubeClass const * tube = Map[head.As_Cell()].Get_Tunnel();
-		Coord const before = Line_Point(data->Line, HALF_WHEELBASE);
+		Coord const before = Line_Point(data->Line, RAIL_HALF_WHEELBASE);
 		int step = 0;
-		if (tube != nullptr && !tube->Dirs.empty() && !Is_Under_Cliff(head) && Flat_Distance(before, head) > 0
+		if (tube != nullptr && !tube->Dirs.empty() && !Rail_Under_Cliff(head) && Rail_Flat_Distance(before, head) > 0
 			&& Find_Tube(head.As_Cell(), ::Direction(before, head), step) == (TubeType)Map[head.As_Cell()].Tube && step == 0) {
-			data->Route = Tube_Cells(*tube);
+			data->Route = Rail_Tube_Cells(*tube);
 			data->Heights = Route_Heights(data->Route, false);
 			data->Next = 1;
 		}
@@ -656,11 +667,11 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	if (on_route) {
 		target = Coord(data->Route[data->Next]);
 	} else {
-		Coord const before = Line_Point(data->Line, HALF_WHEELBASE);
-		target = Move_Coord(head, Flat_Distance(before, head) > 0 ? ::Direction(before, head) : train.back()->PrimaryFacing.Current().Right_180(), CELL_LEPTON_W);
+		Coord const before = Line_Point(data->Line, RAIL_HALF_WHEELBASE);
+		target = Move_Coord(head, Rail_Flat_Distance(before, head) > 0 ? ::Direction(before, head) : train.back()->PrimaryFacing.Current().Right_180(), CELL_LEPTON_W);
 	}
 
-	int const left = Flat_Distance(head, target);
+	int const left = Rail_Flat_Distance(head, target);
 	int const run = std::min(data->Speed, std::max(left, 1));
 	Coord next = head;
 	if (left > 0) {
@@ -670,7 +681,7 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	Dir256 dir = ::Direction(head, target).As_Dir256();
 	Coord snapped = next;
 	Dir256 snapped_dir = dir;
-	bool const in_tunnel = Is_Under_Cliff(head) || (on_route && data->Heights[data->Next] != ON_GROUND);
+	bool const in_tunnel = Rail_Under_Cliff(head) || (on_route && data->Heights[data->Next] != ON_GROUND);
 	if (!in_tunnel) {
 		Rail_Path_Snap(unit, snapped, snapped_dir);
 	}
@@ -678,22 +689,22 @@ bool Rail_Reverse_AI(UnitClass * unit)
 	// Where track lines cross, as in a switch, the nearest line may run across the way to the next cell; the step
 	// then goes straight on, since the centres of the cells on a route lie on its track.
 	int const turn = std::abs((int)(signed char)(unsigned char)((int)snapped_dir - (int)dir));
-	if (turn <= 32 && Flat_Distance(snapped, target) * 2 <= Flat_Distance(head, target) * 2 - run) {
+	if (turn <= 32 && Rail_Flat_Distance(snapped, target) * 2 <= Rail_Flat_Distance(head, target) * 2 - run) {
 		next = snapped;
 		dir = snapped_dir;
 	}
 	if (on_route && data->Heights[data->Next] != ON_GROUND) {
 		next.Z = head.Z + (data->Heights[data->Next] - head.Z) * run / std::max(left, 1);
 	} else {
-		next.Z = Track_Height(next, head.Z);
+		next.Z = Rail_Track_Height(next, head.Z);
 	}
 
 	// The rear car's front end checks the cell it is about to enter.
-	Coord const nose = Move_Coord(next, DirType(dir), HALF_WHEELBASE);
+	Coord const nose = Move_Coord(next, DirType(dir), RAIL_HALF_WHEELBASE);
 	Cell const nose_cell = Track_Cell(nose);
-	bool const leaving = nose_cell != Track_Cell(Move_Coord(head, DirType(dir), HALF_WHEELBASE));
+	bool const leaving = nose_cell != Track_Cell(Move_Coord(head, DirType(dir), RAIL_HALF_WHEELBASE));
 	bool const track = Rail_Is_Track(Map[nose_cell]) || Map[nose_cell].Land_Type() == LAND_TUNNEL;
-	if (leaving && !Is_Under_Cliff(nose) && (!track || unit->Can_Enter_Cell(&Map[nose_cell]) != MOVE_OK)) {
+	if (leaving && !Rail_Under_Cliff(nose) && (!track || unit->Can_Enter_Cell(&Map[nose_cell]) != MOVE_OK)) {
 		if (!on_route && !track) {
 			Stop_Reversing(unit, train);
 			unit->Assign_Destination(nullptr);
@@ -713,8 +724,8 @@ bool Rail_Reverse_AI(UnitClass * unit)
 		data->Next++;
 	}
 	if (!on_route) {
-		data->Overrun += Flat_Distance(head, next);
-		int const length = Offsets(train).front();
+		data->Overrun += Rail_Flat_Distance(head, next);
+		int const length = Rail_Train_Offsets(train).front();
 		if (data->Overrun > length + 2 * CELL_LEPTON_W) {
 			Stop_Reversing(unit, train);
 			unit->Assign_Destination(nullptr);
@@ -722,16 +733,16 @@ bool Rail_Reverse_AI(UnitClass * unit)
 		}
 	}
 
-	if (Flat_Distance(head, next) > 0) {
+	if (Rail_Flat_Distance(head, next) > 0) {
 		data->Line.push_back(next);
 	}
 
 	// Points well behind the engine are no longer needed.
-	int const keep = Offsets(train).front() + 2 * HALF_WHEELBASE;
+	int const keep = Rail_Train_Offsets(train).front() + 2 * RAIL_HALF_WHEELBASE;
 	int along = 0;
 	size_t first = data->Line.size() - 1;
 	while (first > 0 && along < keep) {
-		along += Flat_Distance(data->Line[first - 1], data->Line[first]);
+		along += Rail_Flat_Distance(data->Line[first - 1], data->Line[first]);
 		first--;
 	}
 	if (first > 0) {
@@ -765,8 +776,7 @@ bool Rail_Reverse_Allows_Tunnel(FootClass const * foot, Cell const * before, Cel
 /// </summary>
 bool Rail_Reverse_Holds_Drive(FootClass const * foot)
 {
-	ReverseUnitData const * data = Units_Data().Find(foot);
-	return(data != nullptr);
+	return(Units_Data().Find(foot) != nullptr || Rail_Portal_Moves(foot));
 }
 
 

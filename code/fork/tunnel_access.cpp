@@ -11,6 +11,7 @@
 #include "always.h"
 #include "fork/tunnel_access.h"
 #include "fork/fork.h"
+#include "fork/rail_portal.h"
 #include "fork/sidetable.h"
 #include "ccini.h"
 #include "cell.h"
@@ -112,7 +113,7 @@ bool Tunnel_Access_Allows(CellClass const & cell, FootClass const * foot)
 		return((allows & ALLOW_INFANTRY) != 0);
 	}
 	if (foot->TClass->IsTrain) {
-		return((allows & ALLOW_TRAINS) != 0);
+		return((allows & ALLOW_TRAINS) != 0 || Rail_Portal_Opens(cell, foot));
 	}
 	if (allows & ALLOW_VEHICLES) {
 		return(true);

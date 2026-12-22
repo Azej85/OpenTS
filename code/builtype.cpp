@@ -74,6 +74,7 @@
 #include "findmake.h"
 #include "foot.h"
 #include "fork/barracks.h"
+#include "fork/rail_portal.h"
 #include "fork/rail_station.h"
 #include "fork/buildup_time.h"
 #include "fork/deploy_facing.h"
@@ -1281,6 +1282,7 @@ bool BuildingTypeClass::Read_INI(CCINIClass const & ini)
 		Repair_Bay_Read_INI(this, ini);
 		Barracks_Read_INI(this, ini);
 		Rail_Station_Read_INI(this, ini);
+		Rail_Portal_Read_INI(this, ini);
 		IsCanUnitReload = ini.Get_Bool(Name(), "UnitReload", IsCanUnitReload);
 		IsDockUnload = ini.Get_Bool(Name(), "DockUnload", IsDockUnload);
 		IsGate = ini.Get_Bool(Name(), "Gate", IsGate);
@@ -1828,6 +1830,7 @@ void BuildingTypeClass::Compute_CRC(CRCEngine & crc) const
 	Buildup_Time_Compute_CRC(this, crc);
 	Barracks_Compute_CRC(this, crc);
 	Rail_Station_Compute_CRC(this, crc);
+	Rail_Portal_Compute_CRC(this, crc);
 	crc(IsCanUnitReload);
 	crc(IsFlat);
 	crc(IsDockUnload);

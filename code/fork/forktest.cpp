@@ -300,6 +300,13 @@ namespace
 				}
 				DebugString("FTEST f=%d veincells %d,%d y%+d:%s\n", frame, center.X, center.Y, y, row.c_str());
 			}
+		} else if (what == "overlay") {
+			// Gives cell X,Y the overlay with a number and its frame; -1 takes the overlay off.
+			CellClass & cell = Map[Cell((short)std::atoi(arg(1).c_str()), (short)std::atoi(arg(2).c_str()))];
+			cell.Overlay = (OverlayType)std::atoi(arg(3).c_str());
+			cell.OverlayData = (unsigned char)std::atoi(arg(4).c_str());
+			cell.Recalc_Attributes();
+			ok = true;
 		} else if (what == "firestorm") {
 			// Switches the firestorm defense of the player's house on or off without a generator.
 			ok = PlayerPtr != NULL;
