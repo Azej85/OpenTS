@@ -16,6 +16,7 @@ class BuildingTypeClass;
 class CellClass;
 class CCINIClass;
 class CRCEngine;
+class Cell;
 class FootClass;
 class SaveStreamClass;
 class UnitClass;
@@ -34,6 +35,10 @@ class UnitClass;
  *   Ext.Side=         0 to 7, the facing in which trains come out of the tunnel (0 = north, clockwise); either end when
  *                     the key is missing
  *   Ext.Switch=       the number of a local variable of the map; trains set out only while it is on
+ *   Ext.Cargo=        infantry types as in E1*10,E2; these soldiers of the portal's owner come with every train as far as it has seats
+ *   Ext.Unload=X,Y    where they get out: the train stops at the track nearest to the cell, calls at no station and leaves
+ *                     empty; without the key they get out at its first station, or at the end of a track without one
+ *   Ext.Count=        how many trains the portal sends in all; no limit when the key is missing
  * One train of a portal is out at a time, and it belongs to the building's owner. It calls at each station it can reach
  * once (fork/rail_station.h), then leaves through another portal if there is one, else through its own. With no station
  * and no other portal in reach, as when a bridge is down, it runs to the end of the track, waits and goes back; the
@@ -67,6 +72,16 @@ bool Rail_Portal_Move(UnitClass * unit);
 
 // Sends a train that has no more stations to call at on its way out. Returns the frames until it should be asked again.
 int Rail_Portal_Send(UnitClass * engine);
+
+// The cell a map names for the soldiers of a portal's train to get out at, or CELL_NONE.
+Cell Rail_Portal_Unload_Cell(UnitClass const * engine);
+
+// Tells a portal's train that it has come to a place where its soldiers get out, and lets them out while it stands there.
+void Rail_Portal_Arrive(UnitClass const * engine);
+bool Rail_Portal_Unloads(UnitClass * engine);
+
+// Whether a portal's train that found no station stands at the end of the track.
+bool Rail_Portal_Is_At_End(UnitClass const * engine);
 
 // Frames a train waits where it stopped away from any station.
 // Frames a train stops at a station: what the map sets for its portal, else the given time.

@@ -47,6 +47,9 @@
 // Frames before a train that found no way, or was stopped on it, tries again.
 static constexpr int RETRY_FRAMES = 90;
 
+// Frames a train stands after the last soldier got out.
+static constexpr int UNLOADED_FRAMES = 30;
+
 // Cells between the engine and its stopping place within which the train counts as arrived.
 static constexpr int ARRIVAL_CELLS = 1;
 
@@ -202,14 +205,9 @@ static int Cell_Distance(Cell const & from, Cell const & to)
 }
 
 
-// The track cells within a station's reach, the nearest to the middle of its foundation first.
-static std::vector<Cell> Platform_Cells(BuildingClass const * station)
+// The track cells within the given range of an area, the nearest to its middle first.
+static std::vector<Cell> Track_Cells(Cell const & origin, int width, int height, int range)
 {
-	Cell const origin = station->PositionCoord.As_Cell();
-	int const width = station->Class->Width();
-	int const height = station->Class->Height();
-	int const range = Station_Data(station)->Range;
-
 	std::vector<Cell> cells;
 	for (int y = -range; y < height + range; y++) {
 		for (int x = -range; x < width + range; x++) {
@@ -230,6 +228,19 @@ static std::vector<Cell> Platform_Cells(BuildingClass const * station)
 		return(distance(left) < distance(right));
 	});
 	return(cells);
+}
+
+
+// The track cells within a station's reach.
+static std::vector<Cell> Platform_Cells(BuildingClass const * station)
+{
+	return(Track_Cells(station->PositionCoord.As_Cell(), station->Class->Width(), station->Class->Height(), Station_Data(station)->Range));
+}
+
+
+std::vector<Cell> Rail_Station_Track_Near(Cell const & cell)
+{
+	return(Track_Cells(cell, 1, 1, 2));
 }
 
 
@@ -259,16 +270,17 @@ static Cell Engine_Cell(UnitClass * engine, Cell const & platform, std::vector<C
 
 
 // How long ago the train was at a station: 0 when never, then 1 for the oldest visit and more for later ones.
-static int Visit_Rank(ShuttleData const & data, BuildingClass const * station)
+static int Visit_Rank(ShuttleData const & data, Cell const & place)
 {
-	auto const found = std::find(data.Visited.begin(), data.Visited.end(), station->PositionCoord.As_Cell());
+	auto const found = std::find(data.Visited.begin(), data.Visited.end(), place);
 	return(found == data.Visited.end() ? 0 : (int)(found - data.Visited.begin()) + 1);
 }
 
 
 struct StationTrip
 {
-	BuildingClass const * Station = nullptr;
+	// The cell of the station, or the one a map names for a portal's train.
+	Cell Place = CELL_NONE;
 	Cell Platform = CELL_NONE;
 	RailTrip Rail;
 };
@@ -283,35 +295,52 @@ static bool Platform_Trip(UnitClass * engine, Cell const & platform, RailTrip & 
 }
 
 
+// Adds the drive to the first platform of a place that can be reached, unless the train stands there already.
+static void Add_Trip(UnitClass * engine, Cell const & place, std::vector<Cell> const & platforms, std::vector<StationTrip> & trips)
+{
+	for (Cell const & platform : platforms) {
+		StationTrip trip;
+		if (!Platform_Trip(engine, platform, trip.Rail)) {
+			continue;
+		}
+		if (Cell_Distance(engine->PositionCoord.As_Cell(), trip.Rail.Stop) > ARRIVAL_CELLS) {
+			trip.Place = place;
+			trip.Platform = platform;
+			trips.push_back(trip);
+		}
+		break;
+	}
+}
+
+
 // The drives to the stations the train can reach, the one not visited for the longest time first and in map order among
 // new ones. The station of the latest delivery and one the train stands at are left out, and other trains ignored.
+// A portal's train that is to let its soldiers out at a place of its own drives only there, once.
 static std::vector<StationTrip> Station_Trips(UnitClass * engine, ShuttleData const & data, bool first_only)
 {
+	std::vector<StationTrip> trips;
+	Cell const unload = Rail_Portal_Unload_Cell(engine);
+	if (unload != CELL_NONE) {
+		if (Visit_Rank(data, unload) == 0) {
+			Add_Trip(engine, unload, Rail_Station_Track_Near(unload), trips);
+		}
+		return(trips);
+	}
+
 	std::vector<BuildingClass *> stations = Stations();
 	std::stable_sort(stations.begin(), stations.end(), [&](BuildingClass const * left, BuildingClass const * right) {
-		return(Visit_Rank(data, left) < Visit_Rank(data, right));
+		return(Visit_Rank(data, left->PositionCoord.As_Cell()) < Visit_Rank(data, right->PositionCoord.As_Cell()));
 	});
 
-	std::vector<StationTrip> trips;
 	for (BuildingClass const * station : stations) {
-		if (!data.Visited.empty() && station->PositionCoord.As_Cell() == data.Visited.back()) {
+		Cell const place = station->PositionCoord.As_Cell();
+		if (!data.Visited.empty() && place == data.Visited.back()) {
 			continue;
 		}
-		if (Rail_Portal_Is_Train(engine) && Visit_Rank(data, station) > 0) {
+		if (Rail_Portal_Is_Train(engine) && Visit_Rank(data, place) > 0) {
 			continue;
 		}
-		for (Cell const & platform : Platform_Cells(station)) {
-			StationTrip trip;
-			if (!Platform_Trip(engine, platform, trip.Rail)) {
-				continue;
-			}
-			if (Cell_Distance(engine->PositionCoord.As_Cell(), trip.Rail.Stop) > ARRIVAL_CELLS) {
-				trip.Station = station;
-				trip.Platform = platform;
-				trips.push_back(trip);
-			}
-			break;
-		}
+		Add_Trip(engine, place, Platform_Cells(station), trips);
 		if (first_only && !trips.empty()) {
 			break;
 		}
@@ -348,7 +377,7 @@ static void Start(UnitClass * engine, ShuttleData & data, RailTrip const & rail)
 
 static void Start(UnitClass * engine, ShuttleData & data, StationTrip const & trip)
 {
-	data.Heading = trip.Station->PositionCoord.As_Cell();
+	data.Heading = trip.Place;
 	data.Platform = trip.Platform;
 	Start(engine, data, trip.Rail);
 }
@@ -600,10 +629,14 @@ void Rail_Station_AI(UnitClass * unit)
 		}
 		if (data.Heading == CELL_NONE) {
 			data.DepartFrame = Frame + Rail_Portal_Wait(unit, RETRY_FRAMES);
+			if (Rail_Portal_Unload_Cell(unit) == CELL_NONE && Rail_Portal_Is_At_End(unit)) {
+				Rail_Portal_Arrive(unit);
+			}
 			return;
 		}
 		data.Visited.erase(std::remove(data.Visited.begin(), data.Visited.end(), data.Heading), data.Visited.end());
 		data.Visited.push_back(data.Heading);
+		Rail_Portal_Arrive(unit);
 		ShuttleTypeData const * type = Shuttle_Types().Find(unit->Class);
 		data.DepartFrame = Frame + Rail_Portal_Stop_Time(unit, type != nullptr ? type->StopTime : ShuttleTypeData().StopTime);
 		for (BuildingClass * station : Stations()) {
@@ -612,6 +645,19 @@ void Rail_Station_AI(UnitClass * unit)
 				break;
 			}
 		}
+		return;
+	}
+	if (Rail_Portal_Unloads(unit)) {
+		data.DepartFrame = std::max(data.DepartFrame, Frame + UNLOADED_FRAMES);
+		return;
+	}
+	Cell const unload = Rail_Portal_Unload_Cell(unit);
+	std::vector<Cell> near_unload = unload != CELL_NONE && Visit_Rank(data, unload) == 0 ? Rail_Station_Track_Near(unload) : std::vector<Cell>();
+	near_unload.resize(std::min<std::size_t>(near_unload.size(), 1));
+	if (Rail_Cells_Meet(Rail_Train_Cells(unit), near_unload)) {
+		// The train has come out of the tunnel right at the place.
+		data.Visited.push_back(unload);
+		Rail_Portal_Arrive(unit);
 		return;
 	}
 	if (Frame >= data.DepartFrame && Rail_Portal_Is_Train(unit) && Station_Trips(unit, data, true).empty()) {

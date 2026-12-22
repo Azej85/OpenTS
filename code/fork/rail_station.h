@@ -50,6 +50,9 @@ void Rail_Station_AI(UnitClass * unit);
 // The track cells of every station.
 std::vector<Cell> Rail_Station_Platforms(void);
 
+// The track cells at most two cells from the given one, the nearest first.
+std::vector<Cell> Rail_Station_Track_Near(Cell const & cell);
+
 // Whether a train has called at a station, and the start of a drive of one that is not to a station.
 bool Rail_Station_Was_Served(UnitClass const * engine);
 void Rail_Station_Drive(UnitClass * engine, RailTrip const & trip);

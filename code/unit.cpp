@@ -134,6 +134,7 @@
 #include "fork/prisoners.h"
 #include "fork/tiberium_cargo.h"
 #include "fork/trailer.h"
+#include "fork/rail_cargo.h"
 #include "fork/rail_path.h"
 #include "fork/railway.h"
 #include "fork/rail_reverse.h"
@@ -542,6 +543,7 @@ void UnitClass::AI(void)
 	Salvage_AI(this);
 	Prisoners_AI(this);
 	Rail_Station_AI(this);
+	Rail_Cargo_AI(this);
 
 	if (IsSinking && IsSinkingFromDeath) {
 		PositionCoord = PositionCoord - Coord(0, 0, 5);

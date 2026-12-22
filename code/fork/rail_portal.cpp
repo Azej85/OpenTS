@@ -20,6 +20,7 @@
 #include "drive.h"
 #include "fork/fork.h"
 #include "fork/light_bridge.h"
+#include "fork/rail_cargo.h"
 #include "fork/rail_path.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
@@ -59,6 +60,10 @@ static constexpr std::size_t WALK_CELLS_MAX = 8192;
 // Cells before a tunnel mouth within which a portal takes over a train, before the engine slows down for the mouth.
 static constexpr std::size_t APPROACH_CELLS = 4;
 
+// Frames between two soldiers getting out of the same car, and those after which a train without room for them leaves.
+static constexpr int UNLOAD_FRAMES = 12;
+static constexpr int UNLOAD_FRAMES_MAX = 450;
+
 // Leptons between the points of the line the cars are left on.
 static constexpr int TRAIL_STEP = 64;
 
@@ -91,6 +96,12 @@ struct PortalData
 	bool IsBackward = false;
 	int Side = -1;
 	int Switch = -1;
+
+	// The soldiers each train brings and where they get out; how many trains are sent in all, and were sent so far.
+	std::string Cargo;
+	Cell Unload = CELL_NONE;
+	int Count = -1;
+	int Sent = 0;
 };
 
 
@@ -109,6 +120,12 @@ struct PortalTrainData
 
 	// Frames the train stops at a station, or below 0 when the map does not set it.
 	int StopTime = -1;
+
+	Cell Unload = CELL_NONE;
+
+	// Whether soldiers are getting out, and the frame the last one did.
+	bool IsUnloading = false;
+	int UnloadFrame = 0;
 
 	// Whether the train came out rear car first.
 	bool IsBackward = false;
@@ -260,6 +277,13 @@ void Rail_Portal_Read_Map(CCINIClass const & ini)
 		data.IsBackward = ini.Get_Bool(section, FORK_INI_KEY("Backward"), false);
 		data.Side = ini.Get_Int(section, FORK_INI_KEY("Side"), -1);
 		data.Switch = ini.Get_Int(section, FORK_INI_KEY("Switch"), -1);
+		data.Count = ini.Get_Int(section, FORK_INI_KEY("Count"), -1);
+		ini.Get_String(section, FORK_INI_KEY("Cargo"), "", text, sizeof(text));
+		data.Cargo = text;
+		ini.Get_String(section, FORK_INI_KEY("Unload"), "", text, sizeof(text));
+		int x = 0;
+		int y = 0;
+		data.Unload = std::sscanf(text, "%d,%d", &x, &y) == 2 ? Cell((short)x, (short)y) : CELL_NONE;
 	}
 }
 
@@ -382,10 +406,12 @@ static std::vector<WalkStep> Walk(Cell const & before, Cell const & start)
 }
 
 
-// The step of a walk that comes to a station or, failing that, into a tunnel with another portal; -1 when none does.
+// The step of a walk that comes to where the train is to go first: the place the map names, else a station or, failing
+// that, a tunnel with another portal; -1 when none does.
 static int Find_Goal(std::vector<WalkStep> const & walk, BuildingClass const * home)
 {
-	std::vector<Cell> const platforms = Rail_Station_Platforms();
+	Cell const unload = Settings_Of(home).Unload;
+	std::vector<Cell> const platforms = unload != CELL_NONE ? Rail_Station_Track_Near(unload) : Rail_Station_Platforms();
 	for (std::size_t index = 1; index < walk.size(); index++) {
 		if (std::find(platforms.begin(), platforms.end(), walk[index].At) != platforms.end()) {
 			return((int)index);
@@ -632,12 +658,15 @@ static bool Launch(BuildingClass * portal, PortalTube const & way, std::vector<C
 	PortalTrainData & data = Trains().Fetch(engine);
 	data.Home = portal->PositionCoord.As_Cell();
 	data.Wait = settings.Wait;
+	data.Unload = settings.Unload;
 	data.StopTime = Portals_Data().Fetch(portal).Wait;
 	data.IsBackward = !run.IsFacingOut;
 	RailTrip trip;
 	trip.Stop = cells.back();
 	trip.Cells = cells;
 	Rail_Traffic_Hold(engine, trip);
+	Rail_Cargo_Board(train, settings.Cargo);
+	Portals_Data().Fetch(portal).Sent++;
 	Runs().Fetch(engine) = run;
 	Place_Units(engine, train, run);
 	return(true);
@@ -675,6 +704,9 @@ void Rail_Portal_AI(BuildingClass * building)
 		return;
 	}
 	bool is_on = true;
+	if (settings.Count >= 0 && settings.Sent >= settings.Count) {
+		return;
+	}
 	if (settings.Switch >= 0 && (!Scen->Fetch_Local_Value(settings.Switch, is_on) || !is_on)) {
 		return;
 	}
@@ -736,6 +768,52 @@ int Rail_Portal_Stop_Time(UnitClass const * engine, int standard)
 {
 	PortalTrainData const * data = Trains().Find(engine);
 	return(data != nullptr && data->StopTime >= 0 ? data->StopTime : standard);
+}
+
+
+Cell Rail_Portal_Unload_Cell(UnitClass const * engine)
+{
+	PortalTrainData const * data = Trains().Find(engine);
+	return(data != nullptr ? data->Unload : CELL_NONE);
+}
+
+
+void Rail_Portal_Arrive(UnitClass const * engine)
+{
+	PortalTrainData * data = Trains().Find(engine);
+	if (data != nullptr) {
+		data->IsUnloading = true;
+		data->UnloadFrame = Frame;
+	}
+}
+
+
+/// <summary>
+/// Lets the soldiers of a portal's train get out where it stands, one from each car at a time. Returns whether some are
+/// still to come; a train that finds no room for them for a while keeps them aboard.
+/// </summary>
+bool Rail_Portal_Unloads(UnitClass * engine)
+{
+	PortalTrainData * data = Trains().Find(engine);
+	if (data == nullptr || !data->IsUnloading) {
+		return(false);
+	}
+	std::vector<UnitClass *> const train = Rail_Train_Of(engine);
+	if (!Rail_Cargo_Is_Aboard(train) || Frame > data->UnloadFrame + UNLOAD_FRAMES_MAX) {
+		data->IsUnloading = false;
+		return(false);
+	}
+	if (Frame >= data->UnloadFrame + UNLOAD_FRAMES && Frame % UNLOAD_FRAMES == 0 && Rail_Cargo_Step_Out(train) > 0) {
+		data->UnloadFrame = Frame;
+	}
+	return(true);
+}
+
+
+bool Rail_Portal_Is_At_End(UnitClass const * engine)
+{
+	PortalTrainData const * data = Trains().Find(engine);
+	return(data != nullptr && data->HasLooked && !Rail_Station_Was_Served(engine));
 }
 
 
@@ -1049,6 +1127,10 @@ void Rail_Portal_Serialize(SaveStreamClass & stream)
 		s.Serialize(data.IsBackward);
 		s.Serialize(data.Side);
 		s.Serialize(data.Switch);
+		s.Serialize(data.Cargo);
+		s.Serialize(data.Unload);
+		s.Serialize(data.Count);
+		s.Serialize(data.Sent);
 	});
 	Trains().Serialize(stream, [](SaveStreamClass & s, PortalTrainData & data) {
 		s.Serialize(data.Home);
@@ -1063,6 +1145,9 @@ void Rail_Portal_Serialize(SaveStreamClass & stream)
 		}
 		s.Serialize(data.Wait);
 		s.Serialize(data.StopTime);
+		s.Serialize(data.Unload);
+		s.Serialize(data.IsUnloading);
+		s.Serialize(data.UnloadFrame);
 		s.Serialize(data.IsBackward);
 		s.Serialize(data.HasLooked);
 		s.Serialize(data.IsRolling);

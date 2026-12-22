@@ -37,6 +37,7 @@
 #include "fork/trailer.h"
 #include "fork/light_bridge.h"
 #include "fork/rail_path.h"
+#include "fork/rail_cargo.h"
 #include "fork/rail_portal.h"
 #include "fork/rail_reverse.h"
 #include "fork/rail_station.h"
@@ -48,7 +49,7 @@
 
 
 // Raise this when what a fork module saves changes, so a build refuses saves written in another layout.
-static constexpr int FORK_SAVE_VERSION = 42;
+static constexpr int FORK_SAVE_VERSION = 43;
 
 
 /// <summary>
@@ -64,6 +65,7 @@ void Fork_Object_Destroyed(AbstractClass const * object)
 	Rail_Station_Object_Destroyed(object);
 	Rail_Traffic_Object_Destroyed(object);
 	Rail_Portal_Object_Destroyed(object);
+	Rail_Cargo_Object_Destroyed(object);
 	Tiberium_Cargo_Object_Destroyed(object);
 	Vehicle_Capture_Object_Destroyed(object);
 	Wreck_Object_Destroyed(object);
@@ -144,6 +146,7 @@ void Fork_Serialize(SaveStreamClass & stream)
 	Rail_Traffic_Serialize(stream);
 	Railway_Serialize(stream);
 	Rail_Portal_Serialize(stream);
+	Rail_Cargo_Serialize(stream);
 }
 
 
@@ -160,6 +163,7 @@ void Fork_Post_Load(void)
 	Rail_Station_Post_Load();
 	Rail_Traffic_Post_Load();
 	Rail_Portal_Post_Load();
+	Rail_Cargo_Post_Load();
 	Tiberium_Cargo_Post_Load();
 	Vehicle_Capture_Post_Load();
 	Wreck_Post_Load();
