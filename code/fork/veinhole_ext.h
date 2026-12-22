@@ -189,6 +189,12 @@ bool Veinhole_Veins_Touch_Tiberium(void);
 bool Veinhole_May_Grow_Under(Cell const & cell);
 bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell);
 bool Veinhole_Vein_Under(CellClass const & cell);
+
+// Railroad tracks named in Ext.VeinTracks= do not stop veins: they grow up to the track and under it, and their edges
+// lie over it. A train that stands on such a cell for Ext.VeinTrainSeconds= is caught and loses Ext.VeinTrainDamage=
+// strength each second, whatever its armor; a moving train is never harmed. Without the first key tracks block veins.
+bool Veinhole_Is_Vein_Track(CellClass const & cell);
+void Veinhole_Draw_Track_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect);
 // True when the unit fires a sonic wave and the cell holds veins it would cut.
 bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell);
 // True when a selected unit would cut the veins in the cell on a force-fire, so the cut-veins cursor is shown.

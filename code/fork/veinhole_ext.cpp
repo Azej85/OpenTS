@@ -60,6 +60,7 @@
 #include "overtype.h"
 #include "revent.h"
 #include "weapon.h"
+#include "fork/trailer.h"
 #include "shapeset.h"
 #include "scenario.h"
 #include "session.h"
@@ -204,6 +205,11 @@ struct VeinholeGeneral
 	// Veins may grow on cells next to Tiberium when set; the original keeps one bare cell between them.
 	bool Extension = false;
 	bool VeinsTouchTiberium = false;
+
+	// Track overlays veins grow under, seconds a train may stand there before it is caught, and its loss per second.
+	std::vector<std::string> VeinTracks;
+	int VeinTrainSeconds = 5;
+	int VeinTrainDamage = 2;
 
 	// Veins grow on outer and inner slope corners and draw every slope from this image when set.
 
@@ -561,6 +567,21 @@ struct FuelData
 {
 	int Left = -1;
 };
+
+
+// Where a train car was last seen and since when it stands there.
+struct TrainStandData
+{
+	int X = 0;
+	int Y = 0;
+	int Since = 0;
+};
+
+static SideTable<TrainStandData> & Train_Stands(void)
+{
+	static SideTable<TrainStandData> * table = new SideTable<TrainStandData>;
+	return(*table);
+}
 
 
 static SideTable<FuelData> & Fuel_Left(void)
@@ -937,6 +958,11 @@ void Veinhole_Read_General(CCINIClass const & ini)
 	}
 	General.Extension = ini.Get_Bool("General", FORK_INI_KEY("VeinholeExtension"), General.Extension);
 	General.VeinsTouchTiberium = ini.Get_Bool("General", FORK_INI_KEY("VeinsTouchTiberium"), General.VeinsTouchTiberium);
+	if (ini.Is_Present("General", FORK_INI_KEY("VeinTracks"))) {
+		General.VeinTracks = Split_List(ini.Get_String("General", FORK_INI_KEY("VeinTracks")));
+	}
+	General.VeinTrainSeconds = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinTrainSeconds"), General.VeinTrainSeconds));
+	General.VeinTrainDamage = std::max(0, ini.Get_Int("General", FORK_INI_KEY("VeinTrainDamage"), General.VeinTrainDamage));
 	General.HarvesterSpill = ini.Get_Bool("General", FORK_INI_KEY("HarvesterSpill"), General.HarvesterSpill);
 	General.VeinsHurtOnlyHeavy = ini.Get_Bool("General", FORK_INI_KEY("VeinsHurtOnlyHeavy"), General.VeinsHurtOnlyHeavy);
 	General.VeinCliffs = ini.Get_Bool("General", FORK_INI_KEY("VeinCliffs"), General.VeinCliffs);
@@ -1278,12 +1304,52 @@ bool Veinhole_Vein_Under(CellClass const & cell)
 }
 
 
+bool Veinhole_Is_Vein_Track(CellClass const & cell)
+{
+	if (!Veinhole_Extension() || General.VeinTracks.empty() || cell.Overlay == OVERLAY_NONE) {
+		return(false);
+	}
+	char const * name = OverlayTypes[cell.Overlay]->IniName;
+	for (std::string const & track : General.VeinTracks) {
+		if (stricmp(track.c_str(), name) == 0) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
+
+// Veins take a track only where they lie on the ground within two cells of it, so a field crosses a railway but does
+// not run along it over the whole map.
+static bool May_Grow_Under_Track(CellClass const & cell)
+{
+	if (cell.Ramp != RAMP_NONE || cell.IsBridgeDeck || cell.Land_Type() == LAND_WATER || Under().count(Pack_Cell(cell.CellID)) != 0) {
+		return(false);
+	}
+	for (int y = -2; y <= 2; y++) {
+		for (int x = -2; x <= 2; x++) {
+			Cell const spot = cell.CellID + Cell(x, y);
+			if (Map.In_Local_Radar(spot) && Map[spot].Overlay == OVERLAY_VEINS && Map[spot].OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN && abs(Map[spot].Height - cell.Height) < 2) {
+				return(true);
+			}
+		}
+	}
+	return(false);
+}
+
+
 bool Veinhole_May_Grow_Under(Cell const & cell)
 {
 	if (!Veinhole_Extension()) {
 		return(false);
 	}
-	if (!General.VeinsTouchTiberium || !Map.In_Local_Radar(cell)) {
+	if (!Map.In_Local_Radar(cell)) {
+		return(false);
+	}
+	if (Veinhole_Is_Vein_Track(Map[cell])) {
+		return(May_Grow_Under_Track(Map[cell]));
+	}
+	if (!General.VeinsTouchTiberium) {
 		return(false);
 	}
 	CellClass const & cellptr = Map[cell];
@@ -1515,7 +1581,7 @@ bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell)
 	if (!Veinhole_Extension()) {
 		return(false);
 	}
-	if (!General.VeinsTouchTiberium || monster == nullptr || monster->IsDead || !Map.In_Local_Radar(cell)) {
+	if (monster == nullptr || monster->IsDead || !Map.In_Local_Radar(cell) || (!General.VeinsTouchTiberium && !Veinhole_Is_Vein_Track(Map[cell]))) {
 		return(false);
 	}
 	int const packed = Pack_Cell(cell);
@@ -1532,7 +1598,7 @@ bool Veinhole_Grow_Under(VeinholeMonsterClass * monster, Cell const & cell)
 	if (monster->GrowthState != nullptr && index >= 0 && index < Map_Cell_Count()) {
 		monster->GrowthState[index] = true;
 	}
-	if (Rules_For(Veinhole_Level(monster)).EatsTiberium) {
+	if (Rules_For(Veinhole_Level(monster)).EatsTiberium && !Veinhole_Is_Vein_Track(Map[cell])) {
 		VeinholeData & data = Monsters().Fetch(monster);
 		if (std::find(data.FeedCells.begin(), data.FeedCells.end(), packed) == data.FeedCells.end()) {
 			data.FeedCells.push_back(packed);
@@ -3523,7 +3589,7 @@ static void Update_Under(void)
 			Dirty_Cell(cell);
 			continue;
 		}
-		if (cellptr.Tiberium_Type_Here() != TIBERIUM_NONE) {
+		if (cellptr.Tiberium_Type_Here() != TIBERIUM_NONE || Veinhole_Is_Vein_Track(cellptr)) {
 			++entry;
 			continue;
 		}
@@ -3545,7 +3611,7 @@ static void Update_Under(void)
 static void Spread_Under(void)
 {
 	static int const PER_STEP = 2;
-	if (!General.VeinsTouchTiberium || !Scen->IsVeinGrowth || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
+	if ((!General.VeinsTouchTiberium && General.VeinTracks.empty()) || !Scen->IsVeinGrowth || VeinholeMonsterClass::VeinholeMonsters.Count() == 0) {
 		return;
 	}
 	int const count = VeinholeMonsterClass::VeinholeMonsters.Count();
@@ -3592,6 +3658,106 @@ static void Spread_Under(void)
 			list.pop_back();
 		}
 	}
+}
+
+
+// Hurts the trains that stand on tracks held by veins. A train that moves tears loose at once.
+static void Update_Train_Stands(void)
+{
+	if (General.VeinTracks.empty()) {
+		return;
+	}
+	for (int index = Units.Count() - 1; index >= 0; index--) {
+		if (index >= Units.Count()) {
+			continue;
+		}
+		UnitClass * unit = Units[index];
+		if (unit->IsInLimbo || unit->Strength <= 0 || (!unit->TClass->IsTrain && !Is_Rail_Car(unit))) {
+			continue;
+		}
+		Coord const spot = unit->Center_Coord();
+		TrainStandData & stand = Train_Stands().Fetch(unit);
+		if (stand.X != spot.X || stand.Y != spot.Y) {
+			stand = TrainStandData{spot.X, spot.Y, Frame};
+			continue;
+		}
+		Cell const cell = unit->Get_Cell();
+		auto const under = Under().find(Pack_Cell(cell));
+		if (General.VeinTrainDamage <= 0 || Frame - stand.Since < General.VeinTrainSeconds * TICKS_PER_SECOND || under == Under().end() || !Veinhole_Is_Vein_Track(Map[cell])) {
+			continue;
+		}
+		VeinholeMonsterClass const * owner = Under_Owner(under->second);
+		if (owner == nullptr || Is_Closed(owner) || Char_Level(cell) > 0.3) {
+			continue;
+		}
+		int damage = std::max(1, General.VeinTrainDamage * ENTWINE_STEP / TICKS_PER_SECOND);
+		unit->Take_Damage(damage, 0, Rule->VeinholeWarhead, nullptr, true);
+	}
+}
+
+
+// The edges of the veins beside a track lie over it: the frame of a vein border cell that joins the veins on the sides
+// where they lie on the ground, and now and then a tuft across the rail.
+void Veinhole_Draw_Track_Veins(CellClass const & cell, Point2D const & xpoint, Rect const & cliprect)
+{
+	if (Under().empty() || cell.IsFogged || LogicalSurface == nullptr || !Veinhole_Is_Vein_Track(cell) || Under().count(Pack_Cell(cell.CellID)) == 0) {
+		return;
+	}
+	ShapeSet const * veins = (ShapeSet const *)OverlayTypes[OVERLAY_VEINS]->Get_Image_Data();
+	if (veins == nullptr) {
+		return;
+	}
+	int sides = 0;
+	for (int side = 0; side < 4; side++) {
+		CellClass const & adjacent = cell.Adjacent_Cell(FacingType(FACING_N + side * 2));
+		if (adjacent.Overlay == OVERLAY_VEINS && adjacent.OverlayData >= OVERLAYDATA_FIRST_SOLID_VEIN) {
+			sides |= 1 << side;
+		}
+	}
+	unsigned int const seed = (unsigned int)(cell.CellID.X * 7919 + cell.CellID.Y * 104729);
+	int const yoffset = LEVEL_PIXEL_H_1 * cell.Height;
+	Point2D const point = Point2D(ISO_TILE_PIXEL_W / 2, ISO_TILE_PIXEL_H / 2 - 12 + TacticalRect.Y - yoffset) + xpoint - cliprect.Top_Left();
+	ShapeFlags_Type const flat = ShapeFlags_Type(SHAPE_CENTER | SHAPE_WIN_REL | SHAPE_ALPHA);
+	if (LogicalSurface->Bytes_Per_Pixel() != 2) {
+		return;
+	}
+	// The vein artwork has soil painted between the strands, which would hide the track: only the strands are kept.
+	Point2D const middle = point + cliprect.Top_Left();
+	Rect const area = Intersect(Intersect(Rect(middle.X - 26, middle.Y - 26, 52, 52), cliprect), LogicalSurface->Get_Rect());
+	if (!area.Is_Valid()) {
+		return;
+	}
+	std::vector<unsigned short> before(size_t(area.Width) * area.Height);
+	unsigned char * bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	int const stride = LogicalSurface->Stride();
+	for (int y = 0; y < area.Height; y++) {
+		std::memcpy(&before[size_t(y) * area.Width], (unsigned short *)(bits + (area.Y + y) * stride) + area.X, area.Width * sizeof(unsigned short));
+	}
+	LogicalSurface->Unlock();
+	if (sides != 0) {
+		Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, veins, 3 * sides + seed % 3, point, cliprect, flat, 0, -4 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
+	}
+	if (seed / 3 % 3 == 0) {
+		Draw_Shape(*LogicalSurface, *ColorSchemes[PlayerPtr->Scheme]->Converter, veins, seed / 9 % 3, point, cliprect, flat, 0, -4 - yoffset, ZGRAD_GROUND, cell.TileBrightness);
+	}
+	bits = (unsigned char *)LogicalSurface->Lock(Point2D(0, 0));
+	if (bits == nullptr) {
+		return;
+	}
+	for (int y = 0; y < area.Height; y++) {
+		unsigned short * row = (unsigned short *)(bits + (area.Y + y) * stride) + area.X;
+		for (int x = 0; x < area.Width; x++) {
+			unsigned short const old = before[size_t(y) * area.Width + x];
+			if (row[x] != old && !Is_Vein_Orange(DSurface::Deconstruct_Hicolor_Pixel(row[x]), false)) {
+				row[x] = old;
+			}
+		}
+	}
+	LogicalSurface->Unlock();
+	Veinhole_Tint_Vein(cell, cliprect);
 }
 
 
@@ -5025,6 +5191,7 @@ void Veinhole_Update_Buildings(void)
 	}
 	Update_Under();
 	Spread_Under();
+	Update_Train_Stands();
 	Find_Fields();
 	Update_Firestorm();
 	Update_Crushed();
@@ -5330,6 +5497,7 @@ void Veinhole_Object_Destroyed(AbstractClass const * object)
 	Egg_Object_Gone(object);
 	Entwined().Remove(object);
 	Fuel_Left().Remove(object);
+	Train_Stands().Remove(object);
 	Monsters().For_Each([object](AbstractClass *, VeinholeData & data) {
 		for (VeinholeGrab & grab : data.Grabs) {
 			if (grab.Victim == object) {
@@ -7691,6 +7859,9 @@ static void Serialize_Settings(SaveStreamClass & stream)
 	stream.Serialize(General.VeinsHurtOnlyHeavy);
 	stream.Serialize(General.Extension);
 	stream.Serialize(General.VeinsTouchTiberium);
+	stream.Serialize(General.VeinTracks);
+	stream.Serialize(General.VeinTrainSeconds);
+	stream.Serialize(General.VeinTrainDamage);
 	stream.Serialize(General.VeinCliffs);
 	stream.Serialize(General.HarvesterSpill);
 	stream.Serialize(General.FeedRate);
@@ -7891,6 +8062,11 @@ void Veinhole_Serialize(SaveStreamClass & stream)
 	Fuel_Left().Serialize(stream, [](SaveStreamClass & s, FuelData & data) {
 		s.Serialize(data.Left);
 	});
+	Train_Stands().Serialize(stream, [](SaveStreamClass & s, TrainStandData & data) {
+		s.Serialize(data.X);
+		s.Serialize(data.Y);
+		s.Serialize(data.Since);
+	});
 }
 
 
@@ -7901,6 +8077,7 @@ void Veinhole_Clear_Scenario(void)
 	Entwined().Clear();
 	Monsters().Clear();
 	Fuel_Left().Clear();
+	Train_Stands().Clear();
 	Eggs().clear();
 	Under().clear();
 	Red_Progress().clear();
@@ -7928,6 +8105,7 @@ void Veinhole_Post_Load(void)
 	Entwined().Reindex();
 	Monsters().Reindex();
 	Fuel_Left().Reindex();
+	Train_Stands().Reindex();
 	for (VeinholeLevelRules & level : General.Levels) {
 		TerrainType const type = level.TypeName.empty() ? TERRAIN_NONE : TerrainTypeClass::From_Name(level.TypeName.c_str());
 		level.Type = type != TERRAIN_NONE ? TerrainTypes[type] : nullptr;
@@ -8195,7 +8373,7 @@ bool Veinhole_Can_Cut_Veins(TechnoClass const * techno, Cell const & cell)
 	if (techno == NULL || techno->Get_Class_Weapon_Data(0)->Weapon == NULL || !techno->Get_Class_Weapon_Data(0)->Weapon->IsSonic) {
 		return(false);
 	}
-	return(Map[cell].Overlay == OVERLAY_VEINS);
+	return(Map[cell].Overlay == OVERLAY_VEINS || (Veinhole_Is_Vein_Track(Map[cell]) && Under().count(Pack_Cell(cell)) != 0));
 }
 
 

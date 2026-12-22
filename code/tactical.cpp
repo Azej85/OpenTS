@@ -2211,6 +2211,7 @@ void Tactical::Draw_Overlays(Rect const & area)
 				Point2D pixel;
 				Coord_To_Pixel(Coord_Whole(cell), pixel);
 				pixel.X += ISO_TILE_PIXEL_W / -2;
+				Veinhole_Draw_Track_Veins(Map[cell], pixel, cliprect);
 				Veinhole_Draw_Cliff_Veins(Map[cell], pixel, cliprect);
 			}
 			cell += Cell(1, -1);
